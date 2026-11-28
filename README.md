@@ -4,18 +4,33 @@ Clip web pages, selections, **persistent highlights** and **per-highlight
 annotations** from the browser straight into Emacs Org mode, through your own
 `org-capture-templates`. An Org-first take on the idea behind Obsidian Web
 Clipper (reimplemented, MIT). No `org-protocol`, no AI key, no cloud.
+Chrome/Chromium and Firefox builds, gruvbox UI (dark and light).
+
+Repository: <https://github.com/OctavioSardi/org-web-clipper>
+
+| Popup (gruvbox dark, template picked by site) | Popup (light) | Firefox ESR |
+|---|---|---|
+| ![popup](docs/img/popup-wikipedia-auto.png) | ![popup light](docs/img/popup-light.png) | ![firefox](docs/img/firefox-popup-clipped.png) |
+
+| Highlights and annotations on the page | Filed in Doom (note under a heading, list-style highlights) |
+|---|---|
+| ![highlights](docs/img/highlights-on-page.png) | ![doom](docs/img/emacs-notes.png) |
+
+Options page with site rules: [docs/img/options-dark.png](docs/img/options-dark.png) ·
+standalone clip file: [docs/img/emacs-standalone.png](docs/img/emacs-standalone.png)
 
 ```
  Browser (MV3 extension)                 your machine or VPS
  ┌──────────────────────────┐  HTTPS/HTTP  ┌───────────────────────────┐ emacsclient ┌──────────────────────┐
- │ popup: template, mode,   │  Bearer      │ org-clipper-server (py)   │ --eval      │ Emacs / Doom         │
+ │ popup: template, options │  Bearer      │ org-clipper-server (py)   │ --eval      │ Emacs / Doom         │
  │ title, tags, note        ├─────────────►│ GET /templates            ├────────────►│ org-clipper.el       │
  │ highlighter + notes      │  JSON        │ POST /clip  /convert      │ JSON files  │ → org-capture KEY    │
  │ Readability extraction   │              │ HTML → Org with pandoc    │             │ → ~/org/*.org        │
  └──────────────────────────┘              └───────────────────────────┘             └──────────────────────┘
 ```
 
-* **extension/**: Chrome/Chromium Manifest V3 (Firefox 121+ build included).
+* **extension/**: one Manifest V3 source tree; `scripts/build-extension.py`
+  makes the Chrome build and the Firefox (140+) build.
   Mozilla Readability is bundled locally for main-content extraction.
 * **server/org_clipper_server.py**: Python standard library + `pandoc`.
   Listens on 127.0.0.1, bearer token, CORS only for the extension origin.
@@ -32,15 +47,19 @@ file instead of on a command line.
 
 | | |
 |---|---|
-| Clip modes | **Article** (Readability main content), **Selection**, **Bookmark** (metadata only), **Highlights** (only your highlights + notes) |
+| Content | **Full page** (Readability main content), **Selection**, or **Link only**; per template, overridable per clip |
+| Clip options | per template in Elisp, shown as popup toggles you can override per clip: page content, highlights on/off, colours on/off, colours as Org tags, highlight style (quote blocks, subheadings, list), default tags |
+| Destinations | per template (`:destination`) or picked in the popup: an existing or new note (optionally under a heading or in a date tree), or a folder where each clip becomes a standalone `.org` file with `#+title`/`#+filetags`/`ROAM_REFS`; paths from the browser are confined to `org-clipper-allowed-roots` |
+| Site rules | pick the template by site: your rules in the options page (domain, host+path, glob, regex; JSON export/import) and `:sites` on templates in Elisp; the popup says why it picked one and you can still choose any; "pin to site" in the popup |
 | Metadata | title, author, published, site, description, image, language, domain, favicon, canonical URL (meta, OpenGraph, JSON-LD) |
-| Highlighter | 5 colours, persists per URL in `chrome.storage.local`, re-anchored on reload by text quote (text + prefix/suffix), works across links/inline markup and paragraphs |
+| Highlighter | 6 gruvbox colours (yellow, orange, green, aqua, blue, purple) with optional labels from `org-clipper-color-labels`, persists per URL in `chrome.storage.local`, re-anchored on reload by text quote (text + prefix/suffix), works across links/inline markup and paragraphs |
 | Annotations | a note per highlight (on-page editor; Ctrl+Enter saves), shown on hover, exported with the clip |
 | Back-links | each highlight gets a `#:~:text=` link that jumps back to it in the browser |
 | Templates | any `org-capture-templates` entry you list in `org-clipper-templates`; the popup lists them live from Emacs |
 | Interactive templates | `:interactive t` opens the capture buffer in Emacs (prompts, `%?`, refile) |
 | Conversion | pandoc HTML→Org; drops div/span/attribute noise, absolute links/images, lazy images, code-block languages, tables, `#+begin_example` comma-escaping, heading levels rebased into your template |
-| Shortcuts | Alt+Shift+O open popup, Alt+Shift+K quick clip, Alt+Shift+H highlighter mode, Alt+Shift+Y highlight selection (rebind at `chrome://extensions/shortcuts`) |
+| Shortcuts | Alt+Shift+O open popup, Alt+Shift+K quick clip, Alt+Shift+H highlighter mode, Alt+Shift+Y highlight selection (rebind at `chrome://extensions/shortcuts`, Firefox: `about:addons` → ⚙ → Manage Extension Shortcuts) |
+| Theme | gruvbox dark/light for popup, options, on-page toolbar, editor and toasts; follows the system or forced in Options / the popup's ◐ button |
 | Context menu | Clip page / Clip selection / Bookmark page / Highlight selection / Highlight with a note |
 | Preview | popup “Preview” shows the converted Org before filing |
 
@@ -55,7 +74,7 @@ file instead of on a command line.
    It copies the receiver to `~/.local/share/org-clipper`, creates
    `~/.config/org-clipper/token` (mode 600, never printed), starts it
    (systemd user unit, or `~/.local/bin/org-clipper-server start` without
-   systemd) and builds `dist/org-web-clipper-{chrome,firefox}.zip`.
+   systemd) and builds the Chrome and Firefox packages into `dist/`.
    Emacs must be running a server (`(server-start)`, Doom: on by default with
    `emacsclient`). Use `--port`, `--prefix`, `--allow-origin` as needed.
 
@@ -66,20 +85,45 @@ file instead of on a command line.
      :load-path "~/.local/share/org-clipper/emacs"
      :commands (org-clipper-server-call org-clipper org-clipper-add-template)
      :config
-     (org-clipper-use-example-templates))   ; the four examples below, or your own
+     (org-clipper-use-example-templates))   ; the examples below, or your own
    ```
 
    The `:load-path` form is what was tested. A `packages.el` variant such as
    `(package! org-clipper :recipe (:local-repo "~/apps/org-clipper" :files ("emacs/org-clipper.el")))`
    + `doom sync` should also work from a git checkout, but was not tested here.
 
-3. **Extension**: Chrome/Chromium/Brave/Edge → `chrome://extensions` →
-   Developer mode → **Load unpacked** → pick `extension/` (or unzip
-   `dist/org-web-clipper-chrome.zip`). The manifest pins the extension ID
-   `kjdbnlhlippbdnfaepnohaikmpdidgoj`, which the receiver allows by default.
-   Firefox: `about:debugging` → *Load Temporary Add-on* → the firefox zip, grant
-   the site permission in `about:addons`, and start the receiver with
-   `--allow-any-extension-origin` (Firefox gives each install a random origin).
+3. **Extension**. Download the Chrome zip or the Firefox `.xpi` from the
+   [releases](https://github.com/OctavioSardi/org-web-clipper/releases), or
+   build both with `python3 scripts/build-extension.py` (writes `dist/`, which
+   is rebuildable output and not committed).
+
+   **Chrome / Chromium / Brave / Edge**: `chrome://extensions` → Developer
+   mode → **Load unpacked** → pick `dist/chrome/` (or unzip
+   `org-web-clipper-chrome-0.2.0.zip`, or pick `extension/` directly). The
+   manifest pins the extension ID `kjdbnlhlippbdnfaepnohaikmpdidgoj`, which
+   the receiver allows by default.
+
+   **Firefox**: the `.xpi` is **not signed by Mozilla**. Regular Firefox
+   release/beta only installs signed add-ons permanently, so pick one of:
+
+   * **Temporary add-on (any Firefox)**: `about:debugging#/runtime/this-firefox`
+     → *Load Temporary Add-on…* → the `.xpi` (or `dist/firefox/manifest.json`).
+     It stays until Firefox restarts.
+   * **Permanent, unsigned (Firefox ESR, Developer Edition or Nightly only)**:
+     set `xpinstall.signatures.required` to `false` in `about:config`, then
+     `about:addons` → ⚙ → *Install Add-on From File…* → the `.xpi`. (Tested on
+     ESR 153: refused with the default pref, installed with it off.)
+   * **Signed for regular Firefox**: sign it yourself as a self-distributed
+     (unlisted) add-on on addons.mozilla.org with your own AMO API key/secret:
+     `npx web-ext sign --channel=unlisted --source-dir dist/firefox --api-key $AMO_JWT_ISSUER --api-secret $AMO_JWT_SECRET`.
+     That needs your AMO account and keys; the releases here are not signed.
+
+   Firefox gives every install its own `moz-extension://UUID` origin. The
+   options page shows it; start the receiver with `--allow-origin
+   moz-extension://UUID` (installer: `--allow-origin`, deployer:
+   `--org-clipper-allow-origin`), or `--allow-any-extension-origin` (the token
+   still protects it). Firefox 140+ grants the `<all_urls>` site access at
+   install; if you revoked it, re-enable it in `about:addons` → Permissions.
 
 4. Open the extension **Options**: server URL `http://127.0.0.1:14580`, paste
    the token, **Save** (it tests the connection and lists your templates).
@@ -101,9 +145,97 @@ does both and replaces earlier definitions of the same key:
 %(org-clipper :section \"Quotes\" :highlights)
 %(org-clipper :section \"Text\" :body)"
            :empty-lines 1)
-   :mode 'selection                ; popup default: article | selection | bookmark | highlights
+   :mode 'selection                ; legacy shortcut for :include-content
    :description "Quotes + excerpt into worldbuilding.org"))
 ```
+
+### Clip options, destinations and site rules (per template)
+
+Everything after the capture spec is a plist. All of it is optional; the
+popup shows the options as toggles prefilled from the template, and whatever
+you change there applies to that clip only.
+
+```elisp
+(after! org-clipper
+  ;; colour names → labels (shown in the popup, used for colour tags and "- Color ::")
+  (setq org-clipper-color-labels '(("green" . "idea") ("purple" . "question")
+                                   ("blue" . "reference") ("orange" . "todo")))
+  ;; where the popup may send clips (default: org-directory only)
+  (setq org-clipper-allowed-roots '("~/org/" "~/notes/"))
+
+  ;; highlights only, one subheading per highlight, colours as tags,
+  ;; preselected on these sites
+  (org-clipper-add-template
+   "wr" "Reading notes"
+   '(entry (file+headline "~/org/reading.org" "Reading notes")
+           "* %(org-clipper :title) %(org-clipper :tags)
+%(org-clipper :properties)
+%(org-clipper :note)
+%(org-clipper :section \"Highlights\" :highlights)")
+   :include-content 'none          ; full | selection | none | auto (from :mode)
+   :include-highlights t
+   :include-colors t               ; "- Color :: idea" lines
+   :color-as-tags t                ; :idea:question: on the entry and on each subheading
+   :highlight-style 'subheading    ; quote | subheading | list
+   :tags '("reading")              ; prefilled in the popup's Tags field
+   :sites '("substack.com" "https://*.medium.com/*" "/arxiv\\.org\\/abs\\//"))
+
+  ;; bookmark storage that also archives the full page
+  (org-clipper-add-template
+   "wk" "Bookmark + page archive"
+   '(entry (file+headline "~/org/clips.org" "Bookmarks")
+           "* %(org-clipper :link) %(org-clipper :tags)
+%(org-clipper :properties)
+%(org-clipper :note)
+%(org-clipper :section \"Archived page\" :content)")
+   :include-content 'full :include-highlights nil :tags '("bookmark"))
+
+  ;; every clip is its own file: ~/org/clips/20261128-some-title.org
+  (org-clipper-add-template
+   "wn" "Standalone article"
+   '(entry (file "~/org/clips.org")  ; target replaced by :destination
+           "* %(org-clipper :title)
+%(org-clipper :properties)
+%(org-clipper :section \"Highlights\" :highlights)
+%(org-clipper :section \"Content\" :body)")
+   :destination '(directory "~/org/clips/" :filename-format "%Y%m%d-<slug>.org"))
+
+  ;; always into one note, under a heading (created if missing)
+  (org-clipper-add-template
+   "wm" "Org manual notes"
+   '(entry (file "~/org/clips.org")
+           "* %(org-clipper :link) %(org-clipper :tags)\n%(org-clipper :section \"Highlights\" :highlights)")
+   :include-content 'none :highlight-style 'list :tags '("org" "manual")
+   :sites '("orgmode.org/manual/")
+   :destination '(file "~/org/notes/org-manual.org" :headline "Capture")))
+```
+
+`:destination` forms: `(file F)` (end of file), `(file F :headline H)`,
+`(file F :olp ("A" "B"))`, `(file F :datetree t)`, `(directory D
+[:filename-format FMT])`. Without it, the capture template's own target is
+used. Standalone files start with a header from
+`org-clipper-standalone-header-function` (`:ROAM_REFS:` drawer when
+`org-clipper-standalone-roam-refs`, `#+title`, `#+filetags`, `#+date`,
+`#+source`), then the entry; names collide safely (`-2`, `-3`…).
+
+In the popup, **Destination** offers *Template default* (shows where that
+is), *Existing / new note…* (autocompletes the `.org` files under the allowed
+roots via `GET /destinations`; optional heading and date tree) and
+*Standalone .org in folder…*. Anything the browser sends is resolved with
+symlinks in Emacs and refused unless it is inside `org-clipper-allowed-roots`
+(and is an `.org` file for notes); destinations written in `config.el` are
+trusted as is.
+
+**Site rules**: the popup picks the template in this order: an unsent draft
+for the tab, your rules (Options → Site rules, first match wins), the
+templates' `:sites`, the last template you used, `org-clipper-default-template`.
+It shows the reason under the template menu (e.g. *Auto: Emacs :sites
+“wikipedia.org”*), and choosing another template always works; *pin to site*
+saves a domain rule for the current one. Pattern forms: `wikipedia.org`
+(domain + subdomains), `github.com/emacs-mirror/` (host + path prefix),
+`https://*.substack.com/p/*` (glob on the whole URL), `/regex/flags`. Rules
+are stored in the extension (`chrome.storage.local`), with JSON export/import:
+`[{"pattern": "gnu.org/software/emacs", "template": "wn"}]`.
 
 Or keep your own `(setq org-capture-templates ...)` and just list keys:
 
@@ -121,14 +253,15 @@ Fields (all return strings; empty fields return ""):
 |---|---|
 | `:title :url :site :domain :author :published :description :image :lang :note :mode :words :selection-text` | plain metadata / your popup note |
 | `:link` | `[[url][title]]` |
-| `:tags [EXTRA…]` | `:a:b:` from the popup, plus EXTRA strings |
+| `:tags [EXTRA…]` | `:a:b:` from the popup (prefilled with the template's `:tags`), EXTRA strings, and colour-label tags when *colours as tags* is on |
+| `:color-tags` | only the colour-label tags |
 | `:tags-list` | `a, b` |
 | `:date :date-active :time` | clip time (`org-clipper-timestamp-format`) |
 | `:properties` | drawer with URL, SITE, AUTHOR, PUBLISHED, DESCRIPTION, IMAGE, CLIPPED |
 | `:content [LEVEL]` | main content as Org, top heading at LEVEL (default `org-clipper-content-level` = 2) |
 | `:selection [LEVEL]` | the selection as Org |
-| `:body [LEVEL]` | selection in Selection mode, otherwise content |
-| `:highlights` | every highlight via `org-clipper-highlight-function` (quote block + Note/Color/Source list) |
+| `:body [LEVEL]` | the selection when the content option is *Selection*, otherwise content; empty for *Link only* |
+| `:highlights [LEVEL]` | every highlight in the chosen style: quote (via `org-clipper-highlight-function`: quote block + Note/Color/Source), subheading (`*** text :tag:` + quote), or list; empty when highlights are off |
 | `:highlight-list` | compact `- quote` list with notes as sub-items |
 | `:annotations` | only annotated highlights: `- /quote/ :: note` |
 | `:highlight-count` | number |
@@ -138,28 +271,33 @@ Fields (all return strings; empty fields return ""):
 Heading levels are relative to the template: write the entry as `* …` with
 sub-sections `** …`; `org-capture` demotes it to the target (date tree, headline).
 Clip text is protected from capture expansion: `%?`, `%^{…}` or `%\1` inside a
-web page are filed literally. Other knobs: `org-clipper-color-labels`
-(e.g. `'(("green" . "idea") ("pink" . "question"))`), `org-clipper-highlight-links`,
+web page are filed literally. Other knobs: `org-clipper-template-defaults`
+(options for templates that set none), `org-clipper-highlight-links`,
 `org-clipper-save-buffers` (saves the target file after each clip, good for
 Syncthing), and your own `org-clipper-highlight-function`.
 
 ### Example templates (`org-clipper-use-example-templates`)
 
-| Key | Label | Target | Mode |
+| Key | Label | Target | Options |
 |---|---|---|---|
-| `wa` | Article (full page) | `~/org/clips.org` date tree | article: properties, note, Highlights, Content |
-| `wb` | Bookmark | `clips.org` → `Bookmarks` | bookmark: link, properties, description, note |
-| `wr` | Reading notes (highlights) | `~/org/reading.org` → `Reading notes` | highlights: Highlights + Annotations |
+| `wa` | Article (full page) | `~/org/clips.org` date tree | full page, highlights as quotes, tag `clip` |
+| `wb` | Bookmark | `clips.org` → `Bookmarks` | link only, no highlights, tag `bookmark` |
+| `wk` | Bookmark + page archive | `clips.org` → `Bookmarks` | full page under *Archived page*, highlights as a list, no colours |
+| `wn` | Standalone article | `~/org/clips/DATE-slug.org` (one file per clip) | full page, tag `article` |
+| `wr` | Reading notes (highlights) | `~/org/reading.org` → `Reading notes` | link only, subheadings with colour tags; `:sites` wikipedia.org, substack.com, medium.com |
 | `ww` | Worldbuilding reference | `~/org/worldbuilding.org` → `References` | selection, **interactive**: opens in Doom for editing (`C-c C-c`) |
 
-All four live under a `w` “Web clips” prefix in `SPC X`.
+All live under a `w` “Web clips” prefix in `SPC X`.
 
 ## VPS (remote Emacs)
 
-`deploy-doom-xpra.sh --org-clipper [--org-clipper-src PATH|GIT_URL]` runs this
+`deploy-doom-xpra.sh --org-clipper [--org-clipper-src PATH|GIT_URL]
+[--org-clipper-allow-origin moz-extension://UUID|any]` runs this
 installer for the Doom user (system unit `doom-org-clipper.service`, same
 `XDG_RUNTIME_DIR` as `doom-xpra.service` so `emacsclient` finds the Emacs
-socket) and, with `--public`, adds to the Caddy site:
+socket) and, with `--public`, adds to the Caddy site. Without
+`--org-clipper-src` it uses an `org-clipper/` folder next to the script, else
+clones `https://github.com/OctavioSardi/org-web-clipper.git`.
 
 ```caddy
 handle_path /clip/* {
@@ -191,26 +329,50 @@ constant time; nothing else on the domain changes (Doom itself stays behind SSO)
   can be triggered. Spool files are mode 600 and deleted after each call.
 * Extracted HTML is parsed in an inert document (no script or image loads) and
   sanitised again on the server before pandoc.
+* Destinations from the browser: Emacs expands them, resolves symlinks
+  (`file-truename`) and refuses anything outside `org-clipper-allowed-roots`
+  (default `org-directory`), non-`.org` note files, and directories as notes.
+  The receiver also rejects empty paths, NULs/newlines and non-`.org` files.
 * Highlights stay in your browser profile (Options → Export JSON / delete).
 
 ## Development and tests
 
 ```bash
-python3 -m unittest server/tests/test_server.py                 # cleaning, pandoc, HTTP/auth/CORS
-emacs --batch -Q -L emacs -L emacs/test -l org-clipper-test -f ert-run-tests-batch-and-exit
-PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e.mjs /tmp/shots   # real Chromium + live Emacs
-python3 scripts/build-extension.py                                # dist/*.zip
+scripts/test.sh                       # server unittest + ERT + node --test + build (+ web-ext lint with WEB_EXT_DIR)
+python3 scripts/build-extension.py    # dist/chrome/, dist/firefox/, dist/*.zip|*.xpi, dist/SHA256SUMS
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e.mjs /tmp/shots   # Chromium + live Emacs
+python3 scripts/e2e_firefox.py /tmp/shots                                            # Firefox ESR + live Emacs
+scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out of ~/org
 ```
 
-`scripts/e2e.mjs` loads the unpacked extension in Chromium, highlights text by
-mouse drag and by selection, writes annotations through the on-page editor,
-reloads to check persistence, clips Wikipedia and the Org manual through the
-popup with `wr`, `ww` (interactive) and `wa`, quick-clips a bookmark, and
-screenshots the popup and the Doom frame.
+* `server/tests`: HTML cleaning, pandoc, HTTP auth/CORS/base path, clip
+  options and destination sanitising, `/destinations`.
+* `emacs/test`: fields, option precedence (clip > template > defaults),
+  highlight styles, colour tags, standalone files, headline targets,
+  `/destinations` listing, and path traversal (`../`, absolute paths,
+  `~/../..`, symlinks out of the root, non-`.org`).
+* `extension-tests`: site-rule matching (domains, path prefixes, globs,
+  regexes, precedence), rule import validation, option defaults.
+* `scripts/e2e.mjs` (Chromium, `dist/chrome`): options-page site rules and
+  rule tester, gruvbox dark/light screenshots, mouse-drag highlighting,
+  annotations, reload persistence, `:sites` preselection with the reason
+  shown, toggles prefilled from the template and overridden, destination
+  override into a note under a heading, traversal refused, `:destination`
+  file target, *pin to site*, quick-clip bookmark, standalone `.org` file.
+* `scripts/e2e_firefox.py` (Selenium + geckodriver, Firefox ESR): temporary
+  add-on install of the `.xpi`, host permission check, options page filled in
+  through the UI, highlights + an annotation typed into the on-page editor,
+  reload persistence, popup clip with overrides into a standalone folder,
+  traversal refused, site rule, and the unsigned-install check (refused by
+  default, accepted with `xpinstall.signatures.required=false` on ESR).
+  Marionette cannot navigate to `moz-extension://` URLs, so the test opens
+  extension pages as tabs through the browser chrome context
+  (`geckodriver --allow-system-access`); the popup is tested as a tab
+  (`popup.html?tab=ID`), not as the toolbar panel.
 
 ## Known gaps vs Obsidian Web Clipper
 
-No template triggers by URL, no `{{var|filter}}` pipeline (use Elisp in
+No `{{var|filter}}` pipeline (use Elisp in
 `%(...)` instead), no reader mode or side panel, no AI interpreter, no
 undo/redo for highlights, highlights on dynamic pages may not re-anchor if the
 text changes. See `docs/obsidian-clipper-study.md` for the study of the original.

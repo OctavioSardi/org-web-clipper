@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Org Web Clipper · Options</title>
+<link rel="stylesheet" href="../theme.css">
 <link rel="stylesheet" href="../popup/popup.css">
 <link rel="stylesheet" href="options.css">
 </head>
@@ -10,20 +11,45 @@
 <h1><span class="logo">✎</span> Org Web Clipper</h1>
 <section>
   <h2>Server</h2>
-  <label class="field">Server URL
+  <label class="field"><span class="lbl">Server URL</span>
     <input id="serverUrl" type="text" placeholder="http://127.0.0.1:14580 or https://emacs.example.com/clip" spellcheck="false"></label>
-  <label class="field">Token
+  <label class="field"><span class="lbl">Token</span>
     <input id="token" type="password" autocomplete="off" placeholder="contents of ~/.config/org-clipper/token on the server"></label>
   <div class="row"><button id="save" class="primary">Save</button><button id="test">Test connection</button><span id="result"></span></div>
-  <p class="hint">Extension ID: <code id="extId"></code> — the server accepts this origin by default.</p>
+  <p class="hint">This extension's origin: <code id="extOrigin"></code><br>
+    Chrome: the server accepts the pinned ID by default. Firefox gives every install its own UUID: start the
+    server with <code>--allow-origin <span id="extOrigin2"></span></code> or <code>--allow-any-extension-origin</code>.</p>
 </section>
 <section>
-  <h2>Clipping</h2>
-  <label class="field">Quick-clip template (Alt+Shift+K and the context menu)
+  <h2>Appearance</h2>
+  <label class="field"><span class="lbl">Theme (gruvbox)</span>
+    <select id="theme"><option value="auto">Follow the system (dark / light)</option><option value="dark">Gruvbox dark</option><option value="light">Gruvbox light</option></select></label>
+</section>
+<section>
+  <h2>Site rules</h2>
+  <p class="hint">The popup preselects the first matching template (you can still pick any other). Patterns:
+    <code>wikipedia.org</code> (domain and subdomains), <code>github.com/emacs-mirror/</code> (host + path prefix),
+    <code>https://*.substack.com/p/*</code> (glob on the URL), <code>/arxiv\.org\/abs\//i</code> (regex).
+    Your rules win over the <code>:sites</code> of the templates in Emacs.</p>
+  <table id="rules"><thead><tr><th>Pattern</th><th>Template</th><th></th></tr></thead><tbody></tbody></table>
+  <div class="row">
+    <button id="addRule">Add rule</button>
+    <span class="grow"></span>
+    <input id="testUrl" type="text" placeholder="test a URL…" spellcheck="false">
+    <span id="testResult" class="hint"></span>
+  </div>
+  <div class="row"><button id="saveRules" class="primary">Save rules</button><button id="exportRules">Export JSON</button>
+    <label class="filebtn"><input id="importRules" type="file" accept="application/json,.json" hidden><span>Import JSON</span></label>
+    <span id="rulesResult"></span></div>
+  <details id="emacsSites"><summary>Rules from Emacs (<code>:sites</code> in org-clipper-templates)</summary><ul></ul></details>
+</section>
+<section>
+  <h2>Quick clip</h2>
+  <label class="field"><span class="lbl">Fallback template for Alt+Shift+K and the context menu (after site rules)</span>
     <select id="quickTemplate"><option value="">Emacs default</option></select></label>
-  <label class="chk"><input type="checkbox" id="includeHighlights"> Send highlights and annotations with every clip</label>
+  <label class="chk"><input type="checkbox" id="includeHighlights"> Send highlights with quick clips (when the template includes them)</label>
   <label class="chk"><input type="checkbox" id="inlineHighlights"> Keep highlights bold inside the clipped content</label>
-  <p class="hint">Templates live in Emacs: add them to <code>org-capture-templates</code> and list them in <code>org-clipper-templates</code> (see README). Shortcuts: <code>chrome://extensions/shortcuts</code>.</p>
+  <p class="hint">Templates, their clip options and destinations live in Emacs (<code>org-clipper-add-template</code>, see README). Shortcuts: <code>chrome://extensions/shortcuts</code> or Firefox's <code>about:addons</code> → ⚙ → Manage shortcuts.</p>
 </section>
 <section>
   <h2>Stored highlights</h2>

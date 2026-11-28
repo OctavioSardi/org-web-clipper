@@ -106,10 +106,9 @@
       contentHtml = main ? main.innerHTML : '';
     }
     // inert document: nothing in the extracted HTML loads or runs
-    const inert = document.implementation.createHTMLDocument('');
-    const base = inert.createElement('base'); base.href = document.baseURI; inert.head.appendChild(base);
-    const box = inert.createElement('div');
-    box.innerHTML = contentHtml;
+    const inert = new DOMParser().parseFromString(contentHtml, 'text/html');
+    const base = inert.createElement('base'); base.href = document.baseURI; inert.head.prepend(base);
+    const box = inert.body;
     fixUrls(box);
     const sel = selection();
     const hl = window.__orgClipperHL ? window.__orgClipperHL.exportHighlights() : [];

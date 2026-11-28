@@ -101,6 +101,7 @@ class HttpTests(unittest.TestCase):
                     "req,resp=re.findall(r'\"([^\"]+\\.json)\"',form)[-2:]\n"
                     "r=json.load(open(req))\n"
                     "out={'ok':True,'templates':[{'key':'wa','label':'A'}],'default':'wa'} if r['op']=='templates' else "
+                    "{'ok':True,'files':['~/org/a.org'],'dirs':['~/org/'],'op':r['op']} if r['op']=='destinations' else "
                     "{'ok':True,'file':'~/org/clips.org','heading':r['data']['title'],'got':r['data']}\n"
                     "json.dump(out,open(resp,'w'))\n")
         os.chmod(fake, 0o755)
@@ -161,6 +162,41 @@ class HttpTests(unittest.TestCase):
         self.assertEqual([h["org"] for h in got["highlights"]], ["*x*", "z"])
         self.assertEqual(got["highlights"][1]["color"], "yellow")
         self.assertEqual(os.listdir(os.path.join(self.tmp, "spool")), [])
+
+    def test_options_and_destination(self):
+        base = {"template": "wa", "url": "https://example.org/a", "title": "T",
+                "content_html": "<p>full</p>", "selection_html": "<p>sel</p>",
+                "highlights": [{"id": "1", "text": "x", "color": "aqua"}]}
+        code, _, body = self.req("/clip", dict(base, options={
+            "include_content": "none", "include_highlights": True, "include_colors": False,
+            "color_as_tags": True, "highlight_style": "subheading", "evil": "x"},
+            destination={"type": "directory", "path": "clips/"}))
+        self.assertEqual(code, 200, body)
+        got = body["got"]
+        self.assertEqual(got["options"], {"include_content": "none", "include_highlights": True,
+                                          "include_colors": False, "color_as_tags": True,
+                                          "highlight_style": "subheading"})
+        self.assertEqual((got["content"], got["selection"]), ("", ""))
+        self.assertEqual(got["highlights"][0]["color"], "aqua")
+        self.assertEqual(got["destination"], {"type": "directory", "path": "clips/"})
+        got = self.req("/clip", dict(base, options={"include_content": "selection",
+                                                    "include_highlights": False}))[2]["got"]
+        self.assertEqual((got["content"], got["selection"], got["highlights"]), ("", "sel", []))
+        got = self.req("/clip", dict(base, options={"highlight_style": "bogus"},
+                                     destination={"type": "file", "path": "r.org", "headline": " A\n B ",
+                                                  "datetree": True}))[2]["got"]
+        self.assertEqual(got["options"], {})
+        self.assertEqual(got["destination"], {"type": "file", "path": "r.org", "headline": "A B", "datetree": True})
+        self.assertNotIn("options", self.req("/clip", base)[2]["got"])
+        self.assertEqual(self.req("/clip", dict(base, destination={"type": "file", "path": "x.txt"}))[0], 400)
+        self.assertEqual(self.req("/clip", dict(base, destination={"type": "file", "path": ""}))[0], 400)
+        # the template's own destination: no override sent
+        self.assertNotIn("destination", self.req("/clip", dict(base, destination={"type": "template"}))[2]["got"])
+
+    def test_destinations_endpoint(self):
+        self.assertEqual(self.req("/destinations", token=False)[0], 401)
+        code, _, body = self.req("/clip/destinations")
+        self.assertEqual((code, body["files"], body["op"]), (200, ["~/org/a.org"], "destinations"))
 
     def test_bad_requests(self):
         self.assertEqual(self.req("/clip", {"title": "no template"})[0], 400)

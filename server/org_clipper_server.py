@@ -8,6 +8,7 @@ Python standard library only (plus the `pandoc` binary).
 Endpoints (all JSON):
   GET  /health      no auth, {"ok": true, "version": ...}
   GET  /templates   bearer token, capture templates exposed by Emacs
+  GET  /destinations bearer token, Org files/folders under the allowed roots
   POST /convert     bearer token, HTML -> Org conversion only (debug/preview)
   POST /clip        bearer token, convert and run org-capture in Emacs
 
@@ -35,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 HERE = Path(__file__).resolve().parent
 DEFAULT_ELISP = (HERE.parent / "emacs" / "org-clipper.el")
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "org-clipper"
@@ -346,7 +347,46 @@ def html_list_to_org(fragments: list[str], base_url: str | None = None, *, wrap:
 
 STR_FIELDS = ("url", "title", "author", "published", "site", "description", "image",
               "lang", "note", "mode", "favicon", "domain")
-COLORS = {"yellow", "green", "blue", "pink", "purple", "orange", "red"}
+COLORS = {"yellow", "orange", "green", "aqua", "blue", "purple", "red", "pink"}
+CONTENT_CHOICES = ("full", "selection", "none")
+STYLE_CHOICES = ("quote", "subheading", "list")
+BOOL_OPTIONS = ("include_highlights", "include_colors", "color_as_tags")
+
+
+def clean_options(raw) -> dict | None:
+    """Per-clip overrides of the template's clip options (popup toggles)."""
+    if not isinstance(raw, dict):
+        return None
+    out = {}
+    ic = raw.get("include_content")
+    if ic in CONTENT_CHOICES:
+        out["include_content"] = ic
+    hs = raw.get("highlight_style")
+    if hs in STYLE_CHOICES:
+        out["highlight_style"] = hs
+    for k in BOOL_OPTIONS:
+        if isinstance(raw.get(k), bool):
+            out[k] = raw[k]
+    return out
+
+
+def clean_destination(raw) -> dict | None:
+    """Destination override; paths are checked against the allowed roots in Emacs."""
+    if not isinstance(raw, dict) or raw.get("type") not in ("file", "directory"):
+        return None
+    path = _s(raw.get("path"), 1000).strip()
+    if not path or "\0" in path or "\n" in path:
+        raise ValueError("destination path missing or invalid")
+    if raw["type"] == "file" and not path.endswith(".org"):
+        raise ValueError("destination file must end in .org")
+    out = {"type": raw["type"], "path": path}
+    if raw["type"] == "file":
+        h = re.sub(r"\s+", " ", _s(raw.get("headline"), 300)).strip()
+        if h:
+            out["headline"] = h
+        if raw.get("datetree") is True:
+            out["datetree"] = True
+    return out
 
 
 def _s(v, limit=20000) -> str:
@@ -373,8 +413,19 @@ def build_payload(body: dict, cfg: "Config") -> dict:
                    for t in tags if isinstance(t, str) and t.strip()][:50]
     out["template"] = _s(body.get("template"), 100)
     mark_as = "strong" if body.get("inline_highlights") else "unwrap"
+    opts = clean_options(body.get("options"))
+    if opts is not None:
+        out["options"] = opts
+    dest = clean_destination(body.get("destination"))
+    if dest:
+        out["destination"] = dest
     content_html = _s(body.get("content_html"), MAX_BODY)
     sel_html = _s(body.get("selection_html"), MAX_BODY)
+    ic = (opts or {}).get("include_content")
+    if ic == "none":
+        content_html = sel_html = ""
+    elif ic == "selection" and sel_html.strip():
+        content_html = ""
     out["content"] = html_to_org(content_html, url, mark_as=mark_as, wrap=cfg.wrap, columns=cfg.columns)
     out["selection"] = html_to_org(sel_html, url, wrap=cfg.wrap, columns=cfg.columns)
     out["selection_text"] = _s(body.get("selection_text"), 200000)
@@ -382,6 +433,8 @@ def build_payload(body: dict, cfg: "Config") -> dict:
     out["words"] = len(text.split())
     hls = []
     raw = body.get("highlights") or []
+    if (opts or {}).get("include_highlights") is False:
+        raw = []
     if isinstance(raw, list):
         raw = [h for h in raw if isinstance(h, dict)][:1000]
         # highlights stay one line per paragraph: quotes read better unwrapped
@@ -569,10 +622,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "version": VERSION}, origin)
         if not self._authed():
             return self._send(401, {"ok": False, "error": "bad or missing token"}, origin)
-        if path == "/templates":
+        if path in ("/templates", "/destinations"):
             try:
                 with self.cfg.lock:
-                    res = emacs_call(self.cfg, {"op": "templates"}, timeout=15)
+                    res = emacs_call(self.cfg, {"op": path[1:]}, timeout=15)
             except EmacsError as e:
                 return self._send(502, {"ok": False, "error": str(e)}, origin)
             return self._send(200 if res.get("ok") else 500, res, origin)

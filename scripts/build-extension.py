@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
-"""Package the extension: dist/org-web-clipper-chrome.zip and -firefox.zip.
+"""Build the Chrome and Firefox packages from extension/ into dist/ (rebuildable output only).
 
-The Chrome zip keeps the manifest "key", so an unpacked install gets the
-pinned extension ID the server allows by default. The Firefox build swaps the
-service worker for background scripts and adds a gecko id.
+  dist/chrome/                               unpacked Chrome build ("Load unpacked")
+  dist/firefox/                              unpacked Firefox build (about:debugging, web-ext)
+  dist/org-web-clipper-chrome-VERSION.zip    Chrome package
+  dist/org-web-clipper-firefox-VERSION.xpi   Firefox package, UNSIGNED (see README)
+  dist/SHA256SUMS
+
+The Chrome build keeps the manifest "key", so an unpacked install gets the pinned
+extension ID the server allows by default. The Firefox build replaces the service
+worker with background scripts and adds browser_specific_settings.gecko.
 """
+import hashlib
 import json
+import shutil
 import sys
 import zipfile
 from pathlib import Path
@@ -13,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EXT = ROOT / "extension"
 DIST = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist"
+GECKO_ID = "org-web-clipper@octavio.local"
 
 
 def files():
@@ -21,24 +30,49 @@ def files():
             yield p
 
 
-def build(name, manifest):
-    DIST.mkdir(parents=True, exist_ok=True)
-    out = DIST / name
+def firefox_manifest(m: dict) -> dict:
+    ff = dict(m)
+    ff.pop("key", None)
+    ff["background"] = {"scripts": ["common.js", "background.js"]}
+    ff["browser_specific_settings"] = {"gecko": {
+        "id": GECKO_ID,
+        "strict_min_version": "140.0",
+        "data_collection_permissions": {"required": ["none"]},
+    }, "gecko_android": {"strict_min_version": "142.0"}}
+    return ff
+
+
+def build(flavor: str, manifest: dict, archive: str) -> Path:
+    unpacked = DIST / flavor
+    if unpacked.exists():
+        shutil.rmtree(unpacked)
+    unpacked.mkdir(parents=True)
+    out = DIST / archive
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
+        text = json.dumps(manifest, indent=2) + "\n"
+        z.writestr("manifest.json", text)
+        (unpacked / "manifest.json").write_text(text)
         for p in files():
-            z.write(p, p.relative_to(EXT).as_posix())
+            rel = p.relative_to(EXT).as_posix()
+            z.write(p, rel)
+            dst = unpacked / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, dst)
     return out
 
 
 def main():
     m = json.loads((EXT / "manifest.json").read_text())
-    print(build("org-web-clipper-chrome.zip", m))
-    ff = dict(m)
-    ff.pop("key", None)
-    ff["background"] = {"scripts": ["common.js", "background.js"]}
-    ff["browser_specific_settings"] = {"gecko": {"id": "org-web-clipper@octavio.local", "strict_min_version": "121.0"}}
-    print(build("org-web-clipper-firefox.zip", ff))
+    v = m["version"]
+    DIST.mkdir(parents=True, exist_ok=True)
+    for old in DIST.glob("org-web-clipper-*"):
+        old.unlink()
+    outs = [build("chrome", m, f"org-web-clipper-chrome-{v}.zip"),
+            build("firefox", firefox_manifest(m), f"org-web-clipper-firefox-{v}.xpi")]
+    sums = "".join(f"{hashlib.sha256(o.read_bytes()).hexdigest()}  {o.name}\n" for o in outs)
+    (DIST / "SHA256SUMS").write_text(sums)
+    for o in outs:
+        print(o)
 
 
 if __name__ == "__main__":

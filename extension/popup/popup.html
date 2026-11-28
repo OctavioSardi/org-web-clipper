@@ -3,35 +3,68 @@
 <head>
 <meta charset="utf-8">
 <title>Org Web Clipper</title>
+<link rel="stylesheet" href="../theme.css">
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
 <header>
   <span class="logo">✎</span><span class="name">Org Web Clipper</span>
   <span id="status" class="dot" title="Server status"></span>
+  <button id="themeBtn" class="icon" title="Theme: auto / dark / light">◐</button>
   <button id="openOptions" class="icon" title="Options">⚙</button>
 </header>
 <div id="msg" class="msg" hidden></div>
 <main>
-  <label class="field">Template
-    <div class="row"><select id="template"></select><button id="refresh" class="icon" title="Reload templates from Emacs">⟳</button></div>
+  <div class="field">
+    <span class="lbl">Template</span>
+    <div class="row"><select id="template" aria-label="Template"></select><button id="refresh" class="icon" title="Reload templates from Emacs">⟳</button></div>
+    <div class="row why"><small id="autoWhy"></small><span class="grow"></span><button id="pinSite" class="link" title="Always preselect this template on this site">pin to site</button></div>
     <small id="tplDesc"></small>
-  </label>
-  <div class="modes" role="radiogroup" aria-label="What to clip">
-    <label><input type="radio" name="mode" value="article"><span>Article</span></label>
-    <label><input type="radio" name="mode" value="selection"><span>Selection</span></label>
-    <label><input type="radio" name="mode" value="bookmark"><span>Bookmark</span></label>
-    <label><input type="radio" name="mode" value="highlights"><span>Highlights</span></label>
   </div>
-  <label class="field">Title <input id="title" type="text" spellcheck="false"></label>
-  <label class="field">Tags <input id="tags" type="text" placeholder="space or comma separated" spellcheck="false"></label>
-  <label class="field">Note <textarea id="note" rows="3" placeholder="Your note on this page (Org markup is fine)"></textarea></label>
+
+  <fieldset class="box" id="optsBox">
+    <legend>Clip options <button id="resetOpts" class="link" title="Back to the template's defaults">reset</button></legend>
+    <div class="seg" role="radiogroup" aria-label="Page content">
+      <label><input type="radio" name="content" value="full"><span>Full page</span></label>
+      <label><input type="radio" name="content" value="selection"><span>Selection</span></label>
+      <label><input type="radio" name="content" value="none"><span>Link only</span></label>
+    </div>
+    <div class="grid">
+      <label class="chk" data-opt="include_highlights"><input type="checkbox" id="o_include_highlights"> Highlights</label>
+      <label class="chk" data-opt="include_colors"><input type="checkbox" id="o_include_colors"> Colours</label>
+      <label class="chk" data-opt="color_as_tags"><input type="checkbox" id="o_color_as_tags"> Colours as tags</label>
+      <label class="chk" title="Keep highlights bold inside the clipped content"><input type="checkbox" id="inlineHl"> Inline marks</label>
+      <label class="sel" data-opt="highlight_style">Style
+        <select id="o_highlight_style"><option value="quote">Quote blocks</option><option value="subheading">Subheadings</option><option value="list">List</option></select></label>
+    </div>
+  </fieldset>
+
+  <fieldset class="box" id="destBox">
+    <legend>Destination</legend>
+    <div class="row">
+      <select id="destType" aria-label="Destination type">
+        <option value="template">Template default</option>
+        <option value="file">Existing / new note…</option>
+        <option value="directory">Standalone .org in folder…</option>
+      </select>
+    </div>
+    <small id="destDefault"></small>
+    <div id="destFields" hidden>
+      <input id="destPath" type="text" list="destList" spellcheck="false" placeholder="~/org/notes.org">
+      <datalist id="destList"></datalist>
+      <div class="row" id="destFileOpts">
+        <input id="destHeadline" type="text" spellcheck="false" placeholder="under heading (optional)">
+        <label class="chk"><input type="checkbox" id="destDatetree"> date tree</label>
+      </div>
+    </div>
+  </fieldset>
+
+  <label class="field"><span class="lbl">Title</span> <input id="title" type="text" spellcheck="false"></label>
+  <label class="field"><span class="lbl">Tags</span> <input id="tags" type="text" placeholder="space or comma separated" spellcheck="false"></label>
+  <label class="field"><span class="lbl">Note</span> <textarea id="note" rows="3" placeholder="Your note on this page (Org markup is fine)"></textarea></label>
   <section class="hl">
     <div class="row">
       <strong>Highlights <span id="hlCount">0</span></strong>
-      <span class="grow"></span>
-      <label class="chk"><input type="checkbox" id="includeHl"> include</label>
-      <label class="chk" title="Keep highlights bold inside the clipped content"><input type="checkbox" id="inlineHl"> inline</label>
     </div>
     <ul id="hlList"></ul>
     <div class="row hl-tools">

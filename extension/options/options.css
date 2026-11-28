@@ -1,10 +1,21 @@
-body.opts { width: auto; max-width: 720px; margin: 0 auto; padding: 24px; }
-h1 { font-size: 20px; } h2 { font-size: 15px; color: #51afef; margin: 0 0 10px; }
-section { background: #21242b; border: 1px solid #3f444a; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
-.hint { color: #9ca0a4; margin: 0; font-size: 12px; }
-code { background: #1c1f24; padding: 1px 5px; border-radius: 4px; }
-#result.ok { color: #98be65; } #result.err { color: #ff6c6b; }
-button.danger:hover { border-color: #ff6c6b; color: #ff6c6b; }
+body.opts { width: auto; max-width: 760px; margin: 0 auto; padding: 24px; background: var(--bg); }
+h1 { font-size: 20px; } h2 { font-size: 15px; color: var(--yellow); margin: 0 0 4px; }
+section { background: var(--bg0); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
+.hint { color: var(--dim); margin: 0; font-size: 12px; }
+code { background: var(--bg1); color: var(--aqua); padding: 1px 5px; border-radius: 4px; }
+#result.ok, #rulesResult.ok { color: var(--green); } #result.err, #rulesResult.err { color: var(--red); }
+button.danger:hover { border-color: var(--red); color: var(--red); }
 #pages { list-style: none; padding: 0; margin: 0; max-height: 300px; overflow: auto; }
-#pages li { padding: 4px 0; border-bottom: 1px dashed #3f444a; display: flex; gap: 8px; }
-#pages li a { color: #dfdfdf; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pages li { padding: 4px 0; border-bottom: 1px dashed var(--line); display: flex; gap: 8px; }
+#pages li a { color: var(--fg); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; color: var(--dim); font-weight: normal; font-size: 12px; padding: 2px 4px; }
+td { padding: 3px 4px; }
+td:first-child { width: 60%; }
+td:last-child { white-space: nowrap; width: 1%; }
+td.bad input { border-color: var(--red); }
+#testUrl { max-width: 260px; }
+.filebtn span { display: inline-block; border: 1px solid var(--line); border-radius: 5px; padding: 5px 10px; background: var(--bg1); cursor: pointer; }
+.filebtn span:hover { border-color: var(--focus); }
+details summary { cursor: pointer; color: var(--dim); }
+details ul { margin: 6px 0 0; padding-left: 18px; }

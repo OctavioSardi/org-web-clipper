@@ -4,7 +4,7 @@
 (() => {
   if (window.__orgClipperHL) return;
 
-  const COLORS = ['yellow', 'green', 'blue', 'pink', 'purple'];
+  const COLORS = ['yellow', 'orange', 'green', 'aqua', 'blue', 'purple'];
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION',
     'TEMPLATE', 'SVG', 'CANVAS', 'IFRAME', 'ORG-CLIPPER-UI']);
   const CTX = 40;
@@ -334,36 +334,57 @@
   }
 
   // ---------------------------------------------------------------- UI (shadow DOM)
+  // gruvbox; :host([data-theme=light]) is set from the extension's theme setting
   const CSS_UI = `
-    :host { all: initial; }
+    :host { all: initial; --bg: #282828; --bg0: #1d2021; --bg1: #3c3836; --bg2: #504945; --fg: #ebdbb2;
+      --dim: #a89984; --accent: #fabd2f; --on-accent: #282828; --red: #fb4934; --green: #b8bb26; --blue: #83a598; }
+    :host([data-theme=light]) { --bg: #fbf1c7; --bg0: #f9f5d7; --bg1: #ebdbb2; --bg2: #d5c4a1; --fg: #3c3836;
+      --dim: #7c6f64; --accent: #b57614; --on-accent: #fbf1c7; --red: #9d0006; --green: #79740e; --blue: #076678; }
     * { box-sizing: border-box; font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
-    .bar, .pop, .toast { position: fixed; z-index: 2147483647; background: #282c34; color: #dfdfdf;
-      border: 1px solid #3f444a; border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+    .bar, .pop, .toast { position: fixed; z-index: 2147483647; background: var(--bg); color: var(--fg);
+      border: 1px solid var(--bg2); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
     .bar { right: 16px; bottom: 16px; display: flex; gap: 6px; align-items: center; padding: 6px 8px; }
-    .bar .label { color: #51afef; font-weight: 600; margin-right: 4px; }
+    .bar .label { color: var(--accent); font-weight: 600; margin-right: 4px; }
     .sw { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
-    .sw.on { border-color: #fff; }
-    .sw[data-c=yellow] { background: #ecbe7b; } .sw[data-c=green] { background: #98be65; }
-    .sw[data-c=blue] { background: #51afef; } .sw[data-c=pink] { background: #ff6c9b; }
-    .sw[data-c=purple] { background: #c678dd; }
-    button.t { background: #3f444a; color: #dfdfdf; border: 0; border-radius: 5px; padding: 4px 9px; cursor: pointer; }
-    button.t:hover { background: #51afef; color: #1c1f24; }
-    button.danger:hover { background: #ff6c6b; }
+    .sw.on { border-color: var(--fg); }
+    .sw[data-c=yellow] { background: #fabd2f; } .sw[data-c=orange] { background: #fe8019; }
+    .sw[data-c=green] { background: #b8bb26; } .sw[data-c=aqua] { background: #8ec07c; }
+    .sw[data-c=blue] { background: #83a598; } .sw[data-c=purple] { background: #d3869b; }
+    button.t { background: var(--bg1); color: var(--fg); border: 0; border-radius: 5px; padding: 4px 9px; cursor: pointer; }
+    button.t:hover { background: var(--accent); color: var(--on-accent); }
+    button.danger:hover { background: var(--red); color: var(--bg); }
     .pop { width: 300px; padding: 10px; }
-    .pop .q { max-height: 72px; overflow: hidden; color: #9ca0a4; font-style: italic; margin-bottom: 8px; }
-    .pop textarea { width: 100%; min-height: 70px; resize: vertical; background: #1c1f24; color: #dfdfdf;
-      border: 1px solid #3f444a; border-radius: 5px; padding: 6px; }
+    .pop .q { max-height: 72px; overflow: hidden; color: var(--dim); font-style: italic; margin-bottom: 8px; }
+    .pop textarea { width: 100%; min-height: 70px; resize: vertical; background: var(--bg0); color: var(--fg);
+      border: 1px solid var(--bg2); border-radius: 5px; padding: 6px; outline: none; }
+    .pop textarea:focus { border-color: var(--blue); }
     .row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
     .grow { flex: 1; }
     .toast { left: 50%; transform: translateX(-50%); top: 16px; padding: 8px 14px; }
-    .toast.err { border-color: #ff6c6b; } .toast.ok { border-color: #98be65; }
+    .toast.err { border-color: var(--red); } .toast.ok { border-color: var(--green); }
     .hidden { display: none !important; }`;
+
+  function applyTheme(host) {
+    const set = (t) => {
+      const light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
+      host.dataset.theme = light ? 'light' : 'dark';
+    };
+    set('auto');
+    try {
+      chrome.storage.local.get('settings').then(g => set(((g && g.settings) || {}).theme || 'auto')).catch(() => {});
+      chrome.storage.onChanged.addListener((ch) => { if (ch.settings) set(((ch.settings.newValue) || {}).theme || 'auto'); });
+    } catch (_) { /* extension reloaded */ }
+  }
 
   function ensureUI() {
     if (ui) return ui;
     const host = document.createElement('org-clipper-ui');
     const root = host.attachShadow({ mode: 'closed' });
-    root.innerHTML = `<style>${CSS_UI}</style>
+    applyTheme(host);
+    const style = document.createElement('style');
+    style.textContent = CSS_UI;
+    root.appendChild(style);
+    const markup = `
       <div class="bar hidden" part="bar"><span class="label">Highlighter</span>
         ${COLORS.map(c => `<button class="sw" data-c="${c}" title="${c}"></button>`).join('')}
         <button class="t" data-a="note" title="Highlight selection and add a note">+ Note</button>
@@ -374,6 +395,8 @@
         <div class="row"><button class="t danger" data-a="del">Delete</button><span class="grow"></span>
           <button class="t" data-a="cancel">Close</button><button class="t" data-a="save">Save</button></div></div>
       <div class="toast hidden"></div>`;
+    // parsed in an inert document (static markup), then adopted into the shadow root
+    root.append(...new DOMParser().parseFromString(markup, 'text/html').body.childNodes);
     (document.body || document.documentElement).appendChild(host);
     const bar = root.querySelector('.bar'), pop = root.querySelector('.pop'), tst = root.querySelector('.toast');
     bar.addEventListener('mousedown', e => e.preventDefault()); // keep the page selection

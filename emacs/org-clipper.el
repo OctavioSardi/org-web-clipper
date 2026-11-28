@@ -36,6 +36,8 @@
 (require 'org)
 (require 'org-capture)
 (require 'subr-x)
+(require 'cl-lib)
+(require 'seq)
 
 (defgroup org-clipper nil
   "Capture web pages, highlights and annotations into Org."
@@ -52,7 +54,28 @@ PLIST may contain:
   :interactive  non-nil opens the capture buffer in Emacs so you can
                 edit before \\[org-capture-finalize]; otherwise the
                 clip is filed at once (immediate finish).
-  :description  free text shown under the label."
+  :description  free text shown under the label.
+  :sites        list of site patterns that preselect this template in
+                the popup: a domain (\"wikipedia.org\"), a URL glob
+                (\"https://github.com/*/issues/*\") or a /regex/.
+Clip options (defaults for the popup toggles, which can override them
+per clip; see `org-clipper-template-defaults'):
+  :include-content     `full', `selection', `none' or `auto' (from :mode)
+  :include-highlights  non-nil: put highlights in :highlights
+  :include-colors      non-nil: write each highlight's colour
+  :color-as-tags       non-nil: colour labels become Org tags
+  :highlight-style     `quote', `subheading' or `list'
+  :tags                default tags (list of strings)
+Destination (where the clip is filed; nil keeps the capture template's
+own target).  The popup can override it per clip, but only with paths
+under `org-clipper-allowed-roots':
+  :destination  (file \"~/org/reading.org\")                 end of the file
+                (file \"~/org/reading.org\" :headline \"Inbox\")
+                (file \"~/org/reading.org\" :olp (\"Reading\" \"Web\"))
+                (file \"~/org/journal.org\" :datetree t)
+                (directory \"~/org/clips/\" :filename-format \"%F-<slug>.org\")
+                a directory makes each clip a standalone .org file with
+                a #+title / #+filetags / property header."
   :type '(repeat (cons (string :tag "Key")
                        (cons (string :tag "Label") (plist :tag "Options")))))
 
@@ -76,14 +99,47 @@ Keys: :org (highlight converted to Org), :text, :color, :note, :link,
 :created, :id."
   :type 'function)
 
+(defcustom org-clipper-template-defaults
+  '(:include-content auto :include-highlights t :include-colors t
+    :color-as-tags nil :highlight-style quote :tags nil)
+  "Clip options used when neither the clip nor the template sets them."
+  :type 'plist)
+
+(defconst org-clipper-colors '("yellow" "orange" "green" "aqua" "blue" "purple" "red")
+  "Highlight colours the extension uses (gruvbox accents).")
+
 (defcustom org-clipper-color-labels nil
-  "Alist mapping highlight colors to labels, e.g. ((\"green\" . \"idea\")).
-Colors are yellow, green, blue, pink, purple."
+  "Alist mapping highlight colours to labels, e.g. ((\"green\" . \"idea\")).
+Labels are shown in the extension and used for colour tags.  Colours:
+yellow, orange, green, aqua, blue, purple, red."
   :type '(alist :key-type string :value-type string))
 
 (defcustom org-clipper-highlight-links t
   "Non-nil means each highlight gets a link that jumps back to it on the page."
   :type 'boolean)
+
+(defcustom org-clipper-allowed-roots nil
+  "Directories the extension may choose destinations in (nil: `org-directory').
+A destination sent by the popup is refused unless it resolves (after
+symlinks) inside one of these.  Destinations written in config.el via
+:destination are trusted."
+  :type '(repeat directory))
+
+(defcustom org-clipper-standalone-filename-format "%Y%m%d-<slug>.org"
+  "Default file name for standalone clips: `format-time-string' with <slug>."
+  :type 'string)
+
+(defcustom org-clipper-standalone-header-function #'org-clipper-standalone-header
+  "Function returning the header (string) of a new standalone clip file."
+  :type 'function)
+
+(defcustom org-clipper-standalone-roam-refs t
+  "Non-nil: standalone files get a :ROAM_REFS: property with the URL."
+  :type 'boolean)
+
+(defcustom org-clipper-destination-scan-limit 400
+  "Maximum number of Org files listed to the popup."
+  :type 'integer)
 
 (defcustom org-clipper-timestamp-format "[%Y-%m-%d %a %H:%M]"
   "Format of the :date field."
@@ -137,23 +193,96 @@ Removed again by `org-clipper--tidy-capture-buffer' before the entry is filed.")
         (buffer-string)))))
 
 (defun org-clipper--color-label (color)
-  (or (cdr (assoc color org-clipper-color-labels)) color))
+  (or (cdr (assoc color org-clipper-color-labels))
+      (and (equal color "pink") "purple") ; colour name used before 0.2
+      color))
+
+(defun org-clipper--color-tag (color)
+  (replace-regexp-in-string "[^[:alnum:]_@#%]+" "_" (org-clipper--color-label color)))
+
+;;;; Clip options
+
+(defun org-clipper--template-props (&optional key)
+  (cddr (assoc (or key (org-clipper-get :template)) org-clipper-templates)))
+
+(defun org-clipper--json-key (opt)
+  (intern (concat ":" (replace-regexp-in-string "-" "_" (substring (symbol-name opt) 1)))))
+
+(defun org-clipper--auto-content (mode)
+  (pcase (format "%s" (or mode "article"))
+    ("article" "full") ("selection" "selection") (_ "none")))
+
+(defun org-clipper-option (opt &optional key)
+  "Effective clip option OPT (e.g. :include-colors) for the current clip.
+The clip's own options (popup toggles) win over the template's PLIST in
+`org-clipper-templates', which wins over `org-clipper-template-defaults'.
+Enum values come back as strings (\"full\", \"quote\"...)."
+  (let* ((sent (org-clipper-get :options))
+         (jkey (org-clipper--json-key opt))
+         (props (org-clipper--template-props key))
+         (v (cond ((and (listp sent) (plist-member sent jkey)) (plist-get sent jkey))
+                  ((plist-member props opt) (plist-get props opt))
+                  (t (plist-get org-clipper-template-defaults opt)))))
+    (pcase opt
+      (:include-content
+       (let ((c (format "%s" (or v "auto"))))
+         (if (equal c "auto")
+             (org-clipper--auto-content (or (org-clipper-get :mode) (plist-get props :mode)))
+           c)))
+      (:highlight-style (format "%s" (or v "quote")))
+      (:tags (append v nil))
+      (_ (and v (not (eq v :false)) t)))))
+
+(defun org-clipper--quote (h)
+  (concat "#+begin_quote\n"
+          (string-trim (org-clipper--str (or (plist-get h :org) (plist-get h :text))))
+          "\n#+end_quote"))
+
+(defun org-clipper--highlight-meta (h)
+  (let* ((note (string-trim (org-clipper--str (plist-get h :note))))
+         (color (org-clipper--str (plist-get h :color)))
+         (link (org-clipper--str (plist-get h :link))))
+    (delq nil
+          (list (unless (string-empty-p note)
+                  (concat "- Note :: " (replace-regexp-in-string "\n" "\n  " note)))
+                (when (and (org-clipper-option :include-colors) (not (string-empty-p color)))
+                  (concat "- Color :: " (org-clipper--color-label color)))
+                (when (and org-clipper-highlight-links (not (string-empty-p link)))
+                  (concat "- Source :: " (org-link-make-string link "jump to highlight")))))))
 
 (defun org-clipper-format-highlight (h)
-  "Default formatter for highlight plist H: a quote block plus metadata."
-  (let* ((org (string-trim (org-clipper--str (or (plist-get h :org) (plist-get h :text)))))
-         (note (string-trim (org-clipper--str (plist-get h :note))))
-         (color (org-clipper--str (plist-get h :color)))
-         (link (org-clipper--str (plist-get h :link)))
-         (meta (delq nil
-                     (list (unless (string-empty-p note)
-                             (concat "- Note :: " (replace-regexp-in-string "\n" "\n  " note)))
-                           (unless (or (string-empty-p color) (equal color "yellow"))
-                             (concat "- Color :: " (org-clipper--color-label color)))
-                           (when (and org-clipper-highlight-links (not (string-empty-p link)))
-                             (concat "- Source :: " (org-link-make-string link "jump to highlight")))))))
-    (concat "#+begin_quote\n" org "\n#+end_quote"
+  "Default formatter for highlight plist H: a quote block plus a metadata list."
+  (let ((meta (org-clipper--highlight-meta h)))
+    (concat (org-clipper--quote h) (if meta (concat "\n" (string-join meta "\n")) ""))))
+
+(defun org-clipper--format-subheading (h level)
+  (let* ((title (org-clipper--one-line (plist-get h :text) 70))
+         (tag (and (org-clipper-option :color-as-tags)
+                   (not (string-empty-p (org-clipper--str (plist-get h :color))))
+                   (concat " :" (org-clipper--color-tag (plist-get h :color)) ":")))
+         (meta (org-clipper--highlight-meta h)))
+    (concat (make-string level ?*) " " (replace-regexp-in-string "[][]" " " title) (or tag "") "\n"
+            (org-clipper--quote h)
             (if meta (concat "\n" (string-join meta "\n")) ""))))
+
+(defun org-clipper--format-list-item (h)
+  (let ((note (string-trim (org-clipper--str (plist-get h :note))))
+        (color (org-clipper--str (plist-get h :color))))
+    (concat "- " (org-clipper--one-line (or (plist-get h :org) (plist-get h :text)) 400)
+            (if (and (org-clipper-option :include-colors) (not (string-empty-p color)))
+                (format " (%s)" (org-clipper--color-label color)) "")
+            (if (string-empty-p note) ""
+              (concat "\n  - " (replace-regexp-in-string "\n" "\n    " note))))))
+
+(defun org-clipper--render-highlights (&optional level)
+  (when (org-clipper-option :include-highlights)
+    (let ((hs (org-clipper--highlights)))
+      (pcase (org-clipper-option :highlight-style)
+        ("subheading" (mapconcat (lambda (h) (org-clipper--format-subheading
+                                              h (or level org-clipper-content-level)))
+                                 hs "\n"))
+        ("list" (mapconcat #'org-clipper--format-list-item hs "\n"))
+        (_ (mapconcat org-clipper-highlight-function hs "\n\n"))))))
 
 (defun org-clipper--highlights (&optional only-annotated)
   (seq-filter (lambda (h) (or (not only-annotated)
@@ -164,8 +293,21 @@ Removed again by `org-clipper--tidy-capture-buffer' before the entry is filed.")
   (let ((s (replace-regexp-in-string "[ \t\n]+" " " (string-trim (org-clipper--str s)))))
     (if (> (length s) n) (concat (substring s 0 (1- n)) "…") s)))
 
+(defun org-clipper--color-tags ()
+  (when (and (org-clipper-option :color-as-tags) (org-clipper-option :include-highlights))
+    (delete-dups (delq nil (mapcar (lambda (h)
+                                     (let ((c (org-clipper--str (plist-get h :color))))
+                                       (unless (string-empty-p c) (org-clipper--color-tag c))))
+                                   (org-clipper--highlights))))))
+
 (defun org-clipper--tags (extra)
-  (let ((tags (delete-dups (append extra (org-clipper-get :tags) nil))))
+  (let* ((sent-options (listp (org-clipper-get :options)))
+         (tags (delete-dups (append extra
+                                    ;; template default tags: the popup already merged them
+                                    (unless (and sent-options (org-clipper-get :options))
+                                      (org-clipper-option :tags))
+                                    (append (org-clipper-get :tags) nil)
+                                    (org-clipper--color-tags)))))
     (if tags (concat ":" (string-join tags ":") ":") "")))
 
 (defun org-clipper--properties ()
@@ -191,12 +333,15 @@ See `org-clipper' for the list of fields."
      (string-trim (org-clipper--str (org-clipper-get
                                      (if (eq field :selection-text) :selection_text field)))))
     (:words (org-clipper--str (org-clipper-get :words)))
-    (:content (org-clipper-shift-headings (org-clipper--str (org-clipper-get :content))
-                                          (or (car args) org-clipper-content-level)))
-    (:selection (org-clipper-shift-headings (org-clipper--str (org-clipper-get :selection))
-                                            (or (car args) org-clipper-content-level)))
+    (:content (if (equal (org-clipper-option :include-content) "none") ""
+                (org-clipper-shift-headings (org-clipper--str (org-clipper-get :content))
+                                            (or (car args) org-clipper-content-level))))
+    (:selection (if (equal (org-clipper-option :include-content) "none") ""
+                  (org-clipper-shift-headings (org-clipper--str (org-clipper-get :selection))
+                                              (or (car args) org-clipper-content-level))))
     (:body (let ((sel (org-clipper--str (org-clipper-get :selection))))
-             (if (and (equal (org-clipper-get :mode) "selection") (not (string-empty-p sel)))
+             (if (and (equal (org-clipper-option :include-content) "selection")
+                      (not (string-empty-p sel)))
                  (apply #'org-clipper-field :selection args)
                (apply #'org-clipper-field :content args))))
     (:link (let ((url (org-clipper-field :url)) (title (org-clipper-field :title)))
@@ -209,7 +354,9 @@ See `org-clipper' for the list of fields."
     (:date-active (format-time-string "<%Y-%m-%d %a %H:%M>"))
     (:time (format-time-string "%H:%M"))
     (:properties (org-clipper--properties))
-    (:highlights (mapconcat org-clipper-highlight-function (org-clipper--highlights) "\n\n"))
+    (:highlights (or (org-clipper--render-highlights (car args)) ""))
+    (:color-tags (let ((tags (org-clipper--color-tags)))
+                   (if tags (concat ":" (string-join tags ":") ":") "")))
     (:highlight-list
      (mapconcat (lambda (h)
                   (let ((note (string-trim (org-clipper--str (plist-get h :note)))))
@@ -227,7 +374,7 @@ See `org-clipper' for the list of fields."
     (:section
      ;; (org-clipper :section TITLE FIELD [LEVEL]) -> "** TITLE\nVALUE" or ""
      (let* ((title (nth 0 args)) (sub (nth 1 args)) (level (or (nth 2 args) 2))
-            (val (if (memq sub '(:content :selection :body))
+            (val (if (memq sub '(:content :selection :body :highlights))
                      (org-clipper-field sub (1+ level))
                    (org-clipper-field sub))))
        (if (string-empty-p (string-trim val)) ""
@@ -241,23 +388,28 @@ See `org-clipper' for the list of fields."
 
 ;;;###autoload
 (defun org-clipper (field &rest args)
-  "Value of clip FIELD, for use as %(org-clipper FIELD ...) in a capture template.
+  "Value of clip FIELD, for %(org-clipper FIELD ...) in a capture template.
 Fields:
   :title :url :site :domain :author :published :description :image :lang
   :note :mode :words :selection-text     plain metadata
   :link                 [[url][title]]
-  :tags [EXTRA...]      \":a:b:\" from the popup, plus EXTRA tag strings
+  :tags [EXTRA...]      \":a:b:\" from the popup (or the template's :tags),
+                        EXTRA tag strings and (:color-as-tags) colour labels
+  :color-tags           only the colour-label tags
   :tags-list            \"a, b\"
   :date :date-active :time   time of the clip
   :properties           property drawer (URL, SITE, AUTHOR, PUBLISHED, CLIPPED)
   :content [LEVEL]      main content converted to Org (headings start at LEVEL)
   :selection [LEVEL]    selected part of the page as Org
-  :body [LEVEL]         :selection in selection mode, else :content
-  :highlights           every highlight, via `org-clipper-highlight-function'
+  :body [LEVEL]         :selection when the clip's content option is
+                        `selection', else :content (\"\" when it is `none')
+  :highlights [LEVEL]   every highlight in the :highlight-style (quote via
+                        `org-clipper-highlight-function', subheading, list);
+                        \"\" when :include-highlights is off
   :highlight-list       compact list, notes as sub-items
   :annotations          only annotated highlights: - /quote/ :: note
   :highlight-count
-  :section TITLE FIELD [LEVEL]   heading TITLE + FIELD, or \"\" if FIELD is empty
+  :section TITLE FIELD [LEVEL] heading TITLE + FIELD, or \"\" if FIELD is empty
   :if FIELD PREFIX [SUFFIX]      PREFIX FIELD SUFFIX, or \"\" if FIELD is empty"
   (let ((s (apply #'org-clipper-field field args)))
     (when org-clipper-data (org-capture-put :org-clipper t))
@@ -270,7 +422,9 @@ Fields:
   "Define capture template KEY with LABEL and SPEC, and expose it to the extension.
 SPEC is the rest of an `org-capture-templates' entry: (TYPE TARGET
 TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
-:interactive, :description).  Re-running replaces earlier definitions."
+:interactive, :description, :sites and the clip options :include-content,
+:include-highlights, :include-colors, :color-as-tags, :highlight-style,
+:tags; see `org-clipper-templates').  Re-running replaces earlier definitions."
   (when (and org-clipper-capture-prefix (> (length key) 1)
              (string-prefix-p (car org-clipper-capture-prefix) key)
              (not (assoc (car org-clipper-capture-prefix) org-capture-templates)))
@@ -287,7 +441,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
 
 ;;;###autoload
 (defun org-clipper-use-example-templates ()
-  "Install the four example templates under the \"w\" prefix."
+  "Install the example templates (wa wb wk wn wr ww) under the \"w\" prefix."
   (interactive)
   (let ((clips (expand-file-name "clips.org" org-directory))
         (reading (expand-file-name "reading.org" org-directory))
@@ -295,13 +449,14 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
     (org-clipper-add-template
      "wa" "Article (full page)"
      `(entry (file+olp+datetree ,clips)
-             "* %(org-clipper :title) %(org-clipper :tags \"clip\")
+             "* %(org-clipper :title) %(org-clipper :tags)
 %(org-clipper :properties)
 %(org-clipper :note)
 %(org-clipper :section \"Highlights\" :highlights)
 %(org-clipper :section \"Content\" :body)"
              :empty-lines 1)
-     :mode 'article :description "Main content, highlights and your note, in a date tree in clips.org")
+     :mode 'article :tags '("clip")
+     :description "Main content, highlights and your note, in a date tree in clips.org")
     (org-clipper-add-template
      "wb" "Bookmark"
      `(entry (file+headline ,clips "Bookmarks")
@@ -309,28 +464,54 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
 %(org-clipper :properties)
 %(org-clipper :description)
 %(org-clipper :note)")
-     :mode 'bookmark :description "Link, metadata and note only")
+     :mode 'bookmark :include-highlights nil :tags '("bookmark")
+     :description "Link, metadata and note only")
+    (org-clipper-add-template
+     "wk" "Bookmark + page archive"
+     `(entry (file+headline ,clips "Bookmarks")
+             "* %(org-clipper :link) %(org-clipper :tags)
+%(org-clipper :properties)
+%(org-clipper :description)
+%(org-clipper :note)
+%(org-clipper :section \"Highlights\" :highlights)
+%(org-clipper :section \"Archived page\" :content)"
+             :empty-lines 1)
+     :include-content 'full :highlight-style 'list :include-colors nil :tags '("bookmark" "archive")
+     :description "Bookmark that also stores the full page (and highlights as a list)")
+    (org-clipper-add-template
+     "wn" "Standalone article (own .org file)"
+     `(entry (file ,clips)            ; replaced by :destination below
+             "* %(org-clipper :title)
+%(org-clipper :properties)
+%(org-clipper :note)
+%(org-clipper :section \"Highlights\" :highlights)
+%(org-clipper :section \"Content\" :body)")
+     :include-content 'full :tags '("article")
+     :destination `(directory ,(expand-file-name "clips/" org-directory))
+     :description "Each clip becomes its own file in clips/ (#+title, #+filetags, ROAM_REFS)")
     (org-clipper-add-template
      "wr" "Reading notes (highlights)"
      `(entry (file+headline ,reading "Reading notes")
-             "* %(org-clipper :title) %(org-clipper :tags \"reading\")
+             "* %(org-clipper :title) %(org-clipper :tags)
 %(org-clipper :properties)
 %(org-clipper :note)
 %(org-clipper :section \"Highlights\" :highlights)
 %(org-clipper :section \"Annotations\" :annotations)"
              :empty-lines 1)
-     :mode 'highlights :description "Only your highlights and annotations, in reading.org")
+     :mode 'highlights :highlight-style 'subheading :color-as-tags t :tags '("reading")
+     :sites '("wikipedia.org" "substack.com" "medium.com")
+     :description "Only your highlights (one subheading each, colour tags), in reading.org")
     (org-clipper-add-template
      "ww" "Worldbuilding reference"
      `(entry (file+headline ,world "References")
-             "* REF %(org-clipper :title) %(org-clipper :tags \"worldbuilding\")
+             "* REF %(org-clipper :title) %(org-clipper :tags)
 %(org-clipper :properties)
 %?
 %(org-clipper :note)
 %(org-clipper :section \"Excerpt\" :selection)
 %(org-clipper :section \"Highlights\" :highlights)"
              :empty-lines 1)
-     :mode 'selection :interactive t
+     :mode 'selection :interactive t :tags '("worldbuilding")
      :description "Opens in Emacs to edit; selection + highlights in worldbuilding.org")
     (unless org-clipper-default-template (setq org-clipper-default-template "wa"))
     org-clipper-templates))
@@ -368,6 +549,16 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
         (cond ((stringp f) (abbreviate-file-name f))
               ((symbolp f) (symbol-name f)))))))
 
+(defun org-clipper--template-options (key)
+  "Clip options of template KEY as a JSON-ready plist (popup defaults)."
+  (let ((org-clipper-data (list :template key)))
+    (list :include_content (org-clipper-option :include-content key)
+          :include_highlights (if (org-clipper-option :include-highlights key) t :false)
+          :include_colors (if (org-clipper-option :include-colors key) t :false)
+          :color_as_tags (if (org-clipper-option :color-as-tags key) t :false)
+          :highlight_style (org-clipper-option :highlight-style key)
+          :tags (vconcat (mapcar (lambda (x) (format "%s" x)) (org-clipper-option :tags key))))))
+
 (defun org-clipper--templates ()
   (vconcat
    (delq nil
@@ -379,7 +570,11 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
                              :mode (format "%s" (or (plist-get props :mode) "article"))
                              :interactive (if (plist-get props :interactive) t :false)
                              :description (or (plist-get props :description) "")
-                             :target (or (org-clipper--target-desc tpl) "")))))
+                             :target (or (org-clipper--target-desc tpl) "")
+                             :sites (vconcat (mapcar (lambda (x) (format "%s" x))
+                                                     (plist-get props :sites)))
+                             :options (org-clipper--template-options key)
+                             :destination (org-clipper--destination-json key)))))
                  org-clipper-templates))))
 
 (defun org-clipper--stored-location ()
@@ -403,16 +598,156 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
           (when (and (buffer-file-name) (buffer-modified-p))
             (save-buffer)))))))
 
+;;;; Destinations
+
+(defun org-clipper--roots ()
+  (delete-dups (mapcar (lambda (d) (file-name-as-directory (file-truename (expand-file-name d))))
+                       (or org-clipper-allowed-roots (list org-directory)))))
+
+(defun org-clipper--safe-path (path kind)
+  "Expand PATH (from the extension) and check it is inside an allowed root.
+KIND is `file' (must be a .org file) or `directory'.  Signal an error otherwise."
+  (let* ((roots (org-clipper--roots))
+         (path (org-clipper--str path)))
+    (when (or (string-empty-p (string-trim path)) (string-match-p "[\0\n]" path))
+      (error "Empty or invalid destination path"))
+    (let* ((abs (expand-file-name (substitute-in-file-name path) (car roots)))
+           (true (file-truename (if (eq kind 'directory) (file-name-as-directory abs) abs))))
+      (unless (seq-some (lambda (r) (or (file-in-directory-p true r)
+                                        (equal (file-name-as-directory true) r)))
+                        roots)
+        (error "Destination %s is outside the allowed roots (org-clipper-allowed-roots)"
+               (abbreviate-file-name abs)))
+      (when (and (eq kind 'file) (not (string-suffix-p ".org" true)))
+        (error "Destination file must be an .org file"))
+      (when (and (eq kind 'file) (file-directory-p true))
+        (error "Destination %s is a directory" (abbreviate-file-name true)))
+      true)))
+
+(defun org-clipper--normalize-destination (d)
+  "Turn D, a config list (file PATH . PROPS) or a JSON plist, into a plist."
+  (cond ((null d) nil)
+        ((and (consp d) (memq (car d) '(file directory)))
+         (append (list :type (symbol-name (car d)) :path (nth 1 d)) (nthcdr 2 d)))
+        ((and (consp d) (keywordp (car d)))
+         (let ((type (org-clipper--str (plist-get d :type))))
+           (unless (member type '("template" "file" "directory"))
+             (error "Unknown destination type %S" type))
+           (unless (equal type "template")
+             (list :type type :path (plist-get d :path)
+                   :headline (let ((h (string-trim (org-clipper--str (plist-get d :headline)))))
+                               (unless (string-empty-p h) (replace-regexp-in-string "\n" " " h)))
+                   :datetree (and (plist-get d :datetree) t)
+                   :from-extension t))))
+        (t (error "Invalid :destination %S" d))))
+
+(defun org-clipper--destination (key data)
+  "Effective destination plist for template KEY and clip DATA, or nil."
+  (let ((sent (plist-get data :destination)))
+    (if (and (consp sent) (plist-get sent :type))
+        (org-clipper--normalize-destination sent)
+      (org-clipper--normalize-destination (plist-get (org-clipper--template-props key) :destination)))))
+
+(defun org-clipper--slug (s)
+  (let* ((s (downcase (org-clipper--str s)))
+         (s (replace-regexp-in-string "[^[:alnum:]]+" "-" s))
+         (s (string-trim s "-+" "-+")))
+    (if (string-empty-p s) "clip" (substring s 0 (min 60 (length s))))))
+
+(defun org-clipper--standalone-file (dir dest)
+  (let* ((fmt (or (plist-get dest :filename-format) org-clipper-standalone-filename-format))
+         (name (replace-regexp-in-string
+                "<slug>" (org-clipper--slug (org-clipper-field :title))
+                (format-time-string fmt) t t))
+         (name (replace-regexp-in-string "/" "-" name))
+         (base (file-name-sans-extension name)) (ext (or (file-name-extension name) "org"))
+         (file (expand-file-name name dir)) (n 1))
+    (while (file-exists-p file)
+      (setq n (1+ n) file (expand-file-name (format "%s-%d.%s" base n ext) dir)))
+    file))
+
+(defun org-clipper-standalone-header ()
+  "Header of a standalone clip file, built from the current clip."
+  (let ((url (org-clipper-field :url)) (tags (org-clipper-field :tags)))
+    (concat (if (and org-clipper-standalone-roam-refs (not (string-empty-p url)))
+                (format ":PROPERTIES:\n:ROAM_REFS: %s\n:END:\n" url) "")
+            "#+title: " (let ((title (org-clipper-field :title)))
+                          (if (string-empty-p title) url title)) "\n"
+            (if (string-empty-p tags) "" (concat "#+filetags: " tags "\n"))
+            "#+date: " (org-clipper-field :date) "\n"
+            (if (string-empty-p url) "" (concat "#+source: " url "\n"))
+            "\n")))
+
+(defun org-clipper--target (dest)
+  "Capture target for destination plist DEST (creating standalone files)."
+  (let* ((type (plist-get dest :type))
+         (ext (plist-get dest :from-extension))
+         (kind (if (equal type "directory") 'directory 'file))
+         (path (if ext (org-clipper--safe-path (plist-get dest :path) kind)
+                 (expand-file-name (plist-get dest :path)))))
+    (pcase type
+      ("directory"
+       (make-directory path t)
+       (let ((file (org-clipper--standalone-file path dest)))
+         (with-temp-file file (insert (funcall org-clipper-standalone-header-function)))
+         (list 'file file)))
+      ("file"
+       (unless (file-exists-p (file-name-directory path)) (make-directory (file-name-directory path) t))
+       (let ((h (plist-get dest :headline)) (olp (plist-get dest :olp)))
+         (cond ((plist-get dest :datetree) (append (list 'file+olp+datetree path) (if h (list h) olp)))
+               (h (list 'file+headline path h))
+               (olp (append (list 'file+olp path) olp))
+               (t (list 'file path))))))))
+
+(defun org-clipper--destination-json (key)
+  (let* ((d (org-clipper--normalize-destination (plist-get (org-clipper--template-props key) :destination)))
+         (tpl (assoc key org-capture-templates)))
+    (if (null d)
+        (list :type "template" :path (or (and tpl (org-clipper--target-desc tpl)) ""))
+      (list :type (plist-get d :type)
+            :path (abbreviate-file-name (expand-file-name (plist-get d :path)))
+            :headline (or (plist-get d :headline) (and (plist-get d :olp) (string-join (plist-get d :olp) "/")) "")
+            :datetree (if (plist-get d :datetree) t :false)
+            :filename_format (if (equal (plist-get d :type) "directory")
+                                 (or (plist-get d :filename-format) org-clipper-standalone-filename-format)
+                               "")))))
+
+(defun org-clipper--list-destinations ()
+  "Org files and directories under the allowed roots, for the popup."
+  (let (files dirs (n 0))
+    (dolist (root (org-clipper--roots))
+      (when (file-directory-p root)
+        (push (abbreviate-file-name root) dirs)
+        (dolist (f (directory-files-recursively
+                    root "" t
+                    (lambda (d) (not (string-match-p "/\\.[^/]*\\'\\|/\\(node_modules\\|ltximg\\)\\'" d)))))
+          (cond ((file-directory-p f)
+                 (unless (string-match-p "/\\." f) (push (abbreviate-file-name (file-name-as-directory f)) dirs)))
+                ((and (< n org-clipper-destination-scan-limit)
+                      (string-suffix-p ".org" f)
+                      (not (string-match-p "/\\.\\|\\.#" f)))
+                 (setq n (1+ n)) (push (abbreviate-file-name f) files))))))
+    (list :ok t :roots (vconcat (mapcar #'abbreviate-file-name (org-clipper--roots)))
+          :files (vconcat (sort (delete-dups files) #'string<))
+          :dirs (vconcat (sort (delete-dups dirs) #'string<)))))
+
 (defun org-clipper-capture (data key &optional interactive)
   "File clip DATA (a plist) with capture template KEY.
 Non-interactive templates finish immediately.  Return a result plist."
   (let* ((tpl (copy-tree (org-clipper--template-entry key))))
+    ;; the template key decides which template options apply
+    (setq data (plist-put (copy-sequence data) :template key))
     (setq org-clipper-last-data data)
+    (let ((dest (org-clipper--destination key data)))
+      (when dest
+        (setf (nth 3 tpl) (let ((org-clipper-data data)) (org-clipper--target dest)))))
     (if interactive
         (progn
           (run-at-time 0 nil
                        (lambda ()
-                         (let ((org-clipper-data data))
+                         (let ((org-clipper-data data)
+                               (org-capture-templates
+                                (cons tpl (assoc-delete-all key (copy-sequence org-capture-templates)))))
                            (when-let ((f (selected-frame))) (ignore-errors (select-frame-set-input-focus f)))
                            (org-capture nil key))))
           (list :ok t :interactive t :message "Opened the capture buffer in Emacs"))
@@ -435,7 +770,12 @@ Non-interactive templates finish immediately.  Return a result plist."
              :hint (if (zerop (length tpls))
                        "No templates exposed: call (org-clipper-use-example-templates) or org-clipper-add-template in config.el"
                      "")
+             :colors (vconcat org-clipper-colors)
+             :color_labels (or (cl-loop for (c . l) in org-clipper-color-labels
+                                          append (list (intern (concat ":" c)) l))
+                                 (make-hash-table))
              :emacs emacs-version :org (org-version))))
+    ("destinations" (org-clipper--list-destinations))
     ("clip"
      (let* ((key (plist-get req :template))
             (entry (assoc key org-clipper-templates)))

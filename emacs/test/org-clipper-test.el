@@ -60,7 +60,7 @@
    (let ((r (org-clipper-test--req dir '(:op "templates"))))
      (should (eq (plist-get r :ok) t))
      (should (equal (mapcar (lambda (x) (plist-get x :key)) (plist-get r :templates))
-                    '("wa" "wb" "wr" "ww")))
+                    '("wa" "wb" "wk" "wn" "wr" "ww")))
      (should (equal (plist-get r :default) "wa")))))
 
 (ert-deftest org-clipper-test-clip-article ()
@@ -91,3 +91,145 @@
    (let ((r (org-clipper-test--req dir '(:op "clip" :template "zz" :data (:title "x")))))
      (should-not (plist-get r :ok))
      (should (string-match-p "not exposed" (plist-get r :error))))))
+
+(ert-deftest org-clipper-test-templates-options ()
+  (org-clipper-test--with-env
+   (let* ((org-clipper-color-labels '(("green" . "idea")))
+          (r (org-clipper-test--req dir '(:op "templates")))
+          (tpl (lambda (k) (seq-find (lambda (x) (equal (plist-get x :key) k)) (plist-get r :templates)))))
+     (should (equal (plist-get (plist-get (funcall tpl "wa") :options) :include_content) "full"))
+     (should (equal (plist-get (plist-get (funcall tpl "wb") :options) :include_content) "none"))
+     (should (null (plist-get (plist-get (funcall tpl "wb") :options) :include_highlights)))
+     (should (equal (plist-get (plist-get (funcall tpl "wk") :options) :include_content) "full"))
+     (should (equal (plist-get (plist-get (funcall tpl "wr") :options) :highlight_style) "subheading"))
+     (should (eq (plist-get (plist-get (funcall tpl "wr") :options) :color_as_tags) t))
+     (should (equal (plist-get (plist-get (funcall tpl "wr") :options) :tags) '("reading")))
+     (should (member "wikipedia.org" (plist-get (funcall tpl "wr") :sites)))
+     (should (equal (plist-get (plist-get r :color_labels) :green) "idea"))
+     (should (member "aqua" (plist-get r :colors))))))
+
+(ert-deftest org-clipper-test-option-overrides ()
+  (let* ((org-clipper-templates '(("t1" "T" :highlight-style subheading :color-as-tags t :tags ("tpl"))))
+         (org-clipper-color-labels '(("green" . "big idea")))
+         (org-clipper-data (append '(:template "t1") org-clipper-test--data)))
+    ;; template defaults (no :options sent, e.g. curl)
+    (should (equal (org-clipper-field :tags) ":tpl:emacs:web:big_idea:yellow:"))
+    (should (string-match-p "^\\*\\* Body text\\. :big_idea:$" (org-clipper-field :highlights)))
+    (should (string-match-p "^\\*\\*\\* More\\. :yellow:$" (org-clipper-field :section "H" :highlights)))
+    (should (string-match-p "- Color :: big idea" (org-clipper-field :highlights))))
+  (let* ((org-clipper-templates '(("t1" "T" :highlight-style subheading :color-as-tags t :tags ("tpl"))))
+         (org-clipper-data (append '(:template "t1"
+                                     :options (:include_content "none" :include_colors nil
+                                               :color_as_tags nil :highlight_style "list"
+                                               :include_highlights t))
+                                   org-clipper-test--data)))
+    ;; popup overrides win; template tags are not re-added (popup already merged them)
+    (should (equal (org-clipper-field :tags) ":emacs:web:"))
+    (should (equal (org-clipper-field :content) ""))
+    (should (equal (org-clipper-field :body) ""))
+    (should (equal (org-clipper-field :highlights) "- Body text.\n  - Why it matters\n- More."))
+    (should-not (string-match-p "Color" (org-clipper-field :highlights))))
+  (let* ((org-clipper-templates '(("t1" "T")))
+         (org-clipper-data (append '(:template "t1" :options (:include_highlights nil))
+                                   org-clipper-test--data)))
+    (should (equal (org-clipper-field :section "Highlights" :highlights) ""))))
+
+(ert-deftest org-clipper-test-clip-subheading-style ()
+  (org-clipper-test--with-env
+   (should (eq t (plist-get (org-clipper-test--req
+                             dir `(:op "clip" :template "wr"
+                                   :data ,(append '(:options (:include_highlights t :include_colors t
+                                                              :color_as_tags t :highlight_style "subheading"
+                                                              :include_content "none"))
+                                                  org-clipper-test--data)))
+                            :ok)))
+   (let ((reading (with-temp-buffer (insert-file-contents (expand-file-name "reading.org" dir)) (buffer-string))))
+     (should (string-match-p "^\\*\\* A \\[test\\] post +:emacs:web:green:yellow:$" reading))
+     (should (string-match-p "^\\*\\*\\* Highlights\n\\*\\*\\*\\* Body text\\. +:green:" reading))
+     (should (string-match-p "^\\*\\*\\*\\* More\\. +:yellow:" reading)))))
+
+(defun org-clipper-test--read (f)
+  (with-temp-buffer (insert-file-contents f) (buffer-string)))
+
+(ert-deftest org-clipper-test-destination-standalone ()
+  (org-clipper-test--with-env
+   (let ((r (org-clipper-test--req
+             dir `(:op "clip" :template "wa"
+                   :data ,(append `(:destination (:type "directory" :path "clips/"))
+                                  org-clipper-test--data)))))
+     (should (eq (plist-get r :ok) t))
+     (let* ((files (directory-files (expand-file-name "clips" dir) t "\\.org\\'"))
+            (text (org-clipper-test--read (car files))))
+       (should (= 1 (length files)))
+       (should (string-match-p "-a-test-post\\.org\\'" (car files)))
+       (should (string-match-p "\\`:PROPERTIES:\n:ROAM_REFS: https://example.com/post\n:END:\n#\\+title: A \\[test\\] post\n#\\+filetags: :clip:emacs:web:\n" text))
+       (should (string-match-p "^\\* A \\[test\\] post" text))
+       (should (string-match-p "^\\*\\* Content" text)))
+     ;; second clip with the same title gets a new file
+     (org-clipper-test--req dir `(:op "clip" :template "wa"
+                                  :data ,(append `(:destination (:type "directory" :path "clips"))
+                                                 org-clipper-test--data)))
+     (should (= 2 (length (directory-files (expand-file-name "clips" dir) nil "\\.org\\'")))))))
+
+(ert-deftest org-clipper-test-destination-file-headline ()
+  (org-clipper-test--with-env
+   (should (eq t (plist-get (org-clipper-test--req
+                             dir `(:op "clip" :template "wb"
+                                   :data ,(append `(:destination (:type "file" :path "notes/emacs.org"
+                                                                  :headline "Links"))
+                                                  org-clipper-test--data)))
+                            :ok)))
+   (let ((text (org-clipper-test--read (expand-file-name "notes/emacs.org" dir))))
+     (should (string-match-p "^\\* Links\n\\*\\* \\[\\[https://example.com/post\\]" text)))))
+
+(ert-deftest org-clipper-test-destination-template-plist ()
+  (org-clipper-test--with-env
+   (org-clipper-add-template "wz" "Standalone"
+                             '(entry (file "unused.org") "* %(org-clipper :title)\n%(org-clipper :body)")
+                             :destination `(directory ,(expand-file-name "arts" dir)
+                                                      :filename-format "x-<slug>.org"))
+   (let* ((r (org-clipper-test--req dir '(:op "templates")))
+          (wz (seq-find (lambda (x) (equal (plist-get x :key) "wz")) (plist-get r :templates))))
+     (should (equal (plist-get (plist-get wz :destination) :type) "directory"))
+     (should (equal (plist-get (plist-get wz :destination) :filename_format) "x-<slug>.org")))
+   (org-clipper-test--req dir `(:op "clip" :template "wz" :data ,org-clipper-test--data))
+   (should (file-exists-p (expand-file-name "arts/x-a-test-post.org" dir)))))
+
+(ert-deftest org-clipper-test-destination-traversal ()
+  (org-clipper-test--with-env
+   (dolist (bad '((:type "file" :path "../evil.org")
+                  (:type "file" :path "/etc/passwd.org")
+                  (:type "file" :path "~/../../tmp/x.org")
+                  (:type "directory" :path "../")
+                  (:type "file" :path "notes.txt")
+                  (:type "bogus" :path "x.org")))
+     (let ((r (org-clipper-test--req dir `(:op "clip" :template "wa"
+                                          :data ,(append `(:destination ,bad) org-clipper-test--data)))))
+       (should-not (plist-get r :ok))))
+   (should-not (file-exists-p (expand-file-name "../evil.org" dir)))
+   ;; symlink escaping the root is refused too
+   (let ((outside (make-temp-file "org-clipper-out" t)))
+     (unwind-protect
+         (progn
+           (make-symbolic-link outside (expand-file-name "link" dir))
+           (should-not (plist-get (org-clipper-test--req
+                                   dir `(:op "clip" :template "wa"
+                                         :data ,(append '(:destination (:type "file" :path "link/x.org"))
+                                                        org-clipper-test--data)))
+                                  :ok))
+           (should-not (directory-files outside nil "\\.org\\'")))
+       (delete-directory outside t)))))
+
+(ert-deftest org-clipper-test-destinations-op ()
+  (org-clipper-test--with-env
+   (make-directory (expand-file-name "sub" dir))
+   (with-temp-file (expand-file-name "sub/a.org" dir) (insert "* a\n"))
+   (with-temp-file (expand-file-name "b.org" dir) (insert "* b\n"))
+   (make-directory (expand-file-name ".git" dir))
+   (with-temp-file (expand-file-name ".git/c.org" dir) (insert "x"))
+   (let* ((r (org-clipper-test--req dir '(:op "destinations")))
+          (files (plist-get r :files)))
+     (should (seq-find (lambda (f) (string-suffix-p "/sub/a.org" f)) files))
+     (should (seq-find (lambda (f) (string-suffix-p "/b.org" f)) files))
+     (should-not (seq-find (lambda (f) (string-match-p "/\\.git/" f)) files))
+     (should (seq-find (lambda (d) (string-suffix-p "/sub/" d)) (plist-get r :dirs))))))
