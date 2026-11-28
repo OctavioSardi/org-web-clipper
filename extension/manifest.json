@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Org Web Clipper",
   "short_name": "Org Clipper",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Clip pages, selections, highlights and annotations into Emacs Org mode through your own org-capture templates.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzetD3Y9PHAhmkX6rkDGYMpRoPBfaJJ2mcvk6N31IlVskGVIcY37bV21w9FmvzehdFABv51xRbyctRegmXRapdumwHFub/u3hgBh+cgU/9PaLuTMhGSCnTjH12XXPhcs6/HDoPF02cvhjMfDjHaUnn+DcV3BgZrn/odh7CKY7PDruh5S5Bxi4xJfccBx2nN6t3P2CscSQiGYuKIZkwMv2Y1SwiAK2x8aIHVrohJSE8DW+3eYQgQhX+sVg+gTAHBMz5zCpymNXfkpx9bhYKby48D6PW5vD03a9LD32a3wIeP4tsZHsnUN71WYsE93q0zaMsMNNAqlxmPfErILPVk+uBwIDAQAB",
   "permissions": ["storage", "activeTab", "scripting", "contextMenus"],
@@ -18,7 +18,7 @@
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*", "file:///*"],
-      "js": ["content/highlighter.js"],
+      "js": ["content/highlighter.js", "lib/Readability-readerable.js", "content/reader.js"],
       "css": ["content/highlighter.css"],
       "run_at": "document_idle"
     }
@@ -28,7 +28,8 @@
     "quick_clip": { "suggested_key": { "default": "Alt+Shift+K" }, "description": "Quick clip with the quick-clip template" },
     "toggle_highlighter": { "suggested_key": { "default": "Alt+Shift+H" }, "description": "Toggle highlighter mode" },
     "leader": { "suggested_key": { "default": "Alt+Shift+L" }, "description": "Open the in-page key menu (leader)" },
-    "highlight_selection": { "description": "Highlight the current selection" }
+    "highlight_selection": { "description": "Highlight the current selection" },
+    "toggle_reader": { "description": "Reader view on/off" }
   },
   "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" }
 }

@@ -18,6 +18,28 @@ async function ensureHighlighter(tabId) {
   await chrome.scripting.executeScript({ target: { tabId }, files: ['content/highlighter.js'] });
 }
 
+// reader view: content/reader.js is a content script; pages opened before the
+// extension was installed (or reloaded) get it here
+async function ensureReader(tabId) {
+  await ensureHighlighter(tabId);
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => !!window.__orgClipperReader });
+    if (r && r.result) return;
+  } catch (_) { /* fall through */ }
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['lib/Readability-readerable.js', 'content/reader.js'] });
+}
+
+async function toggleReader(tab, on) {
+  if (!tab || RESTRICTED.test(tab.url || '')) return { ok: false, error: 'Reader view is not available on this page' };
+  await ensureReader(tab.id);
+  const [r] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: async (want) => { const R = window.__orgClipperReader; if (want === undefined) await R.toggle(); else if (want) await R.enter(); else R.exit(); return R.isOn(); },
+    args: on === undefined ? [] : [on],
+  });
+  return { ok: true, on: !!(r && r.result) };
+}
+
 async function extract(tabId, opts = {}) {
   await ensureHighlighter(tabId);
   await chrome.scripting.executeScript({ target: { tabId }, files: ['lib/Readability.js', 'content/extract.js'] });
@@ -31,7 +53,8 @@ async function extract(tabId, opts = {}) {
 }
 
 // opts.options: the clip options (template defaults + popup overrides), see common.js
-function buildClip(page, { template, title, tags, note, options, destination, inlineHighlights, mode }) {
+function buildClip(page, { template, title, tags, note, options, destination, inlineHighlights, highlightMarks, mode }) {
+  const marks = highlightMarks || (inlineHighlights === true ? 'bold' : inlineHighlights === false ? 'off' : (page.highlight_marks || 'off'));
   const o = { ...OCL_OPTION_DEFAULTS, ...(options || {}) };
   if (mode && !options) o.include_content = { article: 'full', selection: 'selection' }[mode] || 'none';
   const clip = {
@@ -42,11 +65,12 @@ function buildClip(page, { template, title, tags, note, options, destination, in
     tags: tags || [], note: note || '',
     content_html: '', selection_html: '', selection_text: '',
     highlights: o.include_highlights ? (page.highlights || []) : [],
-    inline_highlights: !!inlineHighlights,
+    inline_highlights: marks === 'org' ? 'org' : marks === 'bold',
     options: {
       include_content: o.include_content, include_highlights: !!o.include_highlights,
       include_colors: !!o.include_colors, color_as_tags: !!o.color_as_tags,
       highlight_style: o.highlight_style,
+      reader_tag: typeof o.reader_tag === 'boolean' ? o.reader_tag : o.include_content === 'full',
     },
   };
   if (destination && (destination.type === 'file' || destination.type === 'directory')) clip.destination = destination;
@@ -160,13 +184,14 @@ async function quickClip(tab, forcedMode, useActive) {
     const list = t.templates || [];
     const key = useActive ? await activeTemplate(tab, t) : await pickTemplate(list, t.ok && t.default, tab.url, forcedMode);
     if (!key) throw new Error(t.error || 'No templates from Emacs');
-    const page = await extract(tab.id, { inlineHighlights: s.inlineHighlights });
+    const marks = oclHighlightMarks(s);
+    const page = await extract(tab.id, { highlightMarks: marks });
     const tpl = list.find(x => x.key === key) || {};
     const options = oclTemplateOptions(tpl);
     if (forcedMode) options.include_content = { article: 'full', selection: 'selection', highlights: 'highlights' }[forcedMode] || 'none';
     else if (page.selection_html && options.include_content === 'full' && tpl.mode === 'selection') options.include_content = 'selection';
     if (!s.includeHighlights && forcedMode !== 'highlights') options.include_highlights = false;
-    const body = buildClip(page, { template: key, tags: options.tags, options, inlineHighlights: s.inlineHighlights });
+    const body = buildClip(page, { template: key, tags: options.tags, options, highlightMarks: marks });
     await notifyTab(tab.id, `Clipping to Org with ${tpl.label || key}…`);
     const res = await clip(body);
     setBadge(tab.id, res.ok);
@@ -218,11 +243,12 @@ async function leader(tab, action, arg) {
       const key = await activeTemplate(tab, t);
       const tpl = find(key) || {};
       const s = await oclSettings();
-      const page = await extract(tab.id, { inlineHighlights: s.inlineHighlights });
+      const marks = oclHighlightMarks(s);
+      const page = await extract(tab.id, { highlightMarks: marks });
       const options = oclTemplateOptions(tpl);
       if (page.selection_html && options.include_content === 'full' && tpl.mode === 'selection') options.include_content = 'selection';
       let body;
-      try { body = buildClip(page, { template: key, tags: options.tags, options }); } catch (e) { return { ok: false, error: e.message }; }
+      try { body = buildClip(page, { template: key, tags: options.tags, options, highlightMarks: marks }); } catch (e) { return { ok: false, error: e.message }; }
       const res = await oclFetch('/convert', { method: 'POST', body, timeoutMs: 15000 });
       if (!res.ok) return res;
       const p = res.payload || {};
@@ -233,6 +259,7 @@ async function leader(tab, action, arg) {
       if ((p.highlights || []).length) parts.push(p.highlights.map(h => `#+begin_quote\n${h.org}\n#+end_quote${h.note ? '\n- ' + h.note : ''}`).join('\n'));
       return { ok: true, text: parts.filter(Boolean).join('\n').slice(0, 30000) };
     }
+    case 'reader_toggle': return toggleReader(tab);
     case 'options': chrome.runtime.openOptionsPage(); return { ok: true };
     case 'open_popup':
       if (chrome.action.openPopup) {
@@ -247,6 +274,7 @@ chrome.commands.onCommand.addListener(async (command) => {
   const tab = await activeTab();
   if (!tab || RESTRICTED.test(tab.url || '')) return;
   if (command === 'quick_clip') return quickClip(tab);
+  if (command === 'toggle_reader') return toggleReader(tab).catch(() => {});
   await ensureHighlighter(tab.id).catch(() => {});
   if (command === 'leader') chrome.tabs.sendMessage(tab.id, { type: 'ocl:leader' }).catch(() => {});
   if (command === 'toggle_highlighter') chrome.tabs.sendMessage(tab.id, { type: 'ocl:toggle' }).catch(() => {});
@@ -260,6 +288,7 @@ chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.create({ id: 'ocl-hl', title: 'Highlight selection', contexts: ['selection'] });
     chrome.contextMenus.create({ id: 'ocl-hl-note', title: 'Highlight selection with a note…', contexts: ['selection'] });
     chrome.contextMenus.create({ id: 'ocl-bookmark', title: 'Bookmark page to Org', contexts: ['page'] });
+    chrome.contextMenus.create({ id: 'ocl-reader', title: 'Reader view on/off', contexts: ['page'] });
   });
   oclSettings().then(s => { if (!s.token) chrome.runtime.openOptionsPage(); });
 });
@@ -269,6 +298,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === 'ocl-page') return quickClip(tab, 'article');
   if (info.menuItemId === 'ocl-selection') return quickClip(tab, 'selection');
   if (info.menuItemId === 'ocl-bookmark') return quickClip(tab, 'bookmark');
+  if (info.menuItemId === 'ocl-reader') return toggleReader(tab).catch(() => {});
   await ensureHighlighter(tab.id).catch(() => {});
   chrome.tabs.sendMessage(tab.id, { type: 'ocl:highlightSelection', askNote: info.menuItemId === 'ocl-hl-note' }).catch(() => {});
 });
@@ -281,6 +311,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         const tab = msg.tabId ? await chrome.tabs.get(msg.tabId) : sender.tab;
         if (!tab) return { ok: false, error: 'no tab' };
         return leader(tab, msg.action, msg.arg);
+      }
+      case 'reader:lib': {
+        // the reader view asks for Readability.js only when it opens
+        if (!sender.tab) return { ok: false, error: 'no tab' };
+        const target = { tabId: sender.tab.id };
+        if (typeof sender.frameId === 'number') target.frameIds = [sender.frameId];
+        await chrome.scripting.executeScript({ target, files: ['lib/Readability.js'] });
+        return { ok: true };
+      }
+      case 'reader': {
+        const tab = msg.tabId ? await chrome.tabs.get(msg.tabId) : sender.tab;
+        return toggleReader(tab, msg.on);
       }
       case 'getActive': return { ok: true, key: await getActive(msg.tabId) };
       case 'setActive': await setActive(msg.tabId, msg.key); return { ok: true };

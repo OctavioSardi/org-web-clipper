@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading Slowly on Fast Screens | The Quiet Page</title>
+<meta property="og:site_name" content="The Quiet Page"><meta name="author" content="R. Marlowe">
+<meta property="article:published_time" content="2026-11-20T09:00:00Z">
+<meta name="description" content="Why reader views, highlights and focus still matter.">
+<style>
+  body { background: #ff4fa3; color: #222; font: 13px/1.3 Arial, sans-serif; margin: 0; }
+  .nav { background: #003; color: #fff; padding: 12px; position: sticky; top: 0; }
+  .nav a { color: #ff0; margin-right: 14px; }
+  .wrap { display: flex; gap: 20px; padding: 20px; }
+  aside { width: 260px; background: #0f0; padding: 10px; }
+  article { flex: 1; background: #fff; padding: 16px; }
+  .cookie { position: fixed; bottom: 0; left: 0; right: 0; background: #000; color: #fff; padding: 20px; font-size: 18px; }
+  .ad { background: repeating-linear-gradient(45deg, #fc0, #fc0 10px, #f60 10px, #f60 20px); height: 120px; margin: 12px 0; }
+</style></head>
+<body>
+<div class="nav"><a href="/">Home</a><a href="/tech">Tech</a><a href="/culture">Culture</a><a href="/subscribe">Subscribe now!</a></div>
+<div class="wrap">
+<article>
+<h1>Reading Slowly on Fast Screens</h1>
+<p class="byline">By R. Marlowe · 20 November 2026</p>
+<div class="ad ad-break sponsor">ADVERTISEMENT</div>
+<p>Most of what we read on screens is read <em>in a hurry</em>. The page fights for attention with banners, related links and a sidebar that never stops moving, and the text itself is set in a narrow grey font that nobody would choose for a book.</p>
+<p>A reader view strips the page back to the article: one column, a comfortable measure, a typeface made for long reading. It is the oldest trick in the browser, and still the most useful one.</p>
+<h2>Measure, contrast and type</h2>
+<p>The measure matters more than the font. Lines between sixty and seventy-five characters let the eye find the start of the next line without effort; much longer lines turn every return sweep into a small search.</p>
+<p>Contrast matters too, but not in the way designers usually think. Pure black on pure white is harsh for long sessions; a warm dark background with soft foreground colours, the kind gruvbox made popular among programmers, is easier on tired eyes.</p>
+<blockquote><p>Typography exists to honour content.</p></blockquote>
+<h2>Highlights that survive the tab</h2>
+<p>Highlighting is how slow reading leaves a trace. A highlight says: this sentence earned a second look. An annotation says why. Both are worthless if they stay locked in the browser.</p>
+<p>That is why the clipper sends them to <a href="https://orgmode.org/">Org mode</a>. Each highlight keeps its colour, its note and a link back to the exact spot on the page, so a reading session turns into notes you can search, refile and link from anywhere in Emacs.</p>
+<p>Colours work best when they mean something. Yellow for the main claims, green for ideas worth stealing, blue for definitions, purple for questions to come back to.</p>
+<ul><li>Yellow: main claims</li><li>Green: ideas worth stealing</li><li>Blue: definitions</li><li>Purple: open questions</li></ul>
+<h2>Focus and phones</h2>
+<p>Focus dimming is a smaller idea with a large effect. When every paragraph except the current one fades, the page stops pulling the eye downward and the sentence in front of you gets your whole attention.</p>
+<p>On a phone, the same tools need bigger targets. A floating button opens the reader view, and selecting text brings up a toolbar with the colours, a note button and a clip button, each large enough for a thumb.</p>
+<p>None of this needs a server in the cloud. The extension talks to a small program next to your Emacs, on your laptop or on your own machine, and the clip lands in the file your capture template names.</p>
+<pre><code>(setq org-reader-auto-enable-tags '("reader"))</code></pre>
+<p>The best test of a reading tool is whether you finish more of what you start. Everything else, the colours, the fonts, the keys, is in service of that.</p>
+<div class="ad ad-break sponsor">ADVERTISEMENT</div>
+</article>
+<aside><h3>Trending</h3><ul><li><a href="/a">Ten gadgets you need</a></li><li><a href="/b">You won't believe this</a></li><li><a href="/c">Quiz: which font are you?</a></li></ul></aside>
+</div>
+<div class="cookie">We use cookies. <button>Accept all</button></div>
+<footer>© The Quiet Page</footer>
+</body></html>

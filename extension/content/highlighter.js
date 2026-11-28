@@ -6,7 +6,7 @@
 
   const COLORS = ['yellow', 'orange', 'green', 'aqua', 'blue', 'purple'];
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION',
-    'TEMPLATE', 'SVG', 'CANVAS', 'IFRAME', 'ORG-CLIPPER-UI']);
+    'TEMPLATE', 'SVG', 'CANVAS', 'IFRAME', 'ORG-CLIPPER-UI', 'ORG-CLIPPER-READER']);
   const CTX = 40;
   const MARK_CLASS = 'org-clipper-hl';
 
@@ -15,7 +15,14 @@
   let color = 'yellow';
   let index = null; // cached text index; null when stale
   let ui = null;
+  // where highlights live: the page, or the reader view's article (setRoot).
+  // Highlights are stored per page either way, so ones made in reader view
+  // show up on the page when it closes, and the other way round.
+  let root = null;
   const pageKey = keyFor(location.href);
+  const scope = () => root || document.body || document.documentElement;
+  const markSel = (id) => `mark.${MARK_CLASS}[data-ocl-id="${CSS.escape(id)}"]`;
+  const findMark = (id) => scope().querySelector(markSel(id));
 
   function keyFor(href) {
     try {
@@ -32,7 +39,7 @@
 
   // ---------------------------------------------------------------- text index
   function acceptNode(n) {
-    for (let p = n.parentNode; p && p !== document; p = p.parentNode) {
+    for (let p = n.parentNode; p && p !== document && p !== root; p = p.parentNode) {
       if (p.nodeType === 1 && SKIP.has(p.nodeName.toUpperCase())) return NodeFilter.FILTER_REJECT;
     }
     return NodeFilter.FILTER_ACCEPT;
@@ -53,7 +60,7 @@
     const off = []; // per normalized char: offset in node
     let text = '';
     let lastSpace = true;
-    const w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, { acceptNode });
+    const w = document.createTreeWalker(scope(), NodeFilter.SHOW_TEXT, { acceptNode });
     const chunks = [];
     let lastBlock = null;
     for (let n = w.nextNode(); n; n = w.nextNode()) {
@@ -216,7 +223,7 @@
   }
 
   function restore() {
-    const pending = highlights.filter(h => !document.querySelector(`mark.${MARK_CLASS}[data-ocl-id="${CSS.escape(h.id)}"]`));
+    const pending = highlights.filter(h => !findMark(h.id));
     if (!pending.length) return 0;
     index = null;
     const located = [];
@@ -228,6 +235,13 @@
     for (const [h, s, e] of located) wrap(h, s, e);
     index = null;
     return pending.length - located.length;
+  }
+
+  // el: the reader view's article, or null for the page
+  function setRoot(el) {
+    root = el || null;
+    index = null;
+    restore();
   }
 
   // ---------------------------------------------------------------- create / edit
@@ -264,7 +278,7 @@
 
   function sortHighlights() {
     const order = new Map();
-    document.querySelectorAll(`mark.${MARK_CLASS}`).forEach((m, i) => {
+    scope().querySelectorAll(`mark.${MARK_CLASS}`).forEach((m, i) => {
       if (!order.has(m.dataset.oclId)) order.set(m.dataset.oclId, i);
     });
     highlights.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
@@ -329,7 +343,7 @@
     return highlights.map(h => ({
       id: h.id, text: h.display || h.text, html: h.html || '', color: h.color, note: h.note || '',
       created: h.created, link: fragmentLink(h),
-      found: !!document.querySelector(`mark.${MARK_CLASS}[data-ocl-id="${CSS.escape(h.id)}"]`),
+      found: !!findMark(h.id),
     }));
   }
 
@@ -463,7 +477,7 @@
     u.pop.dataset.id = id;
     u.pop.querySelector('.q').textContent = '“' + (h.display || h.text).slice(0, 240) + '”';
     u.pop.querySelector('textarea').value = h.note || '';
-    const el = anchorEl || document.querySelector(`mark.${MARK_CLASS}[data-ocl-id="${CSS.escape(id)}"]`);
+    const el = anchorEl || findMark(id);
     const r = el ? el.getBoundingClientRect() : { left: 20, bottom: 80 };
     u.pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 316)) + 'px';
     u.pop.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 220)) + 'px';
@@ -500,16 +514,18 @@
 
   const KM_DEFAULTS = { toggle_highlighter: 'h', highlight_selection: 'y', annotate: 'a', delete_highlight: 'd',
     clip_full: 'f', clip_selection: 's', clip_link: 'l', clip_highlights: 'H', next_template: 't', prev_template: 'T',
-    pick_template: '/', pin_template: 'P', clip: 'c', preview: 'p', options: 'o', open_popup: 'O' };
+    pick_template: '/', pin_template: 'P', clip: 'c', preview: 'p', options: 'o', open_popup: 'O', toggle_reader: 'r' };
   const KM_LABELS = { toggle_highlighter: 'highlighter on/off', highlight_selection: 'highlight selection',
     annotate: 'annotate last highlight', delete_highlight: 'delete hovered / last', clip_full: 'full page',
     clip_selection: 'selection', clip_link: 'link only', clip_highlights: 'highlights only', next_template: 'next template',
     prev_template: 'previous template', pick_template: 'pick template…', pin_template: 'pin to this site',
-    clip: 'clip (template settings)', preview: 'preview Org', options: 'options', open_popup: 'popup' };
+    clip: 'clip (template settings)', preview: 'preview Org', options: 'options', open_popup: 'popup',
+    toggle_reader: 'reader view on/off' };
   const HL_ACTIONS = ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight'];
   const GROUPS = [['Highlight', ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight']],
     ['Clip as', ['clip_full', 'clip_selection', 'clip_link', 'clip_highlights', 'clip']],
     ['Template', ['next_template', 'prev_template', 'pick_template', 'pin_template']],
+    ['Reader', ['toggle_reader']],
     ['Other', ['preview', 'options', 'open_popup']]];
 
   function parseCombo(str) {
@@ -586,6 +602,9 @@
       grid.append(el('div', 'grp', g));
       for (const a of acts) {
         const r = el('div', 'k'); r.append(el('kbd', '', keymap[a]), el('span', '', KM_LABELS[a])); grid.append(r);
+      }
+      if (g === 'Reader' && window.__orgClipperReader) {
+        const r = el('div', 'k'); r.append(el('kbd', '', '…'), el('span', '', window.__orgClipperReader.keyHelp())); grid.append(r);
       }
       if (g === 'Highlight') {
         const r = el('div', 'k'); r.append(el('kbd', '', '1-6'));
@@ -675,7 +694,7 @@
   }
 
   function hoveredOrLast() {
-    const hov = document.querySelectorAll(`mark.${MARK_CLASS}:hover`);
+    const hov = scope().querySelectorAll(`mark.${MARK_CLASS}:hover`);
     const m = hov[hov.length - 1];
     if (m) return m.dataset.oclId;
     const last = highlights.slice().sort((a, b) => String(a.created || '').localeCompare(String(b.created || ''))).pop();
@@ -691,6 +710,12 @@
         const id = hoveredOrLast(); if (!id) { toast('No highlights to delete', 'err'); return; }
         const h = highlights.find(x => x.id === id); remove(id);
         toast(`Deleted highlight “${((h && h.text) || '').slice(0, 50)}”`); return;
+      }
+      case 'toggle_reader': {
+        if (window.__orgClipperReader) { window.__orgClipperReader.toggle(); return; }
+        const r = await bg('reader_toggle');
+        if (!r.ok) toast(r.error || 'Reader view is not available here', 'err');
+        return;
       }
       case 'next_template': case 'prev_template': {
         const r = await bg(a);
@@ -799,6 +824,8 @@
   });
 
   window.__orgClipperHL = { exportHighlights, highlightSelection, setMode, toast, count: () => highlights.length, pageKey,
+    setRoot, isOn: () => mode, colors: COLORS, color: () => color, setColor: (c) => { if (COLORS.includes(c)) { color = c; renderBar(); } },
+    openEditor, editorOpen: () => !!ui && !ui.pop.classList.contains('hidden'),
     keys: () => ({ wkMode, mode, color, active: wkState.active, text: wkState.text }) };
 
   load().then(() => {

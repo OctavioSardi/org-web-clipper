@@ -22,3 +22,8 @@ details ul { margin: 6px 0 0; padding-left: 18px; }
 #keymap input.key { width: 3em; text-align: center; font-family: ui-monospace, monospace; }
 #keymap td:first-child { white-space: normal; }
 #leader { font-family: ui-monospace, monospace; }
+#readerKeymap input.key, #popupReaderKey { width: 3em; text-align: center; font-family: ui-monospace, monospace; }
+#readerKeymap td:first-child { white-space: normal; }
+#reader .row { flex-wrap: wrap; gap: 12px; }
+#reader input[type=number] { width: 5em; }
+#readerResult.ok, #keysResult.ok { color: var(--green); } #readerResult.err, #keysResult.err { color: var(--red); }

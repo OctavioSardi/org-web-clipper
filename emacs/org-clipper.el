@@ -2,7 +2,7 @@
 
 ;; Copyright (C) 2026 Octavio
 ;; Author: Octavio
-;; Version: 0.3.0
+;; Version: 0.4.0
 ;; Package-Requires: ((emacs "29.1") (org "9.6"))
 ;; Keywords: outlines, hypermedia, convenience
 ;; SPDX-License-Identifier: MIT
@@ -66,6 +66,10 @@ per clip; see `org-clipper-template-defaults'):
   :color-as-tags       non-nil: colour labels become Org tags
   :highlight-style     `quote', `subheading' or `list'
   :tags                default tags (list of strings)
+  :reader-tag          t: add the tag \"reader\" (a file tag in standalone
+                       files) so org-reader.el opens the clip in reading
+                       mode; `auto' (default): only when the full page is
+                       clipped
 Destination (where the clip is filed; nil keeps the capture template's
 own target).  The popup can override it per clip, but only with paths
 under `org-clipper-allowed-roots':
@@ -101,9 +105,16 @@ Keys: :org (highlight converted to Org), :text, :color, :note, :link,
 
 (defcustom org-clipper-template-defaults
   '(:include-content auto :include-highlights t :include-colors t
-    :color-as-tags nil :highlight-style quote :tags nil)
+    :color-as-tags nil :highlight-style quote :tags nil
+    :reader-tag auto)
   "Clip options used when neither the clip nor the template sets them."
   :type 'plist)
+
+(defcustom org-clipper-reader-tag "reader"
+  "Tag added by the :reader-tag clip option.
+org-reader.el turns reading mode on for files with this file tag (see
+`org-reader-auto-enable-tags')."
+  :type 'string)
 
 (defconst org-clipper-colors '("yellow" "orange" "green" "aqua" "blue" "purple" "red")
   "Highlight colours the extension uses (gruvbox accents).")
@@ -197,6 +208,13 @@ Removed again by `org-clipper--tidy-capture-buffer' before the entry is filed.")
       (and (equal color "pink") "purple") ; colour name used before 0.2
       color))
 
+(defun org-clipper--color-label-full (color)
+  "COLOR's label, followed by \"(COLOR)\" when the label is not the colour.
+org-reader.el reads both forms back to paint the highlight."
+  (let ((label (org-clipper--color-label color)))
+    (if (or (equal label color) (equal color "pink")) label
+      (format "%s (%s)" label color))))
+
 (defun org-clipper--color-tag (color)
   (replace-regexp-in-string "[^[:alnum:]_@#%]+" "_" (org-clipper--color-label color)))
 
@@ -212,6 +230,11 @@ Removed again by `org-clipper--tidy-capture-buffer' before the entry is filed.")
   (pcase (format "%s" (or mode "article"))
     ("article" "full") ("selection" "selection") (_ "none")))
 
+(defconst org-clipper--builtin-defaults
+  '(:include-content auto :include-highlights t :include-colors t
+    :color-as-tags nil :highlight-style quote :tags nil :reader-tag auto)
+  "Fallback for options missing from `org-clipper-template-defaults'.")
+
 (defun org-clipper-option (opt &optional key)
   "Effective clip option OPT (e.g. :include-colors) for the current clip.
 The clip's own options (popup toggles) win over the template's PLIST in
@@ -222,7 +245,10 @@ Enum values come back as strings (\"full\", \"quote\"...)."
          (props (org-clipper--template-props key))
          (v (cond ((and (listp sent) (plist-member sent jkey)) (plist-get sent jkey))
                   ((plist-member props opt) (plist-get props opt))
-                  (t (plist-get org-clipper-template-defaults opt)))))
+                  ((plist-member org-clipper-template-defaults opt)
+                   (plist-get org-clipper-template-defaults opt))
+                  ;; options newer than a customized defaults plist
+                  (t (plist-get org-clipper--builtin-defaults opt)))))
     (pcase opt
       (:include-content
        (let ((c (format "%s" (or v "auto"))))
@@ -231,6 +257,11 @@ Enum values come back as strings (\"full\", \"quote\"...)."
            c)))
       (:highlight-style (format "%s" (or v "quote")))
       (:tags (append v nil))
+      (:reader-tag
+       (cond ((memq v '(nil :false)) nil)
+             ((equal (format "%s" v) "auto")
+              (equal (org-clipper-option :include-content key) "full"))
+             (t t)))
       (_ (and v (not (eq v :false)) t)))))
 
 (defun org-clipper--quote (h)
@@ -246,7 +277,7 @@ Enum values come back as strings (\"full\", \"quote\"...)."
           (list (unless (string-empty-p note)
                   (concat "- Note :: " (replace-regexp-in-string "\n" "\n  " note)))
                 (when (and (org-clipper-option :include-colors) (not (string-empty-p color)))
-                  (concat "- Color :: " (org-clipper--color-label color)))
+                  (concat "- Color :: " (org-clipper--color-label-full color)))
                 (when (and org-clipper-highlight-links (not (string-empty-p link)))
                   (concat "- Source :: " (org-link-make-string link "jump to highlight")))))))
 
@@ -307,7 +338,9 @@ Enum values come back as strings (\"full\", \"quote\"...)."
                                     (unless (and sent-options (org-clipper-get :options))
                                       (org-clipper-option :tags))
                                     (append (org-clipper-get :tags) nil)
-                                    (org-clipper--color-tags)))))
+                                    (org-clipper--color-tags)
+                                    (and (org-clipper-option :reader-tag)
+                                         (list org-clipper-reader-tag))))))
     (if tags (concat ":" (string-join tags ":") ":") "")))
 
 (defun org-clipper--properties ()
@@ -477,6 +510,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
 %(org-clipper :section \"Archived page\" :content)"
              :empty-lines 1)
      :include-content 'full :highlight-style 'list :include-colors nil :tags '("bookmark" "archive")
+     :reader-tag nil
      :description "Bookmark that also stores the full page (and highlights as a list)")
     (org-clipper-add-template
      "wn" "Standalone article (own .org file)"
@@ -486,7 +520,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
 %(org-clipper :note)
 %(org-clipper :section \"Highlights\" :highlights)
 %(org-clipper :section \"Content\" :body)")
-     :include-content 'full :tags '("article")
+     :include-content 'full :tags '("article") :reader-tag t
      :destination `(directory ,(expand-file-name "clips/" org-directory))
      :description "Each clip becomes its own file in clips/ (#+title, #+filetags, ROAM_REFS)")
     (org-clipper-add-template
@@ -557,6 +591,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
           :include_colors (if (org-clipper-option :include-colors key) t :false)
           :color_as_tags (if (org-clipper-option :color-as-tags key) t :false)
           :highlight_style (org-clipper-option :highlight-style key)
+          :reader_tag (if (org-clipper-option :reader-tag key) t :false)
           :tags (vconcat (mapcar (lambda (x) (format "%s" x)) (org-clipper-option :tags key))))))
 
 (defun org-clipper--templates ()
@@ -908,6 +943,24 @@ Non-interactive templates finish immediately.  Return a result plist."
       (with-temp-file response-file
         (insert (json-serialize resp))))
     (plist-get resp :ok)))
+
+;;;; hl: links (inline highlights)
+
+;; Clips sent with "Highlight marks: Org" contain [[hl:COLOR][text]] links.
+;; org-reader.el defines the link type (and paints the colours); without it
+;; the links still get a face and never try to open anything.
+(defface org-clipper-hl-link '((t :inherit highlight))
+  "Face of hl: links when org-reader.el is not loaded.")
+
+(defun org-clipper--register-hl-link ()
+  (unless (assoc "hl" org-link-parameters)
+    (org-link-set-parameters
+     "hl" :face 'org-clipper-hl-link
+     :follow (lambda (_path &optional _arg) (message "Highlight (install org-reader.el for colours)"))
+     :export (lambda (_path desc _backend &optional _info) desc))))
+
+(with-eval-after-load 'ol (org-clipper--register-hl-link))
+(org-clipper--register-hl-link)
 
 (provide 'org-clipper)
 ;;; org-clipper.el ends here

@@ -60,16 +60,44 @@
     };
   }
 
-  function cleanClone(inlineHighlights) {
-    const doc = document.cloneNode(true);
-    doc.querySelectorAll('org-clipper-ui').forEach(n => n.remove());
-    doc.querySelectorAll('mark.org-clipper-hl').forEach(m => {
-      if (inlineHighlights) { m.removeAttribute('class'); m.removeAttribute('title'); Object.keys(m.dataset).forEach(k => delete m.dataset[k]); return; }
-      const p = m.parentNode;
-      while (m.firstChild) p.insertBefore(m.firstChild, m);
-      p.removeChild(m);
+  // marks: 'org'  -> <mark data-hl=COLOR data-hl-id=ID data-note=NOTE> (the server
+  //                   turns them into [[hl:COLOR][text]][fn:: NOTE] for org-reader.el)
+  //        'bold' -> bare <mark> (bold in Org)
+  //        'off'  -> unwrapped
+  function marksMode(v) {
+    if (v === 'org' || v === 'bold' || v === 'off') return v;
+    return v ? 'bold' : 'off';
+  }
+
+  function convertMarks(root, mode) {
+    root.querySelectorAll('mark.org-clipper-hl').forEach(m => {
+      if (mode === 'off') { m.replaceWith(...m.childNodes); return; }
+      const color = m.getAttribute('data-ocl-color') || 'yellow', id = m.getAttribute('data-ocl-id') || '', note = m.getAttribute('title') || '';
+      for (const a of [...m.attributes]) m.removeAttribute(a.name);
+      if (mode === 'org') {
+        m.setAttribute('data-hl', color);
+        if (id) m.setAttribute('data-hl-id', id);
+        if (note) m.setAttribute('data-note', note);
+      }
     });
+  }
+
+  function cleanClone(marks) {
+    const doc = document.cloneNode(true);
+    doc.querySelectorAll('org-clipper-ui, org-clipper-reader').forEach(n => n.remove());
+    convertMarks(doc, marks);
     return doc;
+  }
+
+  // reader view open: clip exactly what is shown there
+  function readerContent(marks) {
+    const r = window.__orgClipperReader;
+    const body = r && r.isOn() && r.body();
+    if (!body) return null;
+    const box = body.cloneNode(true);
+    box.querySelectorAll('[data-ocl-blk]').forEach(n => { n.removeAttribute('data-ocl-blk'); n.classList.remove('ocl-cur'); if (!n.className) n.removeAttribute('class'); });
+    convertMarks(box, marks);
+    return { html: box.innerHTML, info: r.article() };
   }
 
   function fixUrls(root) {
@@ -94,14 +122,20 @@
 
   window.__orgClipperExtract = function (opts = {}) {
     const t0 = performance.now();
+    const marks = marksMode(opts.highlightMarks !== undefined ? opts.highlightMarks : opts.inlineHighlights);
     let article = null;
-    try {
-      const clone = cleanClone(!!opts.inlineHighlights);
-      article = new Readability(clone, { keepClasses: true, charThreshold: 300 }).parse();
-    } catch (e) { article = null; }
+    const reader = readerContent(marks);
+    if (reader) {
+      article = { ...reader.info, content: reader.html };
+    } else {
+      try {
+        const clone = cleanClone(marks);
+        article = new Readability(clone, { keepClasses: true, charThreshold: 300 }).parse();
+      } catch (e) { article = null; }
+    }
     let contentHtml = article && article.content;
     if (!contentHtml) {
-      const clone = cleanClone(!!opts.inlineHighlights);
+      const clone = cleanClone(marks);
       const main = clone.querySelector('main, article, [role=main]') || clone.body;
       contentHtml = main ? main.innerHTML : '';
     }
@@ -119,6 +153,8 @@
       selection_text: sel.text,
       highlights: hl,
       readability: !!(article && article.content),
+      reader_view: !!reader,
+      highlight_marks: marks,
       ms: Math.round(performance.now() - t0),
     };
   };

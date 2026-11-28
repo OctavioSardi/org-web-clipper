@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.4.0 (2026-11-28)
+
+Reader view.
+
+* Readability on a clone of the page, sanitised in an inert document, shown
+  in a gruvbox reading view (light DOM, page styles off while it is open,
+  everything restored on close). Serif / sans / mono, size, width, line
+  height, dark / light, optional focus dimming of all but the current block;
+  settings saved for every page (toolbar, keys, Options → Reader view).
+* Highlights and notes work in reader view and are stored per page: the ones
+  made there are anchored on the page when it closes, and the other way round.
+* Clipping from reader view (toolbar, `c`, popup, leader, Alt+Shift+K) clips
+  the reader article.
+* Keys: leader `r` (new *Reader* group), popup `v`, inside reader view
+  `Esc`/`q` `+` `-` `]` `[` `z` `j` `k` `F` `b` `h` `c`; all configurable.
+  Context menu *Reader view on/off*; browser command without a default key.
+* Phones (Firefox for Android): floating reader button on article pages and a
+  touch toolbar on selection (colours, note, clip; 44 px targets). Needs an
+  AMO-signed build and a reachable server (VPS `/clip`); see README.
+
+Highlights inside the clipped text.
+
+* New default: highlights become `[[hl:COLOR][text]][fn:: note]` in the page
+  content (`<mark data-hl data-hl-id data-note>` from the extension, a pandoc
+  Lua filter `server/hl-marks.lua` in the receiver), rendered in colour by
+  org-reader.el. Bold and none remain (Options / popup *Marks*); the 0.3
+  *Inline marks* setting maps to bold.
+* `- Color :: label (colour)` when a colour has a label.
+* org-clipper.el registers a plain `hl:` link face when org-reader.el is not
+  loaded.
+
+Reader tag.
+
+* `:reader-tag` template option (`auto` by default: on for full-page clips;
+  the example `wn` sets `t`, `wk` sets `nil`): adds the tag `reader`
+  (`org-clipper-reader-tag`), a file tag in standalone files, so org-reader.el
+  opens the clip in reading mode. Popup toggle *Reader tag*; options missing
+  from a customized `org-clipper-template-defaults` fall back to the built-in
+  defaults.
+
+Tests: Python (hl: marks), ERT (reader tag, labels, link fallback), node
+(reader settings and keys, defaults in sync, mark modes), and Chromium /
+Firefox ESR end-to-end runs of the reader view (`scripts/e2e4*.mjs|py`).
+
 ## 0.3.0 (2026-11-28)
 
 Fix: the template dropdown could go blank after a clip.

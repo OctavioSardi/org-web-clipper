@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 HERE = Path(__file__).resolve().parent
 DEFAULT_ELISP = (HERE.parent / "emacs" / "org-clipper.el")
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "org-clipper"
@@ -105,7 +105,7 @@ class _Cleaner(HTMLParser):
     def __init__(self, base_url: str | None, mark_as: str):
         super().__init__(convert_charrefs=False)
         self.base = base_url or ""
-        self.mark_as = mark_as  # "unwrap" | "strong" | "em"
+        self.mark_as = mark_as  # "unwrap" | "strong" | "em" | "org"
         self.out: list[str] = []
         self.drop_depth = 0
         self.drop_tag: list[str] = []
@@ -132,6 +132,20 @@ class _Cleaner(HTMLParser):
                 self.drop_tag.append(tag)
             return
         a = {k.lower(): (v if v is not None else "") for k, v in attrs}
+        if self.mark_as == "org" and tag in ("mark", "span") and a.get("data-hl"):
+            # org-reader highlight: keep a bare span for the pandoc Lua filter
+            color = re.sub(r"[^a-z]", "", a["data-hl"].lower())[:20] or "yellow"
+            parts = ["span", f'data-hl="{color}"']
+            hid = re.sub(r"[^\w-]", "", a.get("data-hl-id", ""))[:100]
+            if hid:
+                parts.append(f'data-hl-id="{hid}"')
+            note = re.sub(r"\s+", " ", a.get("data-note", "")).strip()[:4000]
+            if note:
+                parts.append(f'data-note="{html.escape(note, quote=True)}"')
+            self.out.append("<" + " ".join(parts) + ">")
+            if not selfclosing:
+                self.stack.append("span")
+            return
         if tag == "mark":
             tag = {"strong": "strong", "em": "em"}.get(self.mark_as, "")
             if not tag:
@@ -192,7 +206,7 @@ class _Cleaner(HTMLParser):
         if not self.stack:
             return
         # pop up to the matching element (tolerate sloppy HTML)
-        want = {"mark": {"strong", "em", None}}.get(tag)
+        want = {"mark": {"strong", "em", "span", None}}.get(tag)
         for i in range(len(self.stack) - 1, -1, -1):
             name = self.stack[i]
             if name == tag or (want and name in want) or (name is None and (tag in UNWRAP or tag in ("a", "mark"))):
@@ -247,9 +261,17 @@ def pandoc_bin() -> str:
     return exe
 
 
-def run_pandoc(html_text: str, wrap: str = "auto", columns: int = 80, timeout: int = 60) -> str:
-    args = [pandoc_bin(), "-f", "html-native_divs-native_spans", "-t", "org",
-            f"--wrap={wrap}", f"--columns={columns}"]
+HL_FILTER = Path(__file__).resolve().with_name("hl-marks.lua")
+
+
+def run_pandoc(html_text: str, wrap: str = "auto", columns: int = 80, timeout: int = 60,
+               hl_marks: bool = False) -> str:
+    # with hl_marks the cleaner has removed every span except the highlight ones,
+    # which the Lua filter turns into [[hl:COLOR][text]][fn:: note]
+    fmt = "html-native_divs" if hl_marks else "html-native_divs-native_spans"
+    args = [pandoc_bin(), "-f", fmt, "-t", "org", f"--wrap={wrap}", f"--columns={columns}"]
+    if hl_marks:
+        args.append(f"--lua-filter={HL_FILTER}")
     try:
         r = subprocess.run(args, input=html_text.encode("utf-8"), capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
@@ -314,7 +336,10 @@ def html_to_org(fragment: str, base_url: str | None = None, *, mark_as: str = "u
                 wrap: str = "auto", columns: int = 80) -> str:
     if not fragment or not fragment.strip():
         return ""
-    return tidy_org(run_pandoc(clean_html(fragment, base_url, mark_as), wrap, columns))
+    if mark_as == "org" and not HL_FILTER.is_file():
+        mark_as = "strong"  # filter not shipped: fall back to bold
+    return tidy_org(run_pandoc(clean_html(fragment, base_url, mark_as), wrap, columns,
+                               hl_marks=mark_as == "org"))
 
 
 SEP = "ORGCLIPSEP{}XEND"
@@ -350,7 +375,7 @@ STR_FIELDS = ("url", "title", "author", "published", "site", "description", "ima
 COLORS = {"yellow", "orange", "green", "aqua", "blue", "purple", "red", "pink"}
 CONTENT_CHOICES = ("full", "selection", "none")
 STYLE_CHOICES = ("quote", "subheading", "list")
-BOOL_OPTIONS = ("include_highlights", "include_colors", "color_as_tags")
+BOOL_OPTIONS = ("include_highlights", "include_colors", "color_as_tags", "reader_tag")
 
 
 def clean_options(raw) -> dict | None:
@@ -412,7 +437,8 @@ def build_payload(body: dict, cfg: "Config") -> dict:
     out["tags"] = [re.sub(r"[^\w@#%-]", "_", t.strip().lstrip("#"))
                    for t in tags if isinstance(t, str) and t.strip()][:50]
     out["template"] = _s(body.get("template"), 100)
-    mark_as = "strong" if body.get("inline_highlights") else "unwrap"
+    ih = body.get("inline_highlights")
+    mark_as = "org" if ih == "org" else ("strong" if ih in (True, "bold", "strong") else "unwrap")
     opts = clean_options(body.get("options"))
     if opts is not None:
         out["options"] = opts

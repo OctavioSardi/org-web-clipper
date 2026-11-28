@@ -249,5 +249,63 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.req("/nope", {})[0], 404)
 
 
+
+class HlMarkTests(unittest.TestCase):
+    """0.4: highlight marks -> org-reader [[hl:COLOR][text]][fn:: note]."""
+
+    def org(self, h):
+        return s.html_to_org(h, "http://e.x/", mark_as="org", wrap="none")
+
+    def test_basic_and_note(self):
+        o = self.org('<p>A <mark data-hl="green" data-hl-id="1" data-note="why [it] matters">big idea</mark>.</p>')
+        self.assertEqual(o, "A [[hl:green][big idea]][fn:: why (it) matters].")
+
+    def test_span_form_and_emphasis_inside(self):
+        o = self.org('<p><span data-hl="aqua" data-hl-id="2">one <em>two</em></span> three</p>')
+        self.assertEqual(o, "[[hl:aqua][one /two/]] three")
+
+    def test_split_text_nodes_merge(self):
+        o = self.org('<p><mark data-hl="blue" data-hl-id="3">alpha</mark> <em><mark data-hl="blue" data-hl-id="3">beta</mark></em>'
+                     ' <mark data-hl="blue" data-hl-id="3" data-note="n">gamma</mark></p>')
+        self.assertEqual(o, "[[hl:blue][alpha /beta/ gamma]][fn:: n]")
+
+    def test_different_ids_stay_apart(self):
+        o = self.org('<p><mark data-hl="blue" data-hl-id="a">x</mark> <mark data-hl="blue" data-hl-id="b">y</mark></p>')
+        self.assertEqual(o, "[[hl:blue][x]] [[hl:blue][y]]")
+
+    def test_highlight_inside_link_is_dropped(self):
+        o = self.org('<p><a href="/p">see <mark data-hl="red" data-hl-id="4">this</mark></a></p>')
+        self.assertEqual(o, "[[http://e.x/p][see this]]")
+
+    def test_link_inside_highlight_splits(self):
+        o = self.org('<p><mark data-hl="purple" data-hl-id="5" data-note="z">read <a href="/q">the doc</a> now</mark></p>')
+        self.assertEqual(o, "[[hl:purple][read]] [[http://e.x/q][the doc]] [[hl:purple][now]][fn:: z]")
+
+    def test_unsafe_text_stays_plain(self):
+        o = self.org('<p><mark data-hl="yellow" data-hl-id="6">array[0]</mark> ok</p>')
+        self.assertEqual(o, "array[0] ok")
+
+    def test_unknown_color_and_plain_marks(self):
+        o = self.org('<p><mark data-hl="Hot&quot;Pink" data-hl-id="7">x</mark> <mark>y</mark></p>')
+        self.assertEqual(o, "[[hl:yellow][x]] y")
+
+    def test_other_spans_removed(self):
+        o = self.org('<p><span class="a" id="b">plain</span> <mark data-hl="pink" data-hl-id="8">p</mark></p>')
+        self.assertEqual(o, "plain [[hl:pink][p]]")
+
+    def test_list_and_heading(self):
+        o = self.org('<h2><mark data-hl="orange" data-hl-id="9">Title</mark></h2><ul><li><mark data-hl="green" data-hl-id="10">item</mark></li></ul>')
+        self.assertIn("* [[hl:orange][Title]]", o)
+        self.assertIn("- [[hl:green][item]]", o)
+
+    def test_payload_modes(self):
+        tmp = tempfile.mkdtemp()
+        cfg = s.Config(FakeArgs(tmp, 0, "emacsclient"))
+        body = {"url": "http://e.x/", "content_html": '<p><mark data-hl="green" data-hl-id="1">hi</mark> there</p>'}
+        self.assertEqual(s.build_payload({**body, "inline_highlights": "org"}, cfg)["content"], "[[hl:green][hi]] there")
+        self.assertEqual(s.build_payload({**body, "inline_highlights": True}, cfg)["content"], "*hi* there")
+        self.assertEqual(s.build_payload({**body, "inline_highlights": "bold"}, cfg)["content"], "*hi* there")
+        self.assertEqual(s.build_payload(body, cfg)["content"], "hi there")
+
 if __name__ == "__main__":
     unittest.main()

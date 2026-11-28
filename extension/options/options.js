@@ -121,7 +121,7 @@ async function init() {
   $('serverUrl').value = s.serverUrl;
   $('token').value = s.token;
   $('includeHighlights').checked = s.includeHighlights;
-  $('inlineHighlights').checked = s.inlineHighlights;
+  $('highlightMarks').value = oclHighlightMarks(s);
   const origin = new URL(chrome.runtime.getURL('/')).origin;
   $('extOrigin').textContent = origin; $('extOrigin2').textContent = origin;
   renderRules(s.siteRules || []);
@@ -154,7 +154,7 @@ $('importRules').onchange = async (e) => {
 };
 $('quickTemplate').onchange = () => oclSaveSettings({ quickTemplate: $('quickTemplate').value });
 $('includeHighlights').onchange = () => oclSaveSettings({ includeHighlights: $('includeHighlights').checked });
-$('inlineHighlights').onchange = () => oclSaveSettings({ inlineHighlights: $('inlineHighlights').checked });
+$('highlightMarks').onchange = () => oclSaveSettings({ highlightMarks: $('highlightMarks').value });
 $('export').onclick = async () => {
   const all = await chrome.storage.local.get(null);
   download('org-clipper-highlights.json', Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith('hl:'))));
@@ -230,3 +230,51 @@ async function initKeys() {
   };
 }
 initKeys();
+
+// ---- reader view ------------------------------------------------------------------
+const R_FIELDS = ['font', 'size', 'width', 'lineHeight', 'theme', 'focus', 'fab', 'toolbar'];
+
+function renderReader(r, km, popupKey) {
+  for (const k of R_FIELDS) {
+    const el = $('r_' + k);
+    if (el.type === 'checkbox') el.checked = !!r[k]; else el.value = r[k];
+  }
+  const tb = $('readerKeymap').tBodies[0]; tb.innerHTML = '';
+  for (const a of Object.keys(OCL_READER_KEYMAP_DEFAULTS)) {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td'); td1.textContent = OCL_READER_KEY_LABELS[a];
+    const td2 = document.createElement('td'); const inp = document.createElement('input');
+    inp.type = 'text'; inp.maxLength = 1; inp.size = 2; inp.value = km[a]; inp.dataset.raction = a; inp.spellcheck = false;
+    inp.className = 'key'; inp.setAttribute('aria-label', 'Reader key for ' + OCL_READER_KEY_LABELS[a]);
+    td2.appendChild(inp); tr.append(td1, td2); tb.appendChild(tr);
+  }
+  $('popupReaderKey').value = popupKey;
+}
+
+async function initReader() {
+  const s = await oclSettings();
+  renderReader(oclReaderSettings(s), oclReaderKeymap(s), s.popupReaderKey || 'v');
+  $('saveReader').onclick = async () => {
+    const r = {};
+    for (const k of R_FIELDS) {
+      const el = $('r_' + k);
+      r[k] = el.type === 'checkbox' ? el.checked : (el.type === 'number' ? +el.value : el.value);
+    }
+    const clean = oclReaderSettings({ reader: r });
+    const km = {};
+    for (const inp of $('readerKeymap').querySelectorAll('input[data-raction]')) km[inp.dataset.raction] = inp.value;
+    const cur = await oclSettings();
+    const errs = oclReaderKeymapErrors(km, oclKeymap(cur));
+    const pk = $('popupReaderKey').value;
+    const pe = oclPopupReaderKeyError(pk);
+    if (pe) errs.push('Popup key: ' + pe);
+    if (errs.length) { $('readerResult').textContent = '✕ ' + errs.join('; '); $('readerResult').className = 'err'; return; }
+    const diff = {};
+    for (const [a, k] of Object.entries(km)) if (OCL_READER_KEYMAP_DEFAULTS[a] !== k) diff[a] = k;
+    await oclSaveSettings({ reader: clean, readerKeymap: diff, popupReaderKey: pk });
+    renderReader(clean, km, pk);
+    $('readerResult').textContent = '✓ Saved (open pages pick it up at once)'; $('readerResult').className = 'ok';
+  };
+  $('resetReader').onclick = () => renderReader({ ...OCL_READER_DEFAULTS }, { ...OCL_READER_KEYMAP_DEFAULTS }, 'v');
+}
+initReader();

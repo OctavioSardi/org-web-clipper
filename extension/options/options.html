@@ -43,6 +43,30 @@
     <span id="rulesResult"></span></div>
   <details id="emacsSites"><summary>Rules from Emacs (<code>:sites</code> in org-clipper-templates)</summary><ul></ul></details>
 </section>
+<section id="reader">
+  <h2>Reader view</h2>
+  <p class="hint">A clean, gruvbox reading view of the article (Readability on a copy of the page). Highlights work in it and
+    show up on the page too; clipping from it clips what you see. Open it with the leader key then <kbd>r</kbd>, the popup
+    (<kbd>v</kbd>), the context menu, the floating button on phones, or a browser shortcut you assign.</p>
+  <div class="row">
+    <label class="sel">Font <select id="r_font"><option value="serif">Serif</option><option value="sans">Sans</option><option value="mono">Mono</option></select></label>
+    <label class="sel">Size <input id="r_size" type="number" min="12" max="40" step="1"> px</label>
+    <label class="sel">Width <input id="r_width" type="number" min="30" max="120" step="2"> ch</label>
+    <label class="sel">Line height <input id="r_lineHeight" type="number" min="1.1" max="2.4" step="0.05"></label>
+  </div>
+  <div class="row">
+    <label class="sel">Theme <select id="r_theme"><option value="auto">Like the extension</option><option value="dark">Gruvbox dark</option><option value="light">Gruvbox light</option></select></label>
+    <label class="chk"><input type="checkbox" id="r_focus"> Focus dimming (dim all but the paragraph you read)</label>
+  </div>
+  <div class="row">
+    <label class="sel">Floating reader button <select id="r_fab"><option value="auto">Touch screens</option><option value="on">Always</option><option value="off">Never</option></select></label>
+    <label class="sel">Touch toolbar on selection <select id="r_toolbar"><option value="auto">Touch screens</option><option value="on">Always</option><option value="off">Never</option></select></label>
+  </div>
+  <p class="hint">Keys inside reader view (when not typing; the highlighter keys and the leader keep working):</p>
+  <table id="readerKeymap"><thead><tr><th>Action</th><th>Key</th></tr></thead><tbody></tbody></table>
+  <label class="field"><span class="lbl">Popup key for reader view</span><input id="popupReaderKey" type="text" maxlength="1" size="2" class="key"></label>
+  <div class="row"><button id="saveReader" class="primary">Save reader settings</button><button id="resetReader">Defaults</button><span id="readerResult"></span></div>
+</section>
 <section id="keyboard">
   <h2>Keyboard</h2>
   <p class="hint">Browser shortcuts (they work everywhere, even in text fields; change them in
@@ -60,7 +84,9 @@
   <label class="field"><span class="lbl">Fallback template for Alt+Shift+K and the context menu (after site rules)</span>
     <select id="quickTemplate"><option value="">Emacs default</option></select></label>
   <label class="chk"><input type="checkbox" id="includeHighlights"> Send highlights with quick clips (when the template includes them)</label>
-  <label class="chk"><input type="checkbox" id="inlineHighlights"> Keep highlights bold inside the clipped content</label>
+  <label class="field"><span class="lbl">Highlights inside the clipped page (all clips; the popup can change it)</span>
+    <select id="highlightMarks"><option value="org">Org hl: links — [[hl:green][text]][fn:: note], painted by org-reader.el</option>
+      <option value="bold">Bold (*text*)</option><option value="off">None (plain text; highlights only in their own section)</option></select></label>
   <p class="hint">Templates, their clip options and destinations live in Emacs (<code>org-clipper-add-template</code>, see README). Shortcuts: <code>chrome://extensions/shortcuts</code> or Firefox's <code>about:addons</code> → ⚙ → Manage shortcuts.</p>
 </section>
 <section>

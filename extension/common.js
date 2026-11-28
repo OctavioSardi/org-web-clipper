@@ -4,13 +4,87 @@ const OCL_DEFAULTS = {
   token: '',
   quickTemplate: '',
   includeHighlights: true,
-  inlineHighlights: false,
+  inlineHighlights: false, // legacy (0.3): true = bold marks; see highlightMarks
+  highlightMarks: '',     // org | bold | off; '' = from inlineHighlights (org unless it was on)
   lastTemplate: '',
   theme: 'auto',          // auto | dark | light (gruvbox)
   siteRules: [],          // [{pattern, template}] checked before the templates' :sites
   leader: 'Alt+Shift+Space', // in-page leader key (the manifest command Alt+Shift+L opens it too)
   keymap: {},             // overrides of OCL_KEYMAP_DEFAULTS
+  reader: {},             // overrides of OCL_READER_DEFAULTS
+  readerKeymap: {},       // overrides of OCL_READER_KEYMAP_DEFAULTS
+  popupReaderKey: 'v',    // popup key that opens the reader view
 };
+
+// --- reader view (content/reader.js keeps a copy of both) ---------------------
+const OCL_READER_DEFAULTS = {
+  font: 'serif',          // serif | sans | mono
+  size: 20,               // px
+  width: 68,              // characters per line
+  lineHeight: 1.65,
+  focus: false,           // dim every block except the one being read
+  theme: 'auto',          // auto (extension theme) | dark | light
+  fab: 'auto',            // floating reader button: auto (touch screens) | on | off
+  toolbar: 'auto',        // touch toolbar on text selection: auto | on | off
+};
+const OCL_READER_KEYMAP_DEFAULTS = {
+  close: 'q', bigger: '+', smaller: '-', wider: ']', narrower: '[', focus: 'z',
+  next_block: 'j', prev_block: 'k', font: 'F', theme: 'b', highlighter: 'h', clip: 'c',
+};
+const OCL_READER_KEY_LABELS = {
+  close: 'close reader view (Esc too)', bigger: 'larger text', smaller: 'smaller text', wider: 'wider column',
+  narrower: 'narrower column', focus: 'focus dimming on/off', next_block: 'next paragraph', prev_block: 'previous paragraph',
+  font: 'serif / sans / mono', theme: 'dark / light', highlighter: 'highlighter on/off', clip: 'clip (active template)',
+};
+// popup keys that cannot open the reader view
+const OCL_POPUP_RESERVED = 'fslHtT/PrjkignhmcpoO?';
+
+function oclReaderSettings(settings) {
+  const r = { ...OCL_READER_DEFAULTS, ...((settings && settings.reader) || {}) };
+  r.size = Math.max(12, Math.min(40, +r.size || OCL_READER_DEFAULTS.size));
+  r.width = Math.max(30, Math.min(120, +r.width || OCL_READER_DEFAULTS.width));
+  r.lineHeight = Math.max(1.1, Math.min(2.4, +r.lineHeight || OCL_READER_DEFAULTS.lineHeight));
+  if (!['serif', 'sans', 'mono'].includes(r.font)) r.font = 'serif';
+  if (!['auto', 'dark', 'light'].includes(r.theme)) r.theme = 'auto';
+  if (!['auto', 'on', 'off'].includes(r.fab)) r.fab = 'auto';
+  if (!['auto', 'on', 'off'].includes(r.toolbar)) r.toolbar = 'auto';
+  r.focus = !!r.focus;
+  return r;
+}
+
+function oclReaderKeymap(settings) {
+  const km = { ...OCL_READER_KEYMAP_DEFAULTS };
+  for (const [a, k] of Object.entries((settings && settings.readerKeymap) || {})) {
+    if (a in km && typeof k === 'string' && k.length === 1) km[a] = k;
+  }
+  return km;
+}
+
+// reader keys: one character each, no duplicates, not 1-6 (colours) and not the
+// highlighter keys (they keep working in reader view)
+function oclReaderKeymapErrors(km, hlKeymap) {
+  const errs = oclKeymapErrors(km);
+  const hl = hlKeymap || OCL_KEYMAP_DEFAULTS;
+  for (const [a, k] of Object.entries(km)) {
+    for (const h of OCL_HL_ACTIONS) {
+      if (hl[h] === k && !(a === 'highlighter' && h === 'toggle_highlighter')) errs.push(`"${k}" (${a}) is the highlighter key for ${h}`);
+    }
+  }
+  return errs;
+}
+
+function oclPopupReaderKeyError(k) {
+  if (typeof k !== 'string' || k.length !== 1) return 'one character';
+  if (OCL_POPUP_RESERVED.includes(k) || /[1-6\s]/.test(k)) return `"${k}" is already a popup key`;
+  return '';
+}
+
+// how highlights are marked inside the clipped content
+function oclHighlightMarks(settings) {
+  const m = settings && settings.highlightMarks;
+  if (m === 'org' || m === 'bold' || m === 'off') return m;
+  return settings && settings.inlineHighlights ? 'bold' : 'org';
+}
 
 // --- keyboard ---------------------------------------------------------------
 // Single keys used inside the leader overlay (and, for the highlight ones, in
@@ -19,7 +93,7 @@ const OCL_KEYMAP_DEFAULTS = {
   toggle_highlighter: 'h', highlight_selection: 'y', annotate: 'a', delete_highlight: 'd',
   clip_full: 'f', clip_selection: 's', clip_link: 'l', clip_highlights: 'H',
   next_template: 't', prev_template: 'T', pick_template: '/', pin_template: 'P',
-  clip: 'c', preview: 'p', options: 'o', open_popup: 'O',
+  clip: 'c', preview: 'p', options: 'o', open_popup: 'O', toggle_reader: 'r',
 };
 const OCL_ACTION_LABELS = {
   toggle_highlighter: 'highlighter on/off', highlight_selection: 'highlight selection',
@@ -27,7 +101,7 @@ const OCL_ACTION_LABELS = {
   clip_full: 'clip full page', clip_selection: 'clip selection', clip_link: 'clip link only',
   clip_highlights: 'clip highlights only', next_template: 'next template', prev_template: 'previous template',
   pick_template: 'pick template…', pin_template: 'pin template to this site', clip: 'clip (template settings)',
-  preview: 'preview Org', options: 'options', open_popup: 'open the popup',
+  preview: 'preview Org', options: 'options', open_popup: 'open the popup', toggle_reader: 'reader view on/off',
 };
 // in highlighter mode these work without the leader
 const OCL_HL_ACTIONS = ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight'];
@@ -221,6 +295,8 @@ function oclTemplateOptions(tpl) {
   if (!tpl || !tpl.options) {
     o.include_content = { article: 'full', selection: 'selection' }[(tpl && tpl.mode) || 'article'] || 'none';
   }
+  // Emacs before 0.4 does not send it: the same `auto' rule as org-clipper.el
+  if (typeof o.reader_tag !== 'boolean') o.reader_tag = o.include_content === 'full';
   return o;
 }
 

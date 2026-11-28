@@ -46,7 +46,7 @@
 
 (ert-deftest org-clipper-test-fields ()
   (let ((org-clipper-data org-clipper-test--data))
-    (should (equal (org-clipper-field :tags "clip") ":clip:emacs:web:"))
+    (should (equal (org-clipper-field :tags "clip") ":clip:emacs:web:reader:"))
     (should (equal (org-clipper-field :link) "[[https://example.com/post][A  test  post]]"))
     (should (string-match-p "^\\*\\*\\* Heading" (org-clipper-field :content 3)))
     (should (string-match-p "- Note :: Why it matters" (org-clipper-field :highlights)))
@@ -113,7 +113,7 @@
          (org-clipper-color-labels '(("green" . "big idea")))
          (org-clipper-data (append '(:template "t1") org-clipper-test--data)))
     ;; template defaults (no :options sent, e.g. curl)
-    (should (equal (org-clipper-field :tags) ":tpl:emacs:web:big_idea:yellow:"))
+    (should (equal (org-clipper-field :tags) ":tpl:emacs:web:big_idea:yellow:reader:"))
     (should (string-match-p "^\\*\\* Body text\\. :big_idea:$" (org-clipper-field :highlights)))
     (should (string-match-p "^\\*\\*\\* More\\. :yellow:$" (org-clipper-field :section "H" :highlights)))
     (should (string-match-p "- Color :: big idea" (org-clipper-field :highlights))))
@@ -162,7 +162,7 @@
             (text (org-clipper-test--read (car files))))
        (should (= 1 (length files)))
        (should (string-match-p "-a-test-post\\.org\\'" (car files)))
-       (should (string-match-p "\\`:PROPERTIES:\n:ROAM_REFS: https://example.com/post\n:END:\n#\\+title: A \\[test\\] post\n#\\+filetags: :clip:emacs:web:\n" text))
+       (should (string-match-p "\\`:PROPERTIES:\n:ROAM_REFS: https://example.com/post\n:END:\n#\\+title: A \\[test\\] post\n#\\+filetags: :clip:emacs:web:reader:\n" text))
        (should (string-match-p "^\\* A \\[test\\] post" text))
        (should (string-match-p "^\\*\\* Content" text)))
      ;; second clip with the same title gets a new file
@@ -288,3 +288,44 @@
    ;; templates that print them already are left alone
    (should (equal (nth 4 (org-clipper--complete-template (list "k" "d" 'entry '(file "x") "* %(org-clipper :body)") '(:content "x")))
                   "* %(org-clipper :body)"))))
+
+(ert-deftest org-clipper-test-reader-tag ()
+  ;; auto: on for full-page clips only; explicit t / nil; popup override
+  (let ((org-clipper-templates '(("t1" "T") ("t2" "T" :mode bookmark) ("t3" "T" :mode bookmark :reader-tag t)
+                                 ("t4" "T" :reader-tag nil))))
+    (dolist (c '(("t1" nil t) ("t2" nil nil) ("t3" nil t) ("t4" nil nil)
+                 ("t1" (:reader_tag :false) nil) ("t2" (:reader_tag t) t)))
+      (let ((org-clipper-data (append (list :template (nth 0 c))
+                                      (and (nth 1 c) (list :options (nth 1 c)))
+                                      '(:tags ["x"]))))
+        (should (eq (and (string-match-p ":reader:" (org-clipper-field :tags)) t) (nth 2 c))))))
+  ;; a defaults plist customized before 0.4 (no :reader-tag) still means auto
+  (let ((org-clipper-template-defaults '(:include-content auto :include-highlights t))
+        (org-clipper-templates '(("t1" "T"))) (org-clipper-data '(:template "t1")))
+    (should (equal (org-clipper-field :tags) ":reader:")))
+  (let ((org-clipper-reader-tag "read"))
+    (let ((org-clipper-templates '(("t1" "T"))) (org-clipper-data '(:template "t1")))
+      (should (equal (org-clipper-field :tags) ":read:"))))
+  (org-clipper-test--with-env
+   (let* ((r (org-clipper-test--req dir '(:op "templates")))
+          (opt (lambda (k) (plist-get (plist-get (seq-find (lambda (x) (equal (plist-get x :key) k))
+                                                           (plist-get r :templates)) :options)
+                                      :reader_tag))))
+     (should (eq (funcall opt "wa") t))
+     (should (eq (funcall opt "wn") t))
+     (should (null (funcall opt "wk")))
+     (should (null (funcall opt "wb"))))))
+
+(ert-deftest org-clipper-test-color-label-full ()
+  (let ((org-clipper-color-labels '(("green" . "idea"))))
+    (should (equal (org-clipper--color-label-full "green") "idea (green)"))
+    (should (equal (org-clipper--color-label-full "blue") "blue"))
+    (should (equal (org-clipper--color-label-full "pink") "purple"))))
+
+(ert-deftest org-clipper-test-hl-link-fallback ()
+  (should (assoc "hl" org-link-parameters))
+  (with-temp-buffer
+    (org-mode)
+    (insert "A [[hl:green][marked]] word")
+    (goto-char 5)
+    (should (equal (org-element-property :type (org-element-context)) "hl"))))

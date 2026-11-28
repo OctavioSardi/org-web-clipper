@@ -1,7 +1,7 @@
 // Org Web Clipper popup.
 const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg);
-const BOOL_OPTS = ['include_highlights', 'include_colors', 'color_as_tags'];
+const BOOL_OPTS = ['include_highlights', 'include_colors', 'color_as_tags', 'reader_tag'];
 let tabId = null, page = null, tpls = [], tplData = {}, settings = null, hlMode = false;
 let tplOpts = { ...OCL_OPTION_DEFAULTS }, draft = null, tagsDirty = false, destCache = null;
 let userPicked = false, activeKey = '', retryTimer = null, retryN = 0, loading = null;
@@ -261,7 +261,7 @@ function renderHighlights() {
 }
 
 async function refreshPage() {
-  const r = await send({ type: 'extract', tabId, opts: { inlineHighlights: $('inlineHl').checked } });
+  const r = await send({ type: 'extract', tabId, opts: { highlightMarks: $('hlMarks').value } });
   if (!r || !r.ok) throw new Error((r && r.error) || 'Cannot read this page');
   page = r.page;
   renderHighlights();
@@ -276,7 +276,7 @@ function currentClip() {
     note: $('note').value,
     options: getOptions(),
     destination: getDestination(),
-    inlineHighlights: $('inlineHl').checked,
+    highlightMarks: $('hlMarks').value,
   };
 }
 
@@ -361,7 +361,11 @@ async function init() {
   settings = await oclSettings();
   await oclApplyTheme(settings.theme);
   $('themeBtn').title = 'Theme: ' + (settings.theme || 'auto');
-  $('inlineHl').checked = settings.inlineHighlights;
+  $('hlMarks').value = oclHighlightMarks(settings);
+  const rk = settings.popupReaderKey;
+  if (!oclPopupReaderKeyError(rk) && rk !== 'v') { POPUP_KEYS[rk] = POPUP_KEYS.v; delete POPUP_KEYS.v; }
+  $('readerKeyHelp').textContent = oclPopupReaderKeyError(rk) ? 'v' : rk;
+  $('readerBtn').title = `Reader view (${$('readerKeyHelp').textContent})`;
   for (const c of OCL_COLORS) {
     const b = document.createElement('button'); b.dataset.c = c; b.className = 'c-' + c; b.title = c;
     b.onclick = async () => { await chrome.tabs.sendMessage(tabId, { type: 'ocl:setColor', color: c }); hlState(); };
@@ -400,10 +404,17 @@ $('clip').onclick = doClip;
 $('previewBtn').onclick = doPreview;
 $('destType').onchange = async () => { await onDestType(); saveDraft(); };
 for (const el of document.querySelectorAll('#optsBox input, #optsBox select')) {
-  if (el.id !== 'inlineHl') el.addEventListener('change', () => { markChanged(); saveDraft(); });
+  if (el.id !== 'hlMarks') el.addEventListener('change', () => { markChanged(); saveDraft(); });
 }
 ['destPath', 'destHeadline', 'destDatetree'].forEach(id => $(id).addEventListener('change', saveDraft));
-$('inlineHl').onchange = async () => { await oclSaveSettings({ inlineHighlights: $('inlineHl').checked }); refreshPage(); };
+$('hlMarks').onchange = async () => { await oclSaveSettings({ highlightMarks: $('hlMarks').value }); refreshPage(); };
+async function toggleReader() {
+  const r = await send({ type: 'reader', tabId });
+  if (!r || !r.ok) { msg('Reader view: ' + ((r && r.error) || 'not available here'), 'err'); return; }
+  if (!new URLSearchParams(location.search).get('tab')) window.close();
+  else { msg(r.on ? 'Reader view on' : 'Reader view off', 'ok'); refreshPage().catch(() => {}); }
+}
+$('readerBtn').onclick = toggleReader;
 $('hlToggle').onclick = async () => { await chrome.tabs.sendMessage(tabId, { type: 'ocl:toggle' }); await hlState(); if (hlMode && !new URLSearchParams(location.search).get('tab')) window.close(); };
 $('hlSel').onclick = async () => { await chrome.tabs.sendMessage(tabId, { type: 'ocl:highlightSelection' }); await refreshPage(); };
 $('tags').addEventListener('input', () => { tagsDirty = true; saveDraft(); });
@@ -441,7 +452,7 @@ const POPUP_KEYS = {
   P: () => pinSite(), r: () => { retryN = 0; loadTemplates(true); },
   j: () => moveFocus(1), k: () => moveFocus(-1), ArrowDown: () => moveFocus(1), ArrowUp: () => moveFocus(-1),
   i: () => $('title').focus(), g: () => $('tags').focus(), n: () => $('note').focus(),
-  h: () => $('hlToggle').click(), m: () => $('hlSel').click(),
+  h: () => $('hlToggle').click(), m: () => $('hlSel').click(), v: () => toggleReader(),
   c: () => doClip(), Enter: () => doClip(), p: () => doPreview(), o: () => chrome.runtime.openOptionsPage(),
   '?': () => { $('keyHelp').hidden = !$('keyHelp').hidden; },
 };

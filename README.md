@@ -20,6 +20,10 @@ Repository: <https://github.com/OctavioSardi/org-web-clipper>
 |---|---|---|
 | ![leader](docs/img/leader-menu.png) | ![picker](docs/img/leader-template-picker.png) | ![busy](docs/img/popup-emacs-busy.png) |
 
+| Reader view (gruvbox dark) | Focus dimming | On a phone: touch toolbar | The clip in Emacs (org-reader.el) |
+|---|---|---|---|
+| ![reader](docs/img/reader-chromium-dark.png) | ![focus](docs/img/reader-chromium-focus.png) | ![mobile](docs/img/reader-mobile-toolbar.png) | ![org-reader](docs/img/reader-clip-in-org-reader.png) |
+
 Options page with site rules: [docs/img/options-dark.png](docs/img/options-dark.png) ·
 standalone clip file: [docs/img/emacs-standalone.png](docs/img/emacs-standalone.png)
 
@@ -67,6 +71,10 @@ file instead of on a command line.
 | Theme | gruvbox dark/light for popup, options, on-page toolbar, editor and toasts; follows the system or forced in Options / the popup's ◐ button |
 | Context menu | Clip page / Clip selection / Bookmark page / Highlight selection / Highlight with a note |
 | Preview | popup “Preview” shows the converted Org before filing |
+| Reader view | a clean gruvbox reading view of the article (Readability on a copy of the page): serif / sans / mono, size, width, line height, dark / light, optional **focus dimming**; highlights and notes work in it and show up on the page; clipping from it clips what you see. See [Reader view](#reader-view) |
+| Highlights in the page text | highlights are marked inside the clipped content as `[[hl:green][text]][fn:: note]`, which [org-reader.el](https://github.com/OctavioSardi/org-reader.el) paints in their colour (or bold, or none: Options / popup) |
+| Reader tag | `:reader-tag` per template (on by default for full-page clips): the clip gets the tag `reader` (a file tag in standalone files) so org-reader.el opens it in reading mode |
+| Phones | floating reader button and a touch toolbar (colours, note, clip; 44 px targets) for Firefox on Android, see [Firefox for Android](#firefox-for-android) |
 
 ## Keyboard
 
@@ -97,6 +105,7 @@ mode), never while focus is in a text field, so page shortcuts keep working.
 | `t` / `T` | next / previous template (menu stays open, toast: *Template: Reading notes (wr) → ~/org/reading.org*) | | `p` | preview the Org on the page (`c` clips from there) |
 | `/` | fuzzy template picker (↑↓ or C-n/C-p, Enter) | | `o` | options |
 | `P` | pin the active template to this site (site rule) | | `O` | open the popup (where the browser allows it) |
+| `r` | **reader view** on/off | | | |
 | `Esc` / `C-g` | close | | | |
 
 The active template is per tab (rotation, the picker and the popup all share
@@ -112,12 +121,103 @@ annotate, `d` delete, `Esc` leaves the mode.
 `f` / `s` / `l` content, `H` highlights only, `t` / `T` template, `/` template
 list, `P` pin, `r` reload templates, `j` / `k` (or ↓ ↑) move between fields,
 `i` title, `g` tags, `n` note, `h` highlighter, `m` mark selection, `Enter` or
-`c` clip, `Ctrl+Enter` clip from anywhere, `p` preview, `o` options, `?` key
-help, `Esc` leaves a field and then closes the popup.
+`c` clip, `Ctrl+Enter` clip from anywhere, `p` preview, `o` options, `v`
+reader view, `?` key help, `Esc` leaves a field and then closes the popup.
+
+**Reader view** (when not typing; the highlighter keys, `1`–`6` and the leader
+keep working inside it):
+
+| Key | Action | | Key | Action |
+|---|---|---|---|---|
+| `Esc` / `q` | close | | `z` | focus dimming on/off |
+| `+` / `-` | text size | | `j` / `k` | next / previous paragraph |
+| `]` / `[` | column width | | `F` | serif → sans → mono |
+| `b` | dark / light | | `h` | highlighter on/off |
+| `c` | clip with the active template (the selection if there is one) | | | |
+
+A *Reader view on/off* browser command exists without a default key (Chrome
+allows four); assign one in the browser's shortcut settings.
 
 Every leader-menu key and the leader itself are configurable in Options →
-Keyboard (duplicates and `1`–`6` are refused; changes apply to open pages at
-once).
+Keyboard, the reader-view keys and the popup's reader key in Options → Reader
+view (duplicates, `1`–`6` and clashes with the highlighter keys are refused;
+changes apply to open pages at once).
+
+## Reader view
+
+Open it with the leader key then `r`, the popup (`v` or *Reader view*), the
+context menu, the floating button (phones), or a browser shortcut you assign.
+
+* **Extraction**: Mozilla Readability runs on a *clone* of the page, so the
+  page itself is not touched; the article is sanitised in an inert document
+  (no scripts, frames, forms, event handlers, inline styles or `javascript:`
+  links) and shown in a light-DOM `<org-clipper-reader>` element. The page's
+  stylesheets are switched off and its elements hidden while it is open;
+  closing restores both and your scroll position.
+* **Settings** (toolbar *Aa*, keys, or Options → Reader view; saved for every
+  page): font serif / sans / mono, size, width in characters, line height,
+  theme (follows the extension's, or forced dark / light), focus dimming.
+* **Focus dimming** fades every block except the one at the reading line (a
+  band about 40 % down the window); `j` / `k` move paragraph by paragraph.
+* **Highlights** work as on the page (highlighter mode, `y`, `1`–`6`, notes,
+  click a highlight to edit it). They are stored per page, so highlights made
+  in reader view are anchored on the page when you close it, and the page's
+  highlights appear in reader view.
+* **Clipping from reader view** (toolbar *Clip*, `c`, the popup, the leader,
+  Alt+Shift+K) clips the reader article, exactly what you see, with your
+  highlights marked inline.
+
+### Highlights inside the clipped text
+
+Options → Quick clip → *Highlights inside the clipped page* (or *Marks* in the
+popup):
+
+* **Org hl: links** (default): each highlight becomes
+  `[[hl:COLOR][text]][fn:: note]`. The extension sends
+  `<mark data-hl="green" data-hl-id="…" data-note="…">` and the receiver runs
+  pandoc with a Lua filter (`server/hl-marks.lua`) that merges the pieces of
+  one highlight across inline markup, moves emphasis inside the link
+  (`[[hl:aqua][one /two/]]`), splits around links (Org cannot nest links),
+  never puts a highlight inside a link, and keeps text that Org cannot hold in
+  a link description (`]]`, a trailing `]`) plain. org-reader.el paints these
+  in their colour; without it org-clipper.el registers a plain `hl:` link
+  face so they still look like highlights.
+* **Bold**: `*text*` (the 0.3 *Inline marks* setting).
+* **None**: plain text; the highlights are still in their own section.
+
+Highlight sections now write `- Color :: idea (green)` when a colour has a
+label, which org-reader.el reads back to paint the quote.
+
+### Firefox for Android
+
+The Firefox build declares `gecko_android` (Firefox 142+). The phone UI turns
+on by itself on touch screens (Options → Reader view to force or hide it):
+
+* a round **reader button** at the bottom right on pages that look like
+  articles (Readability's `isProbablyReaderable`);
+* selecting text brings up a bottom **touch toolbar**: six colours (tap one to
+  highlight), *Note*, *Clip* (clips the selection) and close; every target is
+  at least 44 px and the toolbar acts on `pointerdown`, so the selection is
+  not lost;
+* in reader view the top bar hides while you scroll down.
+
+What it needs:
+
+1. **A signed build.** Release Firefox for Android only installs signed
+   add-ons. The `.xpi` attached to the releases here is **unsigned** (it works
+   in Firefox ESR / Developer Edition / Nightly with
+   `xpinstall.signatures.required = false`, or as a temporary add-on). Sign
+   your own copy on addons.mozilla.org as an *unlisted* (self-distributed)
+   add-on, e.g. `web-ext sign --channel=unlisted --source-dir dist/firefox
+   --api-key … --api-secret …`, then on the phone: Settings → About Firefox →
+   tap the logo five times → back → *Install add-on from file*. (Nightly can
+   also use a custom add-on collection.)
+2. **A server the phone can reach.** `127.0.0.1` on the phone is the phone:
+   use the VPS route, `https://YOUR-DOMAIN/clip` (see [VPS](#vps-remote-emacs)),
+   with your token.
+3. **The phone's extension origin allowed.** Each Firefox install has its own
+   `moz-extension://UUID`; the options page shows it under *This extension's
+   origin*. Add it with `--allow-origin` (or use `--allow-any-extension-origin`).
 
 ## Troubleshooting: Emacs busy / empty template list
 
@@ -432,6 +532,8 @@ PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e.mjs /tmp/shot
 PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e3.mjs /tmp/shots  # Chromium: Emacs-busy fix + keyboard (0.3)
 python3 scripts/e2e_firefox.py /tmp/shots                                            # Firefox ESR + live Emacs
 python3 scripts/e2e3_firefox.py /tmp/shots                                           # Firefox: Emacs-busy fix + keyboard
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e4.mjs /tmp/shots  # Chromium: reader view, hl: marks, phone UI (0.4)
+python3 scripts/e2e4_firefox.py /tmp/shots                                           # Firefox: reader view + clip with hl: marks
 scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out of ~/org
 ```
 
@@ -459,6 +561,21 @@ scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out 
   leader menu, `t`/`T`, fuzzy picker, highlighter keys, `p`/`H`/`l`/`f`,
   popup keys, Options → Keyboard (duplicate refused, new leader live), and
   page keys / text fields left alone.
+* `server/tests` (0.4): `hl:` marks (notes, emphasis inside, split text
+  nodes merged, links win / split, unsafe text kept plain, colours, headings
+  and lists, mark modes in the payload). `emacs/test` (0.4): `:reader-tag`
+  (auto / t / nil / popup override / old defaults plist), `label (colour)`,
+  the `hl:` link fallback. `extension-tests/reader.test.mjs`: the content
+  scripts' copies of the defaults, reader settings clamping, reader keys vs
+  highlighter keys, popup key, mark modes, the reader tag in clips, manifest.
+* `scripts/e2e4.mjs` / `scripts/e2e4_firefox.py`: a page highlight, leader `r`
+  → reader view (page styles off, ads/sidebar dropped, highlight re-anchored,
+  nothing executable in the article), `+ ] z j` and focus dimming, highlight
+  + note made in reader view, light theme / fonts, clip from reader view into
+  a standalone file with `#+filetags: :reader:` and `[[hl:…]]` marks, `Esc`
+  → the new highlights are on the page, popup `v`, Options → Reader view
+  (clash refused, key saved), and under phone emulation the floating button
+  and touch toolbar (all targets ≥ 44 px, tap a colour to highlight).
 * `scripts/e2e.mjs` (Chromium, `dist/chrome`): options-page site rules and
   rule tester, gruvbox dark/light screenshots, mouse-drag highlighting,
   annotations, reload persistence, `:sites` preselection with the reason
@@ -479,6 +596,6 @@ scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out 
 ## Known gaps vs Obsidian Web Clipper
 
 No `{{var|filter}}` pipeline (use Elisp in
-`%(...)` instead), no reader mode or side panel, no AI interpreter, no
+`%(...)` instead), no side panel, no AI interpreter, no
 undo/redo for highlights, highlights on dynamic pages may not re-anchor if the
 text changes. See `docs/obsidian-clipper-study.md` for the study of the original.
