@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.1 (2026-11-28)
+
+Per-clip tags.
+
+* Ad-hoc tags on any clip, including highlights-only (`H`) and standalone
+  files, not only the template's `:tags`. They merge with the template, colour
+  and reader tags (duplicates dropped). Invalid characters are rewritten to `_`.
+* Popup Tags field autocompletes from `GET /tags` (Space or comma adds a tag).
+  The hint says heading tags vs `#+filetags`. `g` still focuses the field.
+* Leader `g` opens a tag prompt (type, completions, Tab/Enter add, Backspace
+  drops the last, Esc keeps the set); `G` clears it. The set is remembered per
+  tab and sent with the next `c` / `f` / `s` / `l` / `H`. Quick clip and the
+  context menu still use only the template's `:tags`.
+* Phone *Tags* button on the touch toolbar (44 px) opens the same prompt. Clip
+  is not hidden behind tags.
+* `GET /tags` (token and origin locked, like `/templates`) returns suggestions
+  from `org-tag-alist`, `org-tag-persistent-alist`, and (by default) tags in
+  `org-agenda-files`, capped at 500 (`org-clipper-suggest-agenda-tags`,
+  `org-clipper-suggest-tags-limit`). Cached; a busy Emacs serves the last list
+  or an empty one, never blanks the UI.
+* Tags are part of the clip payload, so they survive the offline queue.
+* Update: restart the receiver, reload `org-clipper.el`, reload or update the add-on.
+
 ## 0.5.0 (2026-11-28)
 
 Offline queue.

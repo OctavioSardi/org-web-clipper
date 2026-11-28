@@ -197,7 +197,34 @@ async function setActive(tabId, key) {
   const d = (await chrome.storage.local.get('draft:' + tabId))['draft:' + tabId];
   if (d && d.template !== key) await chrome.storage.local.set({ ['draft:' + tabId]: { ...d, template: key, options: undefined } });
 }
-chrome.tabs.onRemoved.addListener(id => { sessionArea.remove('active:' + id).catch(() => {}); });
+chrome.tabs.onRemoved.addListener(id => { sessionArea.remove(['active:' + id, 'tags:' + id]).catch(() => {}); });
+
+// ---- per-tab ad-hoc tags (leader g / phone Tags). null = unset (use template defaults)
+async function getTabTags(tabId) {
+  const v = (await sessionArea.get('tags:' + tabId))['tags:' + tabId];
+  return (v && v.set) ? (v.tags || []) : null;
+}
+async function setTabTags(tabId, tags, unset) {
+  if (unset) await sessionArea.remove('tags:' + tabId);
+  else await sessionArea.set({ ['tags:' + tabId]: { set: true, tags: oclMergeTags(tags) } });
+}
+
+let tagsInflight = null;
+async function tagSuggestions(force, timeoutMs = 4000) {
+  const cached = (await chrome.storage.local.get('tagSuggestions')).tagSuggestions;
+  if (cached && !force && Date.now() - cached.at < 60000) return { ...cached.data, age: Date.now() - cached.at };
+  if (!tagsInflight) {
+    tagsInflight = oclFetch('/tags', { timeoutMs }).finally(() => { tagsInflight = null; });
+  }
+  const data = await tagsInflight;
+  if (data && data.ok && Array.isArray(data.tags)) {
+    const out = { ok: true, tags: data.tags.map(String).filter(Boolean), cached: !!data.cached, stale: !!data.stale, state: data.cached ? (data.emacs_state === 'busy' ? 'busy' : 'stale') : 'ok' };
+    if (!data.cached) await chrome.storage.local.set({ tagSuggestions: { at: Date.now(), data: out } });
+    return out;
+  }
+  if (cached) return { ...cached.data, ok: true, stale: true, state: (data && data.emacs_state) === 'busy' ? 'busy' : 'offline', warning: data && data.error };
+  return { ok: true, tags: [], stale: true, state: 'offline', warning: (data && data.error) || 'no suggestions' };
+}
 
 async function activeTemplate(tab, t) {
   const list = (t && t.templates) || [];
@@ -247,7 +274,9 @@ async function quickClip(tab, forcedMode, useActive) {
     if (forcedMode) options.include_content = { article: 'full', selection: 'selection', highlights: 'highlights' }[forcedMode] || 'none';
     else if (page.selection_html && options.include_content === 'full' && tpl.mode === 'selection') options.include_content = 'selection';
     if (!s.includeHighlights && forcedMode !== 'highlights') options.include_highlights = false;
-    const body = buildClip(page, { template: key, tags: options.tags, options, highlightMarks: marks });
+    const pinned = useActive ? await getTabTags(tab.id) : null;
+    const tags = pinned ? oclMergeTags(pinned) : (options.tags || []);
+    const body = buildClip(page, { template: key, tags, options, highlightMarks: marks });
     await notifyTab(tab.id, `Clipping to Org with ${tpl.label || key}…`);
     const res = await clip(body);
     if (!res.queued) setBadge(tab.id, res.ok);   // queued: the badge shows the queue count
@@ -271,7 +300,8 @@ async function leader(tab, action, arg) {
       const key = await activeTemplate(tab, t);
       oclQueueProcess().catch(() => {});   // opening the menu is a good moment to retry what is due
       const q = oclQueueSummary(await oclQueueIndex());
-      return { ok: true, templates: list, active: key, state: t.state, error: t.error, text: oclTemplateToast(find(key)), queue: q };
+      const pinned = await getTabTags(tab.id);
+      return { ok: true, templates: list, active: key, state: t.state, error: t.error, text: oclTemplateToast(find(key)), queue: q, tags: pinned };
     }
     case 'next_template': case 'prev_template': case 'set_template': {
       if (!list.length) return { ok: false, error: t.error || 'No templates from Emacs' };
@@ -292,6 +322,25 @@ async function leader(tab, action, arg) {
       await oclSaveSettings({ siteRules: rules });
       return { ok: true, text: `Pinned ${find(key) ? find(key).label : key} to ${h}` };
     }
+    case 'tags_state': {
+      const key = await activeTemplate(tab, t);
+      const defaults = oclTemplateOptions(find(key) || {}).tags || [];
+      const pinned = await getTabTags(tab.id);
+      const tags = pinned || defaults.slice();
+      const sug = await tagSuggestions();
+      return { ok: true, tags, defaults, pinned, suggestions: sug.tags || [], stale: !!sug.stale, text: oclTagsLine(tags) };
+    }
+    case 'tags_set': {
+      const next = oclMergeTags(arg || []);
+      await setTabTags(tab.id, next);
+      return { ok: true, tags: next, text: oclTagsLine(next) };
+    }
+    case 'tags_clear': {
+      await setTabTags(tab.id, [], true);
+      const key = await activeTemplate(tab, t);
+      const defaults = oclTemplateOptions(find(key) || {}).tags || [];
+      return { ok: true, tags: defaults, cleared: true, text: 'Tags cleared (template defaults will still apply)' };
+    }
     case 'queue_state': return oclQueueAction({ action: 'state' });
     case 'queue_retry_item': { const r = await oclQueueAction({ action: 'retry', id: arg }); return { ...r, text: oclQueueText(r) }; }
     case 'queue_retry': { const r = await oclQueueAction({ action: 'retry_all' }); return { ...r, text: oclQueueText(r) }; }
@@ -310,7 +359,10 @@ async function leader(tab, action, arg) {
       const options = oclTemplateOptions(tpl);
       if (page.selection_html && options.include_content === 'full' && tpl.mode === 'selection') options.include_content = 'selection';
       let body;
-      try { body = buildClip(page, { template: key, tags: options.tags, options, highlightMarks: marks }); } catch (e) { return { ok: false, error: e.message }; }
+      try {
+        const pinned = await getTabTags(tab.id);
+        body = buildClip(page, { template: key, tags: pinned || options.tags || [], options, highlightMarks: marks });
+      } catch (e) { return { ok: false, error: e.message }; }
       const res = await oclFetch('/convert', { method: 'POST', body, timeoutMs: 15000 });
       if (!res.ok) return res;
       const p = res.payload || {};
@@ -395,6 +447,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'build': return { ok: true, clip: buildClip(msg.page, msg.opts) }; // throws -> {ok:false, error}
       case 'destinations': return oclFetch('/destinations', { timeoutMs: 20000 });
       case 'health': return oclFetch(msg.deep ? '/health?deep=1' : '/health', { timeoutMs: 5000 });
+      case 'tags': return tagSuggestions(!!msg.force, msg.timeoutMs);
+      case 'getTabTags': return { ok: true, tags: await getTabTags(msg.tabId) };
       default: return { ok: false, error: 'unknown message' };
     }
   })().then(reply, e => reply({ ok: false, error: e.message }));

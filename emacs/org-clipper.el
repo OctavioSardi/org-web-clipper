@@ -2,7 +2,7 @@
 
 ;; Copyright (C) 2026 Octavio
 ;; Author: Octavio
-;; Version: 0.5.0
+;; Version: 0.5.1
 ;; Package-Requires: ((emacs "29.1") (org "9.6"))
 ;; Keywords: outlines, hypermedia, convenience
 ;; SPDX-License-Identifier: MIT
@@ -157,6 +157,16 @@ symlinks) inside one of these.  Destinations written in config.el via
 
 (defcustom org-clipper-destination-scan-limit 400
   "Maximum number of Org files listed to the popup."
+  :type 'integer)
+
+(defcustom org-clipper-suggest-agenda-tags t
+  "Non-nil: GET /tags also includes tags found in `org-agenda-files'.
+Capped by `org-clipper-suggest-tags-limit'.  Scanning stays in Emacs;
+the browser never sends paths for this op."
+  :type 'boolean)
+
+(defcustom org-clipper-suggest-tags-limit 500
+  "Maximum number of tag suggestions returned by GET /tags."
   :type 'integer)
 
 (defcustom org-clipper-timestamp-format "[%Y-%m-%d %a %H:%M]"
@@ -606,6 +616,52 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
           :reader_tag (if (org-clipper-option :reader-tag key) t :false)
           :tags (vconcat (mapcar (lambda (x) (format "%s" x)) (org-clipper-option :tags key))))))
 
+
+(defun org-clipper--tag-name (x)
+  "Return a usable Org tag name from an alist entry X, or nil."
+  (let ((s (cond ((and (stringp x) x))
+                 ((and (consp x) (stringp (car x)) (car x))))))
+    (when (and s (string-match-p "\\`[[:alnum:]_@#%]+\\'" s))
+      s)))
+
+(defun org-clipper--file-tag-names (file)
+  "Tags appearing as filetags or heading tags in FILE, without visiting it."
+  (when (and (stringp file) (file-readable-p file))
+    (with-temp-buffer
+      (insert-file-contents file nil nil 2000000)
+      (let (tags)
+        (goto-char (point-min))
+        (while (re-search-forward "^[ \t]*#\\+filetags:[ \t]*\\(.+\\)$" nil t)
+          (dolist (x (split-string (match-string 1) ":" t "[ \t]+"))
+            (push x tags)))
+        (goto-char (point-min))
+        (while (re-search-forward "^\\*+ .*[ \t]\\(:[[:alnum:]_@#%:]+\\)[ \t]*$" nil t)
+          (dolist (x (split-string (match-string 1) ":" t))
+            (push x tags)))
+        tags))))
+
+(defun org-clipper--suggest-tags ()
+  "Sorted, de-duplicated tag names for GET /tags, capped by `org-clipper-suggest-tags-limit'."
+  (let* ((limit (max 1 (or org-clipper-suggest-tags-limit 500)))
+         (seen (make-hash-table :test #'equal))
+         (out '()))
+    (cl-labels ((add (x)
+                  (let ((s (org-clipper--tag-name x)))
+                    (when (and s (not (gethash s seen)) (< (hash-table-count seen) limit))
+                      (puthash s t seen)
+                      (push s out)))))
+      (dolist (a (append org-tag-persistent-alist org-tag-alist nil))
+        (add a))
+      (when org-clipper-suggest-agenda-tags
+        (dolist (f (ignore-errors (org-agenda-files t t)))
+          (when (and f (< (hash-table-count seen) limit))
+            (if-let ((buf (find-buffer-visiting f)))
+                (dolist (c (with-current-buffer buf (org-get-buffer-tags)))
+                  (add (car c)))
+              (dolist (s (org-clipper--file-tag-names f))
+                (add s)))))))
+    (vconcat (sort out #'string<))))
+
 (defun org-clipper--templates ()
   (vconcat
    (delq nil
@@ -957,6 +1013,11 @@ back with :duplicate t."
                                  (make-hash-table))
              :emacs emacs-version :org (org-version))))
     ("destinations" (org-clipper--list-destinations))
+    ("tags"
+     (list :ok t
+           :tags (org-clipper--suggest-tags)
+           :agenda (if org-clipper-suggest-agenda-tags t :false)
+           :limit org-clipper-suggest-tags-limit))
     ("clip"
      (let* ((key (plist-get req :template))
             (entry (assoc key org-clipper-templates)))

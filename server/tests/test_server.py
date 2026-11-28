@@ -105,6 +105,7 @@ class HttpTests(unittest.TestCase):
                     "req,resp=re.findall(r'\"([^\"]+\\.json)\"',form)[-2:]\n"
                     "r=json.load(open(req))\n"
                     "out={'ok':True,'templates':[{'key':'wa','label':'A'}],'default':'wa'} if r['op']=='templates' else "
+                    "{'ok':True,'tags':['inbox','reading','work'],'agenda':True,'limit':500} if r['op']=='tags' else "
                     "{'ok':True,'files':['~/org/a.org'],'dirs':['~/org/'],'op':r['op']} if r['op']=='destinations' else "
                     "{'ok':True,'file':'~/org/clips.org','heading':r['data']['title'],'got':r['data']}\n"
                     "json.dump(out,open(resp,'w'))\n")
@@ -147,6 +148,57 @@ class HttpTests(unittest.TestCase):
     def test_auth_required(self):
         self.assertEqual(self.req("/templates", token=False)[0], 401)
         self.assertEqual(self.req("/templates", token="wrong")[0], 401)
+
+    def test_tags_auth_and_shape(self):
+        self.assertEqual(self.req("/tags", token=False)[0], 401)
+        self.assertEqual(self.req("/tags", token="wrong")[0], 401)
+        self.assertEqual(self.req("/tags", origin="https://evil.example")[0], 403)
+        code, h, body = self.req("/tags", origin="chrome-extension://abc")
+        self.assertEqual(code, 200)
+        self.assertEqual(h.get("Access-Control-Allow-Origin"), "chrome-extension://abc")
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["tags"], ["inbox", "reading", "work"])
+        self.assertFalse(body.get("cached"))
+        self.assertEqual(os.stat(self.cfg.tags_cache_file).st_mode & 0o777, 0o600)
+
+    def test_busy_emacs_tags_from_cache_without_hanging_templates(self):
+        self.assertFalse(self.req("/templates")[2].get("cached"))
+        self.assertFalse(self.req("/tags")[2]["cached"])
+        open(self.busy, "w").close()
+        try:
+            import time
+            t0 = time.time()
+            code, _, body = self.req("/tags")
+            self.assertLess(time.time() - t0, 4)
+            self.assertEqual((code, body["ok"], body["cached"], body["emacs_state"]), (200, True, True, "busy"))
+            self.assertEqual(body["tags"], ["inbox", "reading", "work"])
+            t0 = time.time()
+            code, _, tbody = self.req("/templates")
+            self.assertLess(time.time() - t0, 4)
+            self.assertEqual((code, tbody.get("cached"), tbody.get("emacs_state")), (200, True, "busy"))
+        finally:
+            os.unlink(self.busy)
+
+    def test_tags_empty_list_when_no_cache_and_emacs_down(self):
+        # a fresh cache-less server: busy with no tags cache still answers 200 []
+        other = os.path.join(self.tmp, "empty-tags")
+        os.makedirs(other, exist_ok=True)
+        # reuse this server but move the cache aside
+        path = self.cfg.tags_cache_file
+        bak = str(path) + ".bak"
+        if path.exists():
+            os.replace(path, bak)
+        open(self.busy, "w").close()
+        try:
+            code, _, body = self.req("/tags")
+            self.assertEqual(code, 200)
+            self.assertEqual(body["tags"], [])
+            self.assertTrue(body["stale"])
+            self.assertEqual(body["emacs_state"], "busy")
+        finally:
+            os.unlink(self.busy)
+            if os.path.exists(bak):
+                os.replace(bak, path)
 
     def test_origin(self):
         code, h, _ = self.req("/templates", origin="chrome-extension://abc")

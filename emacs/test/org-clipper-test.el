@@ -393,3 +393,62 @@
     (should (equal (org-clipper-field :clip-id) "0b6f3a52-7c3e")))
   (let ((org-clipper-data '(:title "x")))
     (should (equal (org-clipper-field :clip-id) ""))))
+
+(ert-deftest org-clipper-test-tags-merge-order ()
+  "Ad-hoc extras, then clip tags, then colour tags, then the reader tag.
+Template :tags are not re-added when :options was sent (the popup already merged them)."
+  (let* ((org-clipper-templates '(("t1" "T" :color-as-tags t :tags ("tpl") :reader-tag t)))
+         (org-clipper-color-labels '(("green" . "idea")))
+         (org-clipper-reader-tag "reader")
+         (org-clipper-data (append '(:template "t1" :tags ["adhoc" "tpl"]
+                                     :options (:include_highlights t :color_as_tags t :reader_tag t
+                                               :include_colors t :include_content "none"))
+                                   org-clipper-test--data)))
+    (should (equal (org-clipper-field :tags "extra") ":extra:adhoc:tpl:idea:yellow:reader:"))))
+
+(ert-deftest org-clipper-test-tags-heading-and-filetags ()
+  (org-clipper-test--with-env
+   (let* ((data (append '(:tags ["mine" "emacs"]) org-clipper-test--data))
+          (r (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,data)))
+          (text (org-clipper-test--read (expand-file-name "clips.org" dir))))
+     (should (eq (plist-get r :ok) t))
+     (should (string-match-p "^\\*\\*\\*\\* A \\[test\\] post +:clip:mine:emacs:reader:" text)))
+   (let* ((data (append '(:tags ["mine" "emacs"]
+                          :destination (:type "directory" :path "clips/"))
+                        org-clipper-test--data))
+          (r (org-clipper-test--req dir `(:op "clip" :template "wn" :data ,data)))
+          (files (directory-files (expand-file-name "clips" dir) t "\\.org\\'"))
+          (text (org-clipper-test--read (car files))))
+     (should (eq (plist-get r :ok) t))
+     (should (string-match-p "^#\\+filetags: :article:mine:emacs:reader:" text))
+     ;; the file's first heading does not repeat the file tags as heading tags
+     (should-not (string-match-p "^\\* A \\[test\\] post +:" text)))))
+
+(ert-deftest org-clipper-test-suggest-tags ()
+  (let* ((dir (make-temp-file "org-clipper-tags" t))
+         (agenda (expand-file-name "agenda.org" dir))
+         (org-tag-alist '(("work") ("personal" . ?p) :startgroup ("@home" . ?h) :endgroup))
+         (org-tag-persistent-alist '(("inbox")))
+         (org-clipper-suggest-agenda-tags t)
+         (org-clipper-suggest-tags-limit 500)
+         (org-agenda-files (list agenda)))
+    (unwind-protect
+        (progn
+          (with-temp-file agenda
+            (insert "#+filetags: :project:\n* A heading :alpha:work:\n** Nested :beta:\n"))
+          (let ((tags (append (org-clipper--suggest-tags) nil)))
+            (should (equal tags '("@home" "alpha" "beta" "inbox" "personal" "project" "work"))))
+          (let* ((org-clipper-suggest-agenda-tags nil)
+                 (tags (append (org-clipper--suggest-tags) nil)))
+            (should (equal tags '("@home" "inbox" "personal" "work")))
+            (should-not (member "alpha" tags)))
+          (let* ((org-clipper-suggest-tags-limit 2)
+                 (tags (append (org-clipper--suggest-tags) nil)))
+            (should (= 2 (length tags)))
+            (should (equal tags (sort (copy-sequence tags) #'string<))))
+          (let ((r (org-clipper-test--req dir '(:op "tags"))))
+            (should (eq (plist-get r :ok) t))
+            (should (member "inbox" (plist-get r :tags)))
+            (should (member "alpha" (plist-get r :tags)))
+            (should (eq (plist-get r :agenda) t))))
+      (delete-directory dir t))))

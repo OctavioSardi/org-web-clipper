@@ -68,6 +68,7 @@ file instead of on a command line.
 | Conversion | pandoc HTML→Org; drops div/span/attribute noise, absolute links/images, lazy images, code-block languages, tables, `#+begin_example` comma-escaping, heading levels rebased into your template |
 | Keyboard | browser shortcuts (Alt+Shift+O popup, Alt+Shift+K quick clip, Alt+Shift+H highlighter, Alt+Shift+L key menu), an in-page **leader key** (Alt+Shift+Space) with a which-key style menu, template rotation with a toast naming the target, fuzzy template picker, highlighter keys, popup mnemonics; all configurable, see [Keyboard](#keyboard) |
 | Resilience | the template list is never blank: last good list shown at once, status line (connected / Emacs busy / offline) with Retry and automatic retries; a blocked Emacs makes clips fail in seconds with the reason, see [Troubleshooting](#troubleshooting-emacs-busy--empty-template-list) |
+| Per-clip tags | ad-hoc tags on any clip, regardless of the template (including highlights-only): popup Tags field with autocomplete from your Org tags, leader `g` / `G`, phone *Tags* button. They merge with the template, colour and reader tags. See [Per-clip tags](#per-clip-tags) |
 | Offline queue | a clip that cannot be filed (receiver, VPS, Emacs or network down) is **kept and retried** in order, with a toolbar badge, a popup list (Retry / Discard), leader `q` / `Q` and a phone chip; the receiver and Emacs recognise the clip's id, so a retry after a lost answer never files it twice. See [Offline queue](#offline-queue) |
 | Theme | gruvbox dark/light for popup, options, on-page toolbar, editor and toasts; follows the system or forced in Options / the popup's ◐ button |
 | Context menu | Clip page / Clip selection / Bookmark page / Highlight selection / Highlight with a note |
@@ -77,7 +78,7 @@ file instead of on a command line.
 | Reader tag | `:reader-tag` per template (on by default for full-page clips): the clip gets the tag `reader` (a file tag in standalone files) so org-reader.el opens it in reading mode |
 | Phones | floating reader button and a touch toolbar (colours, note, clip; 44 px targets) for Firefox on Android, see [Firefox for Android](#firefox-for-android) |
 
-Planned work (per-clip tags, template fields you fill in at clip time, images saved next to the note) is designed in [ROADMAP.md](ROADMAP.md). The offline queue shipped in 0.5.0; the rest is not implemented yet.
+Planned work (template fields you fill in at clip time, images saved next to the note) is designed in [ROADMAP.md](ROADMAP.md). The offline queue shipped in 0.5.0 and per-clip tags in 0.5.1; the rest is not implemented yet.
 
 ## Keyboard
 
@@ -109,7 +110,8 @@ mode), never while focus is in a text field, so page shortcuts keep working.
 | `/` | fuzzy template picker (↑↓ or C-n/C-p, Enter) | | `o` | options |
 | `P` | pin the active template to this site (site rule) | | `O` | open the popup (where the browser allows it) |
 | `r` | **reader view** on/off | | `q` | **offline queue** list (`j`/`k`, `Enter` retry, `x` `x` discard, `R` retry all) |
-| `Q` | retry the whole queue now | | | |
+| `Q` | retry the whole queue now | | `g` | **tags** for this tab (type, completions, Tab/Enter add, Backspace drops the last, Esc keeps) |
+| `G` | clear this tab's tags (template defaults still apply) | | | |
 | `Esc` / `C-g` | close | | | |
 
 The active template is per tab (rotation, the picker and the popup all share
@@ -222,6 +224,48 @@ What it needs:
 3. **The phone's extension origin allowed.** Each Firefox install has its own
    `moz-extension://UUID`; the options page shows it under *This extension's
    origin*. Add it with `--allow-origin` (or use `--allow-any-extension-origin`).
+
+## Per-clip tags
+
+Since 0.5.1 you can put your own tags on any clip, including a highlights-only
+clip (`H`) or a standalone file — they are not limited to the template's
+`:tags`. Template defaults are the starting point, not a ceiling. Colour tags
+and the `reader` tag still append after yours.
+
+* **Popup.** The Tags field (`g` focuses it) autocompletes from `GET /tags`
+  (see below). Space or comma adds a tag; invalid characters are rewritten to
+  `_` and the hint says so. The hint also tells you whether the tags will be
+  heading tags or `#+filetags` (standalone folder).
+* **Leader.** `g` opens a prompt in the overlay (same style as the template
+  picker): type, completions, Tab/Enter add, Backspace drops the last tag,
+  Esc keeps the set. A toast shows `Tags: reading research`. The set is
+  remembered **per tab** and is sent with the next `c` / `f` / `s` / `l` / `H`
+  (and the phone *Clip* button). `G` clears it; the template's own tags still
+  apply.
+* **Phone.** A *Tags* button on the touch toolbar (44 px) opens the same
+  prompt. *Clip* is never hidden behind tags: if you skip the prompt, the
+  template defaults go through as before.
+* **Quick clip** (Alt+Shift+K, context menu) does not prompt and does not
+  use the per-tab set: only the template's `:tags`.
+* **Suggestions.** `GET /tags` (same token and origin rules as `/templates`)
+  returns a sorted, de-duplicated list from `org-tag-alist`,
+  `org-tag-persistent-alist`, and (by default) tags found in
+  `org-agenda-files`, capped by `org-clipper-suggest-tags-limit` (500). Set
+  `org-clipper-suggest-agenda-tags` to `nil` to skip the agenda scan. The
+  list is cached; if Emacs is busy the last good list (or an empty list) is
+  served, so the clip UI never goes blank. `/templates` is not delayed by this.
+* **Where they land.** Unchanged: `%(org-clipper :tags)` writes `":a:b:"` on a
+  heading; a standalone file gets `#+filetags: :a:b:`.
+* **Offline queue.** The tags are part of the clip payload, so they survive a
+  retry.
+
+| Popup | Leader `g` | Phone |
+|---|---|---|
+| ![popup tag autocomplete](docs/img/tags-popup.png) | ![leader tag prompt](docs/img/tags-leader.png) | ![phone tags](docs/img/tags-phone.png) |
+
+**Update steps for 0.5.1:** restart the receiver (so `GET /tags` exists),
+reload `org-clipper.el` in Emacs (`M-x load-file` or restart), reload or
+update the add-on.
 
 ## Offline queue
 
@@ -607,6 +651,8 @@ PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e4.mjs /tmp/sho
 python3 scripts/e2e4_firefox.py /tmp/shots                                           # Firefox: reader view + clip with hl: marks
 PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e5.mjs /tmp/shots  # Chromium: offline queue (0.5), isolated receiver + scripts/lossy_proxy.py
 python3 scripts/e2e5_firefox.py /tmp/shots                                           # Firefox: offline queue
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e51.mjs /tmp/shots # Chromium: per-clip tags (0.5.1)
+python3 scripts/e2e51_firefox.py /tmp/shots                                          # Firefox: per-clip tags
 scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out of ~/org
 ```
 
@@ -649,6 +695,8 @@ scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out 
   → the new highlights are on the page, popup `v`, Options → Reader view
   (clash refused, key saved), and under phone emulation the floating button
   and touch toolbar (all targets ≥ 44 px, tap a colour to highlight).
+* `server/tests` (0.5.1): `GET /tags` shape and auth, mode-600 cache, busy Emacs serves the cache (or an empty list) without hanging `/templates`. `emacs/test` (0.5.1): merge order (ad-hoc + template + colour + reader), heading tags vs `#+filetags` on a standalone file, suggestions from alists and agenda files, cap, and `org-clipper-suggest-agenda-tags` nil. `extension-tests`: `oclTagsOf` / clean / merge / completion filter, `g`/`G` keymap, queued clip keeps its tags.
+* `scripts/e2e51.mjs` / `scripts/e2e51_firefox.py`: popup types a new tag (autocomplete from `GET /tags`), the heading contains it plus the template defaults; leader `g` then `H` files a highlights-only clip with the tab's tags; Chromium also checks the phone *Tags* button (≥ 44 px).
 * `server/tests` (0.5): `clip_id` validation, the ledger (record, expiry, size
   cap, mode 600, survives a restart, corrupt file ignored), a repeat answered
   `duplicate` without Emacs, once under concurrency, interactive and failed

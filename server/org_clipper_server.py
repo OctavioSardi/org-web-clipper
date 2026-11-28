@@ -8,6 +8,7 @@ Python standard library only (plus the `pandoc` binary).
 Endpoints (all JSON):
   GET  /health      no auth, {"ok": true, "version": ...}
   GET  /templates   bearer token, capture templates exposed by Emacs
+  GET  /tags        bearer token, tag suggestions (org-tag-alist + agenda files)
   GET  /destinations bearer token, Org files/folders under the allowed roots
   POST /convert     bearer token, HTML -> Org conversion only (debug/preview)
   POST /clip        bearer token, convert and run org-capture in Emacs
@@ -38,7 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 HERE = Path(__file__).resolve().parent
 DEFAULT_ELISP = (HERE.parent / "emacs" / "org-clipper.el")
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "org-clipper"
@@ -642,26 +643,29 @@ class Config:
         self.base_path = "/" + a.base_path.strip("/") if a.base_path.strip("/") else ""
         self.lock = threading.Lock()  # one Emacs call at a time
         self.cache_file = self.spool.parent / "templates-cache.json"
+        self.tags_cache_file = self.spool.parent / "tags-cache.json"
         self.ledger = ClipLedger(self.spool.parent / "clip-ids.json")
         self.clip_timeout = float(getattr(a, "clip_timeout", 30) or 30)
         self.templates_timeout = 3.0
         self.ping_timeout = 2.5
 
-    def load_cache(self) -> dict | None:
+    def load_cache(self, path: Path | None = None) -> dict | None:
+        p = path or self.cache_file
         try:
-            return json.loads(self.cache_file.read_text(encoding="utf-8"))
+            return json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
 
-    def save_cache(self, res: dict) -> None:
+    def save_cache(self, res: dict, path: Path | None = None) -> None:
+        p = path or self.cache_file
         try:
-            self.cache_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            tmp = self.cache_file.with_suffix(".tmp")
+            p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            tmp = p.with_suffix(".tmp")
             tmp.write_text(json.dumps({**res, "cached_at": time.time()}, ensure_ascii=False), encoding="utf-8")
             os.chmod(tmp, 0o600)
-            tmp.replace(self.cache_file)
+            tmp.replace(p)
         except OSError as e:
-            log.warning("could not write template cache: %s", e)
+            log.warning("could not write cache %s: %s", p.name, e)
 
 
 def load_or_create_token(path: Path) -> str:
@@ -766,6 +770,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(401, {"ok": False, "error": "bad or missing token"}, origin)
         if path == "/templates":
             return self._templates(origin)
+        if path == "/tags":
+            return self._tags(origin)
         if path == "/destinations":
             if not self.cfg.lock.acquire(timeout=2):
                 return self._send(503, {"ok": False, "emacs_state": "busy", "error": "Emacs is busy with a clip; retry in a moment"}, origin)
@@ -803,6 +809,36 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {**cached, "ok": True, "cached": True, "stale": True,
                                     "emacs_state": err.state, "warning": str(err), "error": str(err)}, origin)
         return self._send(503, {"ok": False, "emacs_state": err.state, "error": str(err)}, origin)
+
+    def _tags(self, origin):
+        """Live suggestions when Emacs answers quickly, else the last good list or [].
+
+        Never blanks the clip UI: a miss is 200 with an empty list, not 503.
+        Uses the same short lock as /templates so a clip cannot stall this, and
+        this cannot stall /templates for long.
+        """
+        err: EmacsError | None = None
+        if self.cfg.lock.acquire(timeout=1.0):
+            try:
+                res = emacs_call(self.cfg, {"op": "tags"}, timeout=self.cfg.templates_timeout)
+                if res.get("ok"):
+                    tags = res.get("tags") if isinstance(res.get("tags"), list) else []
+                    res = {**res, "tags": [str(x) for x in tags if str(x).strip()][:500]}
+                    self.cfg.save_cache(res, self.cfg.tags_cache_file)
+                    return self._send(200, {**res, "emacs_state": "ok", "cached": False}, origin)
+                err = EmacsError(res.get("error") or "Emacs refused the tags request")
+            except EmacsError as e:
+                err = e
+            finally:
+                self.cfg.lock.release()
+        else:
+            err = EmacsBusy("Emacs is still filing another clip. " + BUSY_HINT)
+        cached = self.cfg.load_cache(self.cfg.tags_cache_file)
+        if cached and isinstance(cached.get("tags"), list):
+            return self._send(200, {**cached, "ok": True, "cached": True, "stale": True,
+                                    "emacs_state": err.state, "warning": str(err)}, origin)
+        return self._send(200, {"ok": True, "tags": [], "cached": True, "stale": True,
+                                "emacs_state": err.state, "warning": str(err)}, origin)
 
     def do_POST(self):
         ok, origin = self._origin_ok()

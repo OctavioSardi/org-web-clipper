@@ -533,7 +533,7 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
       b.title = 'Highlight ' + c; b.setAttribute('aria-label', 'Highlight ' + c); tb.append(b);
     }
     const mkb = (a, label, cls) => { const b = document.createElement('button'); b.dataset.a = a; b.textContent = label; if (cls) b.className = cls; tb.append(b); return b; };
-    mkb('note', '✎ Note'); mkb('clip', 'Clip', 'go'); mkb('close', '✕');
+    mkb('note', '✎ Note'); mkb('tags', 'Tags'); mkb('clip', 'Clip', 'go'); mkb('close', '✕');
     // pointerdown would collapse the selection: act on it before that happens
     tb.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -541,7 +541,7 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
       const hl = HL();
       if (b.dataset.c && hl) { hl.setColor(b.dataset.c); hl.highlightSelection({ color: b.dataset.c }); hideToolbar(); }
       else if (b.dataset.a === 'note' && hl) { hl.highlightSelection({ askNote: true }); hideToolbar(); }
-      else if (b.dataset.a === 'clip') { clip(true); hideToolbar(); }
+      else if (b.dataset.a === 'tags') { hideToolbar(); if (hl && hl.openTags) hl.openTags(); else if (HL() && HL().openTags) HL().openTags(); }
       else if (b.dataset.a === 'close') { const s = window.getSelection(); if (s) s.removeAllRanges(); hideToolbar(); }
     });
     tb.addEventListener('click', e => e.preventDefault());

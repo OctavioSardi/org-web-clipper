@@ -401,12 +401,20 @@
     .wk li.q button { background: var(--bg1); color: var(--fg); border: 0; border-radius: 5px; padding: 3px 9px; cursor: pointer; }
     .wk li.q button:hover { background: var(--accent); color: var(--on-accent); } .wk li.q button.x:hover { background: var(--red); color: var(--bg); }
     .wk .hd button { background: var(--bg1); color: var(--fg); border: 0; border-radius: 5px; padding: 3px 9px; cursor: pointer; }
+    .wk .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px; }
+    .wk .chip { background: var(--bg1); border-radius: 999px; padding: 2px 8px; display: inline-flex; gap: 6px; align-items: center; }
+    .wk .chip button { border: 0; background: none; color: var(--dim); cursor: pointer; padding: 0 2px; font: inherit; }
+    .wk .chip button:hover { color: var(--red); }
+    .wk .hint { color: var(--dim); font-size: 11px; margin-top: 4px; }
     @media (pointer: coarse) {
       .wk li.q button, .wk .hd button { min-height: 44px; min-width: 44px; } .wk li.q { padding: 6px 8px; }
       .wk .hd { flex-wrap: wrap; } .wk .hd .st { display: none; } .wk .hd button { margin-left: auto; }
       .wk ul { max-height: min(300px, 50vh); }
       .wk li.q .ti { flex: 1 1 40%; order: 1; } .wk li.q button { order: 2; }
       .wk li.q .tg { order: 3; flex-basis: 100%; max-width: 100%; margin-left: 0; } .wk li.q .why { order: 4; }
+      .wk input { min-height: 44px; font-size: 16px; }
+      .wk .chip { min-height: 44px; padding: 8px 12px; font-size: 16px; }
+      .wk .chip button { min-width: 44px; min-height: 44px; }
     }`;
 
   function applyTheme(host) {
@@ -520,24 +528,26 @@
   // highlighter is on, and never while focus is in something you type into.
   let keySettings = { leader: 'Alt+Shift+Space', keymap: {} };
   let leaderCombo = null, keymap = {}, keyByChar = {};
-  let wkMode = null; // null | 'menu' | 'pick' | 'preview'
+  let wkMode = null; // null | 'menu' | 'pick' | 'preview' | 'queue' | 'tags'
   let wkState = { templates: [], active: '', text: '', state: '' };
   let pickSel = 0, pickList = [];
 
   const KM_DEFAULTS = { toggle_highlighter: 'h', highlight_selection: 'y', annotate: 'a', delete_highlight: 'd',
     clip_full: 'f', clip_selection: 's', clip_link: 'l', clip_highlights: 'H', next_template: 't', prev_template: 'T',
     pick_template: '/', pin_template: 'P', clip: 'c', preview: 'p', options: 'o', open_popup: 'O', toggle_reader: 'r',
-    queue: 'q', queue_retry: 'Q' };
+    queue: 'q', queue_retry: 'Q', edit_tags: 'g', clear_tags: 'G' };
   const KM_LABELS = { toggle_highlighter: 'highlighter on/off', highlight_selection: 'highlight selection',
     annotate: 'annotate last highlight', delete_highlight: 'delete hovered / last', clip_full: 'full page',
     clip_selection: 'selection', clip_link: 'link only', clip_highlights: 'highlights only', next_template: 'next template',
     prev_template: 'previous template', pick_template: 'pick template…', pin_template: 'pin to this site',
     clip: 'clip (template settings)', preview: 'preview Org', options: 'options', open_popup: 'popup',
-    toggle_reader: 'reader view on/off', queue: 'offline queue…', queue_retry: 'retry queued clips now' };
+    toggle_reader: 'reader view on/off', queue: 'offline queue…', queue_retry: 'retry queued clips now',
+    edit_tags: 'tags for this tab…', clear_tags: 'clear tab tags' };
   const HL_ACTIONS = ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight'];
   const GROUPS = [['Highlight', ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight']],
     ['Clip as', ['clip_full', 'clip_selection', 'clip_link', 'clip_highlights', 'clip']],
     ['Template', ['next_template', 'prev_template', 'pick_template', 'pin_template']],
+    ['Tags', ['edit_tags', 'clear_tags']],
     ['Reader', ['toggle_reader']],
     ['Queue', ['queue', 'queue_retry']],
     ['Other', ['preview', 'options', 'open_popup']]];
@@ -695,6 +705,95 @@
     toast(r.ok ? r.text : r.error, r.ok ? '' : 'err');
   }
 
+  // ---- tags overlay (leader g): type, completions, Tab/Enter add, Backspace drops the last, Esc keeps
+  let tagSet = [], tagSuggestions = [], tagSel = 0;
+  const cleanTag = (s) => String(s || '').trim().replace(/^[#:]+/, '').replace(/:+$/g, '').replace(/[^\w@#%-]/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+  function filterTags(q, have) {
+    const got = new Set((have || []).map(cleanTag));
+    const needle = String(q || '').toLowerCase();
+    return (tagSuggestions || []).filter(t => t && !got.has(t) && (!needle || t.toLowerCase().includes(needle)));
+  }
+  function renderTags() {
+    const u = ensureUI(); const wk = u.wk;
+    let input = wk.querySelector('input');
+    if (!input) {
+      wk.replaceChildren();
+      const hd = el('div', 'hd'); hd.append(el('b', '', 'Tags for this tab'), el('span', 'tp', tagSet.length ? tagSet.join(' ') : 'template defaults'));
+      hd.append(el('span', 'st', 'Tab/Enter add · Backspace drop last · Esc keep'));
+      const closeB = el('button', '', '✕'); closeB.title = 'Keep these tags'; closeB.addEventListener('click', () => keepTags());
+      hd.append(closeB);
+      wk.append(hd);
+      const chips = el('div', 'chips'); wk.append(chips);
+      input = el('input'); input.placeholder = 'add a tag · type to filter';
+      input.spellcheck = false;
+      input.addEventListener('input', () => { tagSel = 0; renderTagsList(input.value); });
+      input.addEventListener('keydown', onTagBoxKey);
+      wk.append(input, el('ul'), el('div', 'hint', 'These tags go with the next clip from this tab (c / f / s / l / H or the phone Clip button).'));
+      setTimeout(() => input.focus(), 0);
+    }
+    const chips = wk.querySelector('.chips'); chips.replaceChildren();
+    tagSet.forEach((t, i) => {
+      const c = el('span', 'chip', t);
+      const x = el('button', '', '✕'); x.title = 'Remove ' + t;
+      x.addEventListener('click', (e) => { e.preventDefault(); tagSet = tagSet.filter((_, j) => j !== i); renderTags(); });
+      c.append(x); chips.append(c);
+    });
+    if (!tagSet.length) chips.append(el('span', 'hint', 'No tags yet (template defaults will still apply).'));
+    const hdTp = wk.querySelector('.hd .tp'); if (hdTp) hdTp.textContent = tagSet.length ? tagSet.join(' ') : 'none set';
+    renderTagsList(input.value);
+  }
+  function renderTagsList(q) {
+    const wk = ensureUI().wk; const ul = wk.querySelector('ul'); if (!ul) return;
+    const list = filterTags(q, tagSet);
+    ul.replaceChildren();
+    list.forEach((t, i) => {
+      const li = el('li', i === tagSel ? 'on' : ''); li.append(el('span', '', t));
+      li.addEventListener('click', () => addTag(t));
+      ul.append(li);
+    });
+    if (!list.length && q) ul.append(el('li', '', cleanTag(q) ? `Enter to add “${cleanTag(q)}”` : 'not a valid Org tag'));
+    const on = ul.querySelector('li.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+  }
+  function addTag(t) {
+    t = cleanTag(t);
+    if (!t) return;
+    if (!tagSet.includes(t)) tagSet = tagSet.concat([t]);
+    const input = ensureUI().wk.querySelector('input');
+    if (input) input.value = '';
+    tagSel = 0;
+    renderTags();
+  }
+  async function keepTags() {
+    const r = await bg('tags_set', tagSet);
+    closeLeader();
+    toast(r.text || 'Tags saved', 'ok');
+  }
+  function onTagBoxKey(e) {
+    e.stopPropagation();
+    const list = filterTags(e.target.value, tagSet);
+    const down = e.key === 'ArrowDown' || (e.ctrlKey && (e.key === 'n' || e.key === 'j'));
+    const up = e.key === 'ArrowUp' || (e.ctrlKey && (e.key === 'p' || e.key === 'k'));
+    if (down || up) { e.preventDefault(); tagSel = Math.max(0, Math.min(list.length - 1, tagSel + (down ? 1 : -1))); renderTagsList(e.target.value); }
+    else if (e.key === 'Tab' || e.key === 'Enter' || e.key === ' ' || e.key === ',') {
+      e.preventDefault();
+      if (list[tagSel]) addTag(list[tagSel]);
+      else addTag(e.target.value);
+    }
+    else if (e.key === 'Backspace' && !e.target.value && tagSet.length) { e.preventDefault(); tagSet = tagSet.slice(0, -1); renderTags(); }
+    else if (e.key === 'Escape' || (e.ctrlKey && e.key === 'g')) { e.preventDefault(); keepTags(); }
+  }
+  async function openTags() {
+    const u = ensureUI();
+    wkMode = 'tags'; tagSel = 0;
+    u.wk.classList.remove('hidden');
+    u.wk.replaceChildren();
+    const r = await bg('tags_state');
+    if (wkMode !== 'tags') return;
+    tagSet = ((r && r.tags) || []).slice();
+    tagSuggestions = ((r && r.suggestions) || []).slice();
+    renderTags();
+  }
+
   // ---- offline queue overlay (leader q): j/k move, Enter retry, R retry all, x x discard, Esc close
   let qItems = [], qSel = 0, qArmed = '';
   function ago(ms) {
@@ -815,6 +914,12 @@
       case 'pick_template': wkMode = 'pick'; pickSel = 0; ensureUI().wk.replaceChildren(); renderPick('');
         if (!wkState.templates.length) { const r = await bg('state'); if (r.ok) { wkState = { templates: r.templates, active: r.active, text: r.text, state: r.state }; renderPick(''); } }
         return;
+      case 'edit_tags': return openTags();
+      case 'clear_tags': {
+        const r = await bg('tags_clear');
+        toast(r.text || 'Tags cleared', r.ok ? 'ok' : 'err');
+        return;
+      }
       case 'queue': return openQueue();
       case 'preview': {
         wkMode = 'preview';
@@ -848,7 +953,7 @@
     const a = !e.ctrlKey && !e.altKey && !e.metaKey && keyByChar[k];
     if (!a) { toast(`${k === ' ' ? 'Space' : k} is not bound (Esc closes)`, 'err'); return; }
     if (STAY_OPEN.has(a)) { runAction(a).then(() => { if (wkMode === 'menu') renderMenu(); }); return; }
-    if (a !== 'pick_template' && a !== 'preview' && a !== 'queue') closeLeader();
+    if (a !== 'pick_template' && a !== 'preview' && a !== 'queue' && a !== 'edit_tags') closeLeader();
     runAction(a);
   }
 
@@ -859,7 +964,7 @@
       if (wkMode) closeLeader(); else openLeader();
       return;
     }
-    if (wkMode === 'pick') return; // the picker input handles its own keys
+    if (wkMode === 'pick' || wkMode === 'tags') return; // the overlay input handles its own keys
     if (wkMode) { onLeaderKey(e); return; }
     // The annotation pop lives in a closed shadow root: event.target / activeElement
     // are retargeted to the host, so isTyping() cannot see the textarea. While it is
@@ -919,7 +1024,7 @@
       case 'ocl:toast': toast(msg.text, msg.kind || ''); reply({ ok: true }); break;
       case 'ocl:leader': if (wkMode) closeLeader(); else openLeader(); reply({ ok: true }); break;
       case 'ocl:keystate': reply({ wkMode, mode, color, leader: keySettings.leader, queueItems: wkMode === 'queue' ? qItems.length : 0,
-        toast: (ui && !ui.tst.classList.contains('hidden')) ? ui.tst.textContent : '' }); break;
+        tags: tagSet.slice(), toast: (ui && !ui.tst.classList.contains('hidden')) ? ui.tst.textContent : '' }); break;
       default: return false;
     }
     return false;
@@ -927,7 +1032,7 @@
 
   window.__orgClipperHL = { exportHighlights, highlightSelection, setMode, toast, count: () => highlights.length, pageKey,
     setRoot, isOn: () => mode, colors: COLORS, color: () => color, setColor: (c) => { if (COLORS.includes(c)) { color = c; renderBar(); } },
-    openEditor, editorOpen: () => !!ui && !ui.pop.classList.contains('hidden'), openQueue,
+    openEditor, editorOpen: () => !!ui && !ui.pop.classList.contains('hidden'), openQueue, openTags,
     keys: () => ({ wkMode, mode, color, active: wkState.active, text: wkState.text }),
     // test hook: the key-menu panel lives in a closed shadow root
     _panel: () => (ui && !ui.wk.classList.contains('hidden')) ? { text: ui.wk.textContent,

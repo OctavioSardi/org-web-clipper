@@ -2,7 +2,7 @@
 
 Designs for the next features, written against **v0.4.1** (`8aeda59`). This is
 not a schedule: nothing below is implemented until a version is started.
-**0.5.0 (offline queue) is done**, see [CHANGELOG.md](CHANGELOG.md); the other
+**0.5.0 (offline queue) and 0.5.1 (per-clip tags) are done**, see [CHANGELOG.md](CHANGELOG.md); the other
 sections are still designs.
 
 Today a clip is: the extension builds a JSON payload (template, title, tags,
@@ -20,7 +20,7 @@ was the blank-dropdown bug in 0.3).
 | Version | Feature | Why this order | Size |
 |---|---|---|---|
 | **0.5.0** ✅ done | [Offline queue](#1-offline-queue-v050) | Unblocks clipping on a phone or when the VPS / Emacs is down; later features can retry on the same path | Medium |
-| **0.5.1** | [Per-clip tags](#2-per-clip-tags-v051) | Small, useful immediately (especially leader / highlights-only clips). Can join 0.5.0 if the queue stays on track | Small–medium |
+| **0.5.1** ✅ done | [Per-clip tags](#2-per-clip-tags-v051) | Small, useful immediately (especially leader / highlights-only clips). Can join 0.5.0 if the queue stays on track | Small–medium |
 | **0.6.0** | [Template fields at clip time](#3-template-fields-at-clip-time-v060) | Reuses the prompt / input patterns from tags; a bigger UX surface | Medium–large |
 | **0.7.0** | [Images saved locally](#4-images-saved-locally-v070) | Largest and most security-sensitive (downloads, allowed roots, VPS, Syncthing). Benefits from a working queue | Large |
 
@@ -158,7 +158,12 @@ a drive-by.
 
 ---
 
-## 2. Per-clip tags (v0.5.1)
+## 2. Per-clip tags (v0.5.1) — ✅ done
+
+> **Shipped in 0.5.1.** This section is the original design; what was built is in
+> README → *Per-clip tags*. Differences: the per-tab set from leader `g` is an
+> override sent as-is (template defaults are the starting point when you open the
+> prompt); quick clip does not use it.
 
 ### Goal / user story
 

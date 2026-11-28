@@ -82,3 +82,10 @@ pre { margin: 0; max-height: 220px; overflow: auto; background: var(--bg0); bord
 .seg u { text-decoration-color: var(--dim); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 [hidden] { display: none !important; }
+
+#tagsField { position: relative; }
+.suggest { list-style: none; margin: 0; padding: 2px 0; position: absolute; left: 0; right: 0; top: 100%; z-index: 8;
+  background: var(--bg1); border: 1px solid var(--accent); border-radius: 5px; max-height: 140px; overflow: auto; }
+.suggest li { padding: 4px 8px; cursor: pointer; }
+.suggest li.on, .suggest li:hover { background: var(--bg0); color: var(--accent); }
+#tagsHint.rewrite { color: var(--yellow, var(--accent)); }

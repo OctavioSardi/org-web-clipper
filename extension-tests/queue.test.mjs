@@ -406,3 +406,17 @@ test('a worker start retries what is due (and only that)', async () => {
   assert.deepEqual(t.server.fileOrder, ['due']);
   assert.deepEqual(plain(await t.api.oclQueueIndex()), []);
 });
+
+test('ad-hoc tags stay on a queued clip and are sent on retry', async () => {
+  const t = setup();
+  t.server.up = false;
+  const r = await t.api.clip(build('Tagged page', { tags: ['mine', 'emacs'] }));
+  assert.equal(r.queued, true);
+  const idx = plain(await t.api.oclQueueIndex());
+  assert.deepEqual((t.data['queue:item:' + idx[0].id].clip.tags || []).slice().sort(), ['emacs', 'mine']);
+  t.server.up = true;
+  await t.api.oclQueueProcess({ force: true });
+  assert.equal(t.server.bodies.length, 1);
+  assert.deepEqual((t.server.bodies[0].tags || []).slice().sort(), ['emacs', 'mine']);
+  assert.equal((await t.api.oclQueueIndex()).length, 0);
+});

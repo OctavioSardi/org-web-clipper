@@ -14,7 +14,6 @@ function msg(text, kind = '') {
   m.className = 'msg ' + kind;
 }
 
-function tagsOf(s) { return s.split(/[\s,]+/).map(t => t.replace(/^[#:]+|:+$/g, '')).filter(Boolean); }
 function label(c) { return ((tplData.color_labels || {})[c]) || c; }
 function host(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (_) { return ''; } }
 
@@ -156,7 +155,7 @@ function renderTemplates(data) {
   for (const b of $('swatches').children) b.title = label(b.dataset.c);
 }
 
-function onTemplate(initial) {
+async function onTemplate(initial) {
   const t = currentTpl();
   if (!t) return;
   tplOpts = oclTemplateOptions(t);
@@ -178,7 +177,11 @@ function onTemplate(initial) {
     tagsDirty = !!draft.tagsDirty;
     $('tags').value = draft.tags || '';
   }
-  if (!tagsDirty) $('tags').value = (tplOpts.tags || []).join(' ');
+  if (!tagsDirty) {
+    const pinned = (await send({ type: 'getTabTags', tabId })) || {};
+    $('tags').value = oclMergeTags(tplOpts.tags, pinned.tags || []).join(' ');
+  }
+  updateTagsHint();
   describeDest();
   if (initial && draft && draft.dest) setDestination(draft.dest);
   else if (!initial) setDestination(null);
@@ -312,7 +315,7 @@ function currentClip() {
   return {
     template: $('template').value,
     title: $('title').value.trim(),
-    tags: tagsOf($('tags').value),
+    tags: oclTagsOf($('tags').value),
     note: $('note').value,
     options: getOptions(),
     destination: getDestination(),
@@ -448,7 +451,7 @@ $('pinSite').onclick = pinSite;
 $('resetOpts').onclick = () => { setOptions(tplOpts); saveDraft(); };
 $('clip').onclick = doClip;
 $('previewBtn').onclick = doPreview;
-$('destType').onchange = async () => { await onDestType(); saveDraft(); };
+$('destType').onchange = async () => { await onDestType(); updateTagsHint(); saveDraft(); };
 for (const el of document.querySelectorAll('#optsBox input, #optsBox select')) {
   if (el.id !== 'hlMarks') el.addEventListener('change', () => { markChanged(); saveDraft(); });
 }
@@ -463,7 +466,94 @@ async function toggleReader() {
 $('readerBtn').onclick = toggleReader;
 $('hlToggle').onclick = async () => { await chrome.tabs.sendMessage(tabId, { type: 'ocl:toggle' }); await hlState(); if (hlMode && !new URLSearchParams(location.search).get('tab')) window.close(); };
 $('hlSel').onclick = async () => { await chrome.tabs.sendMessage(tabId, { type: 'ocl:highlightSelection' }); await refreshPage(); };
-$('tags').addEventListener('input', () => { tagsDirty = true; saveDraft(); });
+$('tags').addEventListener('input', () => { tagsDirty = true; saveDraft(); onTagsInput(); });
+$('tags').addEventListener('keydown', onTagsKey);
+$('tags').addEventListener('blur', () => { setTimeout(() => hideSuggest(), 150); commitTagsField(); });
+
+let tagSuggestions = [], tagSel = 0;
+send({ type: 'tags' }).then(r => { tagSuggestions = (r && r.tags) || []; });
+
+function tagsParts() {
+  const v = $('tags').value;
+  const ends = /[\s,]$/.test(v);
+  const all = oclTagsOf(v);
+  const rawTail = ends ? '' : (v.split(/[\s,]+/).pop() || '');
+  return { committed: ends ? all : all.slice(0, Math.max(0, all.length - (rawTail ? 1 : 0))), rawTail, cleanTail: oclCleanTag(rawTail) };
+}
+function writeTags(committed, tail) {
+  const head = committed.join(' ');
+  $('tags').value = head + (head && (tail || tail === '') ? ' ' : '') + (tail || '');
+  tagsDirty = true; saveDraft();
+}
+function commitTagsField() {
+  const { committed, rawTail, cleanTail } = tagsParts();
+  const next = oclMergeTags(committed, cleanTail ? [cleanTail] : []);
+  if (rawTail && cleanTail && rawTail.replace(/^[#:]+/, '') !== cleanTail) {
+    $('tagsHint').textContent = `"${rawTail}" was rewritten to ${cleanTail} (Org tags allow letters, digits, _ @ # %).`;
+    $('tagsHint').classList.add('rewrite');
+  }
+  writeTags(next, '');
+  hideSuggest();
+  updateTagsHint();
+  return next;
+}
+function updateTagsHint() {
+  if ($('tagsHint').classList.contains('rewrite') && $('tagsHint').textContent.startsWith('"')) return;
+  const type = $('destType').value;
+  const dest = type === 'template' ? (currentTpl() && currentTpl().destination) : { type };
+  const standalone = dest && dest.type === 'directory';
+  $('tagsHint').className = '';
+  $('tagsHint').textContent = standalone
+    ? 'These become #+filetags on the new standalone file. Space or comma adds a tag.'
+    : 'These become heading tags. Space or comma adds a tag.';
+}
+function hideSuggest() { $('tagsSuggest').hidden = true; $('tags').setAttribute('aria-expanded', 'false'); }
+function showSuggest(items) {
+  const ul = $('tagsSuggest'); ul.replaceChildren();
+  items.slice(0, 12).forEach((t, i) => {
+    const li = document.createElement('li'); li.textContent = t; li.role = 'option';
+    if (i === tagSel) li.className = 'on';
+    li.onmousedown = (e) => { e.preventDefault(); acceptTag(t); };
+    ul.append(li);
+  });
+  ul.hidden = !items.length;
+  $('tags').setAttribute('aria-expanded', items.length ? 'true' : 'false');
+  const on = ul.querySelector('li.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+}
+function acceptTag(t) {
+  const { committed } = tagsParts();
+  writeTags(oclMergeTags(committed, [t]), '');
+  hideSuggest(); updateTagsHint();
+}
+function onTagsInput() {
+  const { committed, rawTail, cleanTail } = tagsParts();
+  if (rawTail && /[,\s]/.test($('tags').value.slice(-1))) { commitTagsField(); return; }
+  tagSel = 0;
+  showSuggest(oclFilterTagSuggestions(rawTail, tagSuggestions, committed));
+  if (rawTail && cleanTail && rawTail.replace(/^[#:]+/, '') !== cleanTail) {
+    $('tagsHint').textContent = `Will be filed as ${cleanTail}`;
+    $('tagsHint').classList.add('rewrite');
+  } else { $('tagsHint').classList.remove('rewrite'); updateTagsHint(); }
+}
+function onTagsKey(e) {
+  const ul = $('tagsSuggest');
+  const open = !ul.hidden;
+  const items = [...ul.querySelectorAll('li')].map(li => li.textContent);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!open) return;
+    e.preventDefault(); e.stopPropagation();
+    tagSel = (tagSel + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    showSuggest(items.length ? oclFilterTagSuggestions(tagsParts().rawTail, tagSuggestions, tagsParts().committed) : items);
+    return;
+  }
+  if ((e.key === 'Enter' || e.key === 'Tab') && open && items[tagSel]) {
+    e.preventDefault(); e.stopPropagation(); acceptTag(items[tagSel]); return;
+  }
+  if (e.key === 'Enter') { commitTagsField(); return; } // then POPUP_KEYS may clip
+  if (e.key === 'Escape' && open) { e.preventDefault(); hideSuggest(); }
+  if (e.key === ' ' || e.key === ',') { /* input handler commits on trailing space */ }
+}
+
 ['title', 'note'].forEach(id => $(id).addEventListener('input', saveDraft));
 // ---- keyboard ------------------------------------------------------------------
 function setContent(v) {

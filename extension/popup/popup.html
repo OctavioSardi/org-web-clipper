@@ -69,7 +69,11 @@
   </fieldset>
 
   <label class="field"><span class="lbl">Title</span> <input id="title" type="text" spellcheck="false"></label>
-  <label class="field"><span class="lbl">Tags</span> <input id="tags" type="text" placeholder="space or comma separated" spellcheck="false"></label>
+  <label class="field" id="tagsField"><span class="lbl">Tags</span>
+    <input id="tags" type="text" placeholder="space or comma separated" spellcheck="false" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="tagsSuggest" aria-expanded="false">
+    <ul id="tagsSuggest" class="suggest" hidden role="listbox"></ul>
+    <small id="tagsHint">Heading tags on a note; #+filetags on a standalone file. Space or comma adds a tag.</small>
+  </label>
   <label class="field"><span class="lbl">Note</span> <textarea id="note" rows="3" placeholder="Your note on this page (Org markup is fine)"></textarea></label>
   <section class="hl">
     <div class="row">

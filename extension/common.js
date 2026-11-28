@@ -99,6 +99,7 @@ const OCL_KEYMAP_DEFAULTS = {
   next_template: 't', prev_template: 'T', pick_template: '/', pin_template: 'P',
   clip: 'c', preview: 'p', options: 'o', open_popup: 'O', toggle_reader: 'r',
   queue: 'q', queue_retry: 'Q',
+  edit_tags: 'g', clear_tags: 'G',
 };
 const OCL_ACTION_LABELS = {
   toggle_highlighter: 'highlighter on/off', highlight_selection: 'highlight selection',
@@ -108,6 +109,7 @@ const OCL_ACTION_LABELS = {
   pick_template: 'pick template…', pin_template: 'pin template to this site', clip: 'clip (template settings)',
   preview: 'preview Org', options: 'options', open_popup: 'open the popup', toggle_reader: 'reader view on/off',
   queue: 'offline queue…', queue_retry: 'retry queued clips now',
+  edit_tags: 'tags for this tab…', clear_tags: 'clear tab tags',
 };
 // in highlighter mode these work without the leader
 const OCL_HL_ACTIONS = ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight'];
@@ -321,6 +323,42 @@ function oclQueueText(r) {
   if (r.refused) bits.push(`${r.refused} refused by the server`);
   if (r.pending) bits.push(`${r.pending} still waiting${r.error ? ' (' + r.error + ')' : ''}`);
   return bits.join(' · ') || 'Queue is empty';
+}
+
+// --- tags (popup, leader, phone) --------------------------------------------
+// Org tag chars are letters, digits, _ @ # %. Anything else is rewritten to _.
+function oclCleanTag(s) {
+  return String(s || '').trim().replace(/^[#:]+/, '').replace(/:+$/g, '').replace(/[^\w@#%-]/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+}
+function oclTagsOf(s) {
+  const out = [], seen = new Set();
+  for (const part of String(s || '').split(/[\s,]+/)) {
+    const t = oclCleanTag(part);
+    if (t && !seen.has(t)) { seen.add(t); out.push(t); }
+  }
+  return out;
+}
+function oclMergeTags(...lists) {
+  const out = [], seen = new Set();
+  for (const list of lists) {
+    if (!list || typeof list === 'string' || typeof list[Symbol.iterator] !== 'function') continue;
+    for (const x of list) {
+      const t = oclCleanTag(x);
+      if (t && !seen.has(t)) { seen.add(t); out.push(t); }
+    }
+  }
+  return out;
+}
+function oclFilterTagSuggestions(q, suggestions, already) {
+  const have = new Set((already || []).map(oclCleanTag));
+  const needle = String(q || '').toLowerCase();
+  return (suggestions || []).filter(t => {
+    const s = oclCleanTag(t);
+    return s && !have.has(s) && (!needle || s.toLowerCase().includes(needle));
+  });
+}
+function oclTagsLine(tags) {
+  return (tags && tags.length) ? 'Tags: ' + tags.join(' ') : 'Tags: (template defaults)';
 }
 
 // --- theme -----------------------------------------------------------------
