@@ -76,6 +76,8 @@ file instead of on a command line.
 | Reader tag | `:reader-tag` per template (on by default for full-page clips): the clip gets the tag `reader` (a file tag in standalone files) so org-reader.el opens it in reading mode |
 | Phones | floating reader button and a touch toolbar (colours, note, clip; 44 px targets) for Firefox on Android, see [Firefox for Android](#firefox-for-android) |
 
+Planned work (offline queue, per-clip tags, template fields you fill in at clip time, images saved next to the note) is designed in [ROADMAP.md](ROADMAP.md). Nothing there is implemented yet.
+
 ## Keyboard
 
 Browser shortcuts (they work everywhere, even in text fields). Chrome allows
@@ -599,3 +601,8 @@ No `{{var|filter}}` pipeline (use Elisp in
 `%(...)` instead), no side panel, no AI interpreter, no
 undo/redo for highlights, highlights on dynamic pages may not re-anchor if the
 text changes. See `docs/obsidian-clipper-study.md` for the study of the original.
+
+Upcoming work that is not in v0.4.1 — an offline clip queue, tags you add at
+clip time (with autocomplete from Org), template fields prompted in the
+extension rather than in Emacs, and saving article images next to the `.org`
+file — is specified in [ROADMAP.md](ROADMAP.md).
