@@ -231,6 +231,26 @@ expect((await marks(page)) === m2 - 1, 'd deletes the last highlight');
 await page.keyboard.press('Escape'); await page.waitForTimeout(200);
 expect((await keysState(tab)).mode === false, 'Esc leaves highlighter mode');
 
+// colour 3 (green) from the number-row key, then a new highlight must be green
+await page.keyboard.press('Alt+Shift+Space'); await page.waitForTimeout(300);
+await page.keyboard.press('h'); await page.waitForTimeout(200);
+await page.keyboard.press('3');
+ks = await keysState(tab);
+expect(ks.mode && ks.color === 'green', 'in highlighter mode, 3 picks green');
+await select(page, 'Emacs users live on the keyboard');
+await page.keyboard.press('y');
+await page.waitForTimeout(300);
+expect(await page.evaluate(() => [...document.querySelectorAll('mark.org-clipper-hl')].some(m => m.dataset.oclColor === 'green' && /Emacs users live/.test(m.textContent))),
+  'key 3 then a highlight produces the colour-3 (green) mark on the page');
+// same, but as on AZERTY: the 4 key types a quote, not the digit "4"
+const cdp = await ctx.newCDPSession(page);
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', windowsVirtualKeyCode: 52, key: "'", code: 'Digit4', text: "'", unmodifiedText: "'" });
+await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 52, key: "'", code: 'Digit4' });
+await page.waitForTimeout(200);
+expect((await keysState(tab)).color === 'aqua', 'AZERTY-like Digit4 (event.key is not \"4\") still picks colour 4, aqua');
+await cdp.detach();
+await page.keyboard.press('Escape');
+
 // ------------------------------------------------- 2c. clip-as keys + preview
 await page.keyboard.press('Alt+Shift+Space'); await page.waitForTimeout(300);
 await page.keyboard.press('p');

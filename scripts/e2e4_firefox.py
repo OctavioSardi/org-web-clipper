@@ -151,7 +151,8 @@ def main():
         ActionChains(d).send_keys("Firefox note [x]").perform()
         chord(d, Keys.CONTROL, Keys.ENTER)
         marks = d.execute_script("return [...document.querySelectorAll('org-clipper-reader mark.org-clipper-hl')].map(m => [m.dataset.oclColor, m.textContent, m.title])")
-        expect(any(c == "green" and "slow reading" in t and "Firefox note" in n for c, t, n in marks), "green highlight + note made in reader view")
+        expect(any(c == "green" and "slow reading" in t and "Firefox note" in n for c, t, n in marks),
+               "key 3 then a highlight produces the colour-3 (green) mark in reader view")
         keys(d, Keys.ESCAPE)  # highlighter off
         shot(d, "highlights")
 

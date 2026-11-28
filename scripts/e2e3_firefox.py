@@ -190,6 +190,9 @@ def main():
         base.select_text(d, "Rotating through them with one key")
         ActionChains(d).send_keys("y").perform(); time.sleep(0.4)
         expect(base.marks(d) == n0 + 1, "y highlights the selection")
+        green_marks = d.execute_script("return [...document.querySelectorAll('mark.org-clipper-hl')].filter(m => m.dataset.oclColor==='green').map(m => m.textContent)")
+        expect(any("Rotating through them with one key" in t for t in green_marks),
+               "key 3 then a highlight produces the colour-3 (green) mark on the page")
         shot(d, "highlighter-keys")
         ActionChains(d).send_keys("d").perform(); time.sleep(0.3)
         expect(base.marks(d) == n0, "d deletes it again")

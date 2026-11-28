@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.1 (2026-11-28)
+
+* Fix: in highlighter mode (and in the leader menu) the 1–6 keys did not
+  change the highlight colour on keyboard layouts where the number row does
+  not type "1"–"6" unshifted (AZERTY and similar), or when the browser reports
+  `event.key` as `"Unidentified"`. The keys now follow the physical `Digit1`–
+  `Digit6` / `Numpad1`–`Numpad6` keys, so 3 always picks green. Clicking a
+  swatch was already fine.
+* 1–6 also work when focus is on the highlighter bar itself.
+* Tests: colour-key unit tests, and Chromium + Firefox e2e that press 3 then
+  highlight and assert a green mark, on the page and in reader view (Chromium
+  also sends an AZERTY-like Digit4/Digit5 event).
+
+
 ## 0.4.0 (2026-11-28)
 
 Reader view.

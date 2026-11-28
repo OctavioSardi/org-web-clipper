@@ -130,7 +130,8 @@ await page.screenshot({ path: shot('chromium-focus') });
 await page.keyboard.press('h'); // reader key → highlighter on
 await page.waitForTimeout(200);
 expect(await inContent(tab, () => window.__orgClipperHL.isOn()), 'reader key h turns the highlighter on');
-await page.keyboard.press('3'); // green
+await page.keyboard.press('3'); // green (colour 3)
+expect((await inContent(tab, () => window.__orgClipperHL.color())) === 'green', 'reader + highlighter: key 3 picks green');
 await select(page, 'Highlighting is how slow reading leaves a trace.', 'org-clipper-reader .ocl-r-body');
 await page.keyboard.press('y');
 await page.waitForTimeout(200);
@@ -144,8 +145,19 @@ await select(page, 'Colours work best when they mean something.', 'org-clipper-r
 await page.keyboard.press('y');
 await page.waitForTimeout(300);
 const inReader = await page.evaluate(() => [...document.querySelectorAll('org-clipper-reader mark.org-clipper-hl')].map(m => [m.dataset.oclColor, m.textContent, m.title]));
-expect(inReader.some(([c, t, n]) => c === 'green' && /slow reading/.test(t) && /notes beat/.test(n)), 'green highlight with a note made in reader view');
+expect(inReader.some(([c, t, n]) => c === 'green' && /slow reading/.test(t) && /notes beat/.test(n)),
+  'key 3 then a highlight produces the colour-3 (green) mark in reader view');
 expect(inReader.some(([c]) => c === 'purple'), 'purple highlight made in reader view');
+// AZERTY-like: physical Digit5 types '(' not '5', must still pick colour 5 (blue)
+{
+  const cdp = await ctx.newCDPSession(page);
+  await inContent(tab, () => { window.__orgClipperHL.setColor('yellow'); return 1; });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', windowsVirtualKeyCode: 53, key: '(', code: 'Digit5', text: '(', unmodifiedText: '(' });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 53, key: '(', code: 'Digit5' });
+  await page.waitForTimeout(200);
+  expect((await inContent(tab, () => window.__orgClipperHL.color())) === 'blue', 'reader view: AZERTY-like Digit5 still picks colour 5 (blue)');
+  await cdp.detach();
+}
 await page.keyboard.press('Escape'); // highlighter off
 await page.waitForTimeout(200);
 await page.screenshot({ path: shot('chromium-highlights') });

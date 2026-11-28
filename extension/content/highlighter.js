@@ -752,7 +752,8 @@
     e.preventDefault(); e.stopImmediatePropagation();
     if (k === 'Escape' || (e.ctrlKey && k === 'g')) { closeLeader(); return; }
     if (wkMode === 'preview') { if (k === keymap.clip) { closeLeader(); runAction('clip'); } else closeLeader(); return; }
-    if (/^[1-6]$/.test(k) && !e.ctrlKey && !e.altKey) { color = COLORS[+k - 1]; renderBar(); renderMenu(); toast('Colour: ' + color); return; }
+    const ni = oclColorIndexFromEvent(e);
+    if (ni) { color = COLORS[ni - 1]; renderBar(); renderMenu(); toast('Colour: ' + color); return; }
     const a = !e.ctrlKey && !e.altKey && !e.metaKey && keyByChar[k];
     if (!a) { toast(`${k === ' ' ? 'Space' : k} is not bound (Esc closes)`, 'err'); return; }
     if (STAY_OPEN.has(a)) { runAction(a).then(() => { if (wkMode === 'menu') renderMenu(); }); return; }
@@ -762,7 +763,6 @@
 
   window.addEventListener('keydown', e => {
     if (!e.isTrusted) return;
-    const inUI = ui && e.composedPath().includes(ui.host);
     if (comboMatches(e, leaderCombo)) {
       e.preventDefault(); e.stopImmediatePropagation();
       if (wkMode) closeLeader(); else openLeader();
@@ -770,11 +770,17 @@
     }
     if (wkMode === 'pick') return; // the picker input handles its own keys
     if (wkMode) { onLeaderKey(e); return; }
-    if (!mode || inUI || isTyping(e.target) || isTyping(document.activeElement)) return;
+    // The annotation pop lives in a closed shadow root: event.target / activeElement
+    // are retargeted to the host, so isTyping() cannot see the textarea. While it is
+    // open, leave keys alone. Focus on a bar swatch (also inUI) must still get 1-6.
+    const inEditor = ui && !ui.pop.classList.contains('hidden');
+    if (inEditor || isTyping(e.target) || isTyping(document.activeElement)) return;
     if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
     // highlighter mode: the highlight keys work without the leader
+    if (!mode) return;
     if (e.key === 'Escape') { if (ui && !ui.pop.classList.contains('hidden')) return; e.preventDefault(); setMode(false); toast('Highlighter off'); return; }
-    if (/^[1-6]$/.test(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); color = COLORS[+e.key - 1]; renderBar(); toast('Colour: ' + color); return; }
+    const ni = oclColorIndexFromEvent(e);
+    if (ni) { e.preventDefault(); e.stopImmediatePropagation(); color = COLORS[ni - 1]; renderBar(); toast('Colour: ' + color); return; }
     const a = keyByChar[e.key];
     if (a && HL_ACTIONS.includes(a)) { e.preventDefault(); e.stopImmediatePropagation(); runAction(a); }
   }, true);
