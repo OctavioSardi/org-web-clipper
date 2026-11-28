@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Org Web Clipper</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <span class="logo">✎</span><span class="name">Org Web Clipper</span>
+  <span id="status" class="dot" title="Server status"></span>
+  <button id="openOptions" class="icon" title="Options">⚙</button>
+</header>
+<main>
+  <label class="field">Template
+    <div class="row"><select id="template"></select><button id="refresh" class="icon" title="Reload templates from Emacs">⟳</button></div>
+    <small id="tplDesc"></small>
+  </label>
+  <div class="modes" role="radiogroup" aria-label="What to clip">
+    <label><input type="radio" name="mode" value="article"><span>Article</span></label>
+    <label><input type="radio" name="mode" value="selection"><span>Selection</span></label>
+    <label><input type="radio" name="mode" value="bookmark"><span>Bookmark</span></label>
+    <label><input type="radio" name="mode" value="highlights"><span>Highlights</span></label>
+  </div>
+  <label class="field">Title <input id="title" type="text" spellcheck="false"></label>
+  <label class="field">Tags <input id="tags" type="text" placeholder="space or comma separated" spellcheck="false"></label>
+  <label class="field">Note <textarea id="note" rows="3" placeholder="Your note on this page (Org markup is fine)"></textarea></label>
+  <section class="hl">
+    <div class="row">
+      <strong>Highlights <span id="hlCount">0</span></strong>
+      <span class="grow"></span>
+      <label class="chk"><input type="checkbox" id="includeHl"> include</label>
+      <label class="chk" title="Keep highlights bold inside the clipped content"><input type="checkbox" id="inlineHl"> inline</label>
+    </div>
+    <ul id="hlList"></ul>
+    <div class="row hl-tools">
+      <button id="hlToggle" class="ghost">Highlighter</button>
+      <span class="swatches" id="swatches"></span>
+      <span class="grow"></span>
+      <button id="hlSel" class="ghost" title="Highlight the current selection (Alt+Shift+Y)">Mark selection</button>
+    </div>
+  </section>
+  <div id="msg" class="msg" hidden></div>
+  <pre id="preview" hidden></pre>
+</main>
+<footer>
+  <button id="previewBtn" class="ghost">Preview</button>
+  <span class="grow"></span>
+  <kbd>Ctrl+Enter</kbd>
+  <button id="clip" class="primary">Clip to Org</button>
+</footer>
+<script src="../common.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

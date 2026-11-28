@@ -1,0 +1,9 @@
+mark.org-clipper-hl { color: inherit; border-radius: 2px; padding: 0 1px; cursor: pointer;
+  box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+mark.org-clipper-hl[data-ocl-color="yellow"] { background: rgba(255, 214, 10, .45); }
+mark.org-clipper-hl[data-ocl-color="green"]  { background: rgba(120, 220, 90, .42); }
+mark.org-clipper-hl[data-ocl-color="blue"]   { background: rgba(80, 170, 255, .38); }
+mark.org-clipper-hl[data-ocl-color="pink"]   { background: rgba(255, 110, 170, .38); }
+mark.org-clipper-hl[data-ocl-color="purple"] { background: rgba(180, 120, 255, .38); }
+mark.org-clipper-hl[title]:not([title=""]) { border-bottom: 2px dotted rgba(0, 0, 0, .45); }
+html.org-clipper-hl-mode, html.org-clipper-hl-mode * { cursor: text; }

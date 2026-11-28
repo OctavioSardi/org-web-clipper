@@ -1,0 +1,140 @@
+// Org Web Clipper service worker: server calls, commands, context menus.
+importScripts('common.js');
+
+const RESTRICTED = /^(chrome|edge|about|chrome-extension|moz-extension|view-source|devtools):/;
+
+async function activeTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
+
+async function ensureHighlighter(tabId) {
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => !!window.__orgClipperHL });
+    if (r && r.result) return;
+  } catch (_) { /* fall through */ }
+  await chrome.scripting.insertCSS({ target: { tabId }, files: ['content/highlighter.css'] }).catch(() => {});
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['content/highlighter.js'] });
+}
+
+async function extract(tabId, opts = {}) {
+  await ensureHighlighter(tabId);
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['lib/Readability.js', 'content/extract.js'] });
+  const [r] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: (o) => window.__orgClipperExtract(o),
+    args: [opts],
+  });
+  if (!r || !r.result) throw new Error('Could not read this page');
+  return r.result;
+}
+
+function buildClip(page, { template, mode, title, tags, note, includeHighlights, inlineHighlights }) {
+  const clip = {
+    template, mode,
+    url: page.url, title: title ?? page.title, author: page.author, published: page.published,
+    site: page.site, description: page.description, image: page.image, lang: page.lang,
+    favicon: page.favicon, domain: page.domain,
+    tags: tags || [], note: note || '',
+    content_html: '', selection_html: '', selection_text: '',
+    highlights: includeHighlights === false ? [] : (page.highlights || []),
+    inline_highlights: !!inlineHighlights,
+  };
+  if (mode === 'article') clip.content_html = page.content_html;
+  if (mode === 'selection') {
+    clip.selection_html = page.selection_html;
+    clip.selection_text = page.selection_text;
+    if (!page.selection_html) clip.content_html = page.content_html; // nothing selected: fall back
+  }
+  // 'bookmark' and 'highlights' send metadata (+ highlights) only
+  return clip;
+}
+
+async function templates(force) {
+  const cached = (await chrome.storage.local.get('templates')).templates;
+  if (cached && !force && Date.now() - cached.at < 30000) return cached.data;
+  const data = await oclFetch('/templates', { timeoutMs: 20000 });
+  if (data.ok) await chrome.storage.local.set({ templates: { at: Date.now(), data } });
+  else if (cached) return { ...cached.data, stale: true, error: data.error };
+  return data;
+}
+
+async function clip(clipBody) {
+  const res = await oclFetch('/clip', { method: 'POST', body: clipBody, timeoutMs: 90000 });
+  if (res.ok) await oclSaveSettings({ lastTemplate: clipBody.template });
+  return res;
+}
+
+async function notifyTab(tabId, text, kind) {
+  try { await chrome.tabs.sendMessage(tabId, { type: 'ocl:toast', text, kind }); } catch (_) { /* page without content script */ }
+}
+
+function setBadge(tabId, ok) {
+  chrome.action.setBadgeBackgroundColor({ tabId, color: ok ? '#98be65' : '#ff6c6b' });
+  chrome.action.setBadgeText({ tabId, text: ok ? '✓' : '!' });
+  setTimeout(() => chrome.action.setBadgeText({ tabId, text: '' }), 4000);
+}
+
+async function quickClip(tab, forcedMode) {
+  if (!tab || RESTRICTED.test(tab.url || '')) return;
+  const s = await oclSettings();
+  try {
+    const t = await templates();
+    const key = s.quickTemplate || (t.ok && t.default) || (t.templates && t.templates[0] && t.templates[0].key);
+    if (!key) throw new Error(t.error || 'No templates from Emacs');
+    const page = await extract(tab.id, { inlineHighlights: s.inlineHighlights });
+    const tpl = (t.templates || []).find(x => x.key === key) || {};
+    const mode = forcedMode || (page.selection_html ? 'selection' : (tpl.mode || 'article'));
+    await notifyTab(tab.id, 'Clipping to Org…');
+    const res = await clip(buildClip(page, { template: key, mode, includeHighlights: s.includeHighlights, inlineHighlights: s.inlineHighlights }));
+    setBadge(tab.id, res.ok);
+    await notifyTab(tab.id, res.ok ? `Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}` : `Clip failed: ${res.error}`, res.ok ? 'ok' : 'err');
+  } catch (e) {
+    setBadge(tab.id, false);
+    await notifyTab(tab.id, 'Clip failed: ' + e.message, 'err');
+  }
+}
+
+chrome.commands.onCommand.addListener(async (command) => {
+  const tab = await activeTab();
+  if (!tab || RESTRICTED.test(tab.url || '')) return;
+  if (command === 'quick_clip') return quickClip(tab);
+  await ensureHighlighter(tab.id).catch(() => {});
+  if (command === 'toggle_highlighter') chrome.tabs.sendMessage(tab.id, { type: 'ocl:toggle' }).catch(() => {});
+  if (command === 'highlight_selection') chrome.tabs.sendMessage(tab.id, { type: 'ocl:highlightSelection' }).catch(() => {});
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: 'ocl-page', title: 'Clip page to Org', contexts: ['page', 'link', 'image'] });
+    chrome.contextMenus.create({ id: 'ocl-selection', title: 'Clip selection to Org', contexts: ['selection'] });
+    chrome.contextMenus.create({ id: 'ocl-hl', title: 'Highlight selection', contexts: ['selection'] });
+    chrome.contextMenus.create({ id: 'ocl-hl-note', title: 'Highlight selection with a note…', contexts: ['selection'] });
+    chrome.contextMenus.create({ id: 'ocl-bookmark', title: 'Bookmark page to Org', contexts: ['page'] });
+  });
+  oclSettings().then(s => { if (!s.token) chrome.runtime.openOptionsPage(); });
+});
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (!tab || RESTRICTED.test(tab.url || '')) return;
+  if (info.menuItemId === 'ocl-page') return quickClip(tab, 'article');
+  if (info.menuItemId === 'ocl-selection') return quickClip(tab, 'selection');
+  if (info.menuItemId === 'ocl-bookmark') return quickClip(tab, 'bookmark');
+  await ensureHighlighter(tab.id).catch(() => {});
+  chrome.tabs.sendMessage(tab.id, { type: 'ocl:highlightSelection', askNote: info.menuItemId === 'ocl-hl-note' }).catch(() => {});
+});
+
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  (async () => {
+    switch (msg.type) {
+      case 'templates': return templates(!!msg.force);
+      case 'extract': return { ok: true, page: await extract(msg.tabId, msg.opts || {}) };
+      case 'clip': return clip(msg.clip);
+      case 'convert': return oclFetch('/convert', { method: 'POST', body: msg.clip });
+      case 'build': return { ok: true, clip: buildClip(msg.page, msg.opts) };
+      case 'health': return oclFetch('/health', { timeoutMs: 5000 });
+      default: return { ok: false, error: 'unknown message' };
+    }
+  })().then(reply, e => reply({ ok: false, error: e.message }));
+  return true;
+});

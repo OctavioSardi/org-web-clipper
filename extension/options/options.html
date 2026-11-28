@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Org Web Clipper · Options</title>
+<link rel="stylesheet" href="../popup/popup.css">
+<link rel="stylesheet" href="options.css">
+</head>
+<body class="opts">
+<h1><span class="logo">✎</span> Org Web Clipper</h1>
+<section>
+  <h2>Server</h2>
+  <label class="field">Server URL
+    <input id="serverUrl" type="text" placeholder="http://127.0.0.1:14580 or https://emacs.example.com/clip" spellcheck="false"></label>
+  <label class="field">Token
+    <input id="token" type="password" autocomplete="off" placeholder="contents of ~/.config/org-clipper/token on the server"></label>
+  <div class="row"><button id="save" class="primary">Save</button><button id="test">Test connection</button><span id="result"></span></div>
+  <p class="hint">Extension ID: <code id="extId"></code> — the server accepts this origin by default.</p>
+</section>
+<section>
+  <h2>Clipping</h2>
+  <label class="field">Quick-clip template (Alt+Shift+K and the context menu)
+    <select id="quickTemplate"><option value="">Emacs default</option></select></label>
+  <label class="chk"><input type="checkbox" id="includeHighlights"> Send highlights and annotations with every clip</label>
+  <label class="chk"><input type="checkbox" id="inlineHighlights"> Keep highlights bold inside the clipped content</label>
+  <p class="hint">Templates live in Emacs: add them to <code>org-capture-templates</code> and list them in <code>org-clipper-templates</code> (see README). Shortcuts: <code>chrome://extensions/shortcuts</code>.</p>
+</section>
+<section>
+  <h2>Stored highlights</h2>
+  <p id="hlSummary" class="hint"></p>
+  <div class="row"><button id="export">Export JSON</button><button id="clear" class="danger">Delete all highlights</button></div>
+  <ul id="pages"></ul>
+</section>
+<script src="../common.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

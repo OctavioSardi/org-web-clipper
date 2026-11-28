@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Org Web Clipper",
+  "short_name": "Org Clipper",
+  "version": "0.1.0",
+  "description": "Clip pages, selections, highlights and annotations into Emacs Org mode through your own org-capture templates.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzetD3Y9PHAhmkX6rkDGYMpRoPBfaJJ2mcvk6N31IlVskGVIcY37bV21w9FmvzehdFABv51xRbyctRegmXRapdumwHFub/u3hgBh+cgU/9PaLuTMhGSCnTjH12XXPhcs6/HDoPF02cvhjMfDjHaUnn+DcV3BgZrn/odh7CKY7PDruh5S5Bxi4xJfccBx2nN6t3P2CscSQiGYuKIZkwMv2Y1SwiAK2x8aIHVrohJSE8DW+3eYQgQhX+sVg+gTAHBMz5zCpymNXfkpx9bhYKby48D6PW5vD03a9LD32a3wIeP4tsZHsnUN71WYsE93q0zaMsMNNAqlxmPfErILPVk+uBwIDAQAB",
+  "permissions": ["storage", "activeTab", "scripting", "contextMenus"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "Org Web Clipper",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "options_ui": { "page": "options/options.html", "open_in_tab": true },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*", "file:///*"],
+      "js": ["content/highlighter.js"],
+      "css": ["content/highlighter.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+O" }, "description": "Open the clipper" },
+    "quick_clip": { "suggested_key": { "default": "Alt+Shift+K" }, "description": "Quick clip with the quick-clip template" },
+    "toggle_highlighter": { "suggested_key": { "default": "Alt+Shift+H" }, "description": "Toggle highlighter mode" },
+    "highlight_selection": { "suggested_key": { "default": "Alt+Shift+Y" }, "description": "Highlight the current selection" }
+  },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" }
+}

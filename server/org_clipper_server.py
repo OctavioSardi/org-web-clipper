@@ -1,0 +1,632 @@
+#!/usr/bin/env python3
+"""org-clipper-server: receive web clips from the Org Web Clipper browser
+extension, convert HTML to Org with local pandoc, and hand the result to a
+running Emacs through emacsclient (no org-protocol).
+
+Python standard library only (plus the `pandoc` binary).
+
+Endpoints (all JSON):
+  GET  /health      no auth, {"ok": true, "version": ...}
+  GET  /templates   bearer token, capture templates exposed by Emacs
+  POST /convert     bearer token, HTML -> Org conversion only (debug/preview)
+  POST /clip        bearer token, convert and run org-capture in Emacs
+
+MIT License.
+"""
+from __future__ import annotations
+
+import argparse
+import hmac
+import html
+import json
+import logging
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from html.parser import HTMLParser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+
+VERSION = "0.1.0"
+HERE = Path(__file__).resolve().parent
+DEFAULT_ELISP = (HERE.parent / "emacs" / "org-clipper.el")
+CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "org-clipper"
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "org-clipper"
+# Extension ID pinned by the "key" in extension/manifest.json.
+PINNED_EXTENSION_ID = "kjdbnlhlippbdnfaepnohaikmpdidgoj"
+MAX_BODY = 25 * 1024 * 1024
+
+log = logging.getLogger("org-clipper")
+
+# --------------------------------------------------------------------------
+# HTML cleaning
+# --------------------------------------------------------------------------
+
+DROP_WITH_CONTENT = {
+    "script", "style", "noscript", "template", "iframe", "object", "embed",
+    "svg", "canvas", "form", "button", "input", "select", "textarea", "dialog",
+    "math", "head", "title", "meta", "link", "source", "track", "audio", "video",
+    "map", "area", "nav", "aside",
+}
+UNWRAP = {
+    "span", "div", "section", "article", "main", "header", "footer", "font",
+    "center", "picture", "body", "html", "label", "small", "big", "abbr",
+    "time", "data", "cite", "address", "details", "summary", "hgroup", "ins",
+    "bdi", "bdo", "wbr", "u",
+}
+VOID = {"br", "hr", "img", "wbr", "meta", "link", "source", "track", "input",
+        "area", "base", "col", "embed", "param"}
+KEEP_ATTRS = {
+    "a": {"href", "title"},
+    "img": {"src", "alt", "title"},
+    "td": {"colspan", "rowspan"},
+    "th": {"colspan", "rowspan"},
+    "ol": {"start"},
+    "pre": {"class"},
+    "code": {"class"},
+}
+LANG_RE = re.compile(r"(?:^|\s)(?:language|lang|highlight-source|brush:)[-:]?\s*([A-Za-z0-9_+#-]+)")
+
+
+def _lang_of(classes: str | None) -> str | None:
+    if not classes:
+        return None
+    m = LANG_RE.search(classes)
+    return m.group(1).lower() if m else None
+
+
+def _pick_srcset(srcset: str) -> str | None:
+    best, best_w = None, -1.0
+    for part in srcset.split(","):
+        bits = part.strip().split()
+        if not bits:
+            continue
+        w = 1.0
+        if len(bits) > 1:
+            try:
+                w = float(bits[1].rstrip("wx"))
+            except ValueError:
+                w = 1.0
+        if w > best_w:
+            best, best_w = bits[0], w
+    return best
+
+
+class _Cleaner(HTMLParser):
+    def __init__(self, base_url: str | None, mark_as: str):
+        super().__init__(convert_charrefs=False)
+        self.base = base_url or ""
+        self.mark_as = mark_as  # "unwrap" | "strong" | "em"
+        self.out: list[str] = []
+        self.drop_depth = 0
+        self.drop_tag: list[str] = []
+        self.stack: list[str | None] = []  # emitted tag name or None if unwrapped
+
+    def _abs(self, url: str) -> str:
+        url = url.strip()
+        if not url:
+            return url
+        try:
+            return urljoin(self.base, url) if self.base else url
+        except ValueError:
+            return url
+
+    def _start(self, tag: str, attrs, selfclosing: bool):
+        tag = tag.lower()
+        if self.drop_depth:
+            if tag == self.drop_tag[-1] and tag not in VOID and not selfclosing:
+                self.drop_depth += 1
+            return
+        if tag in DROP_WITH_CONTENT:
+            if tag not in VOID and not selfclosing:
+                self.drop_depth = 1
+                self.drop_tag.append(tag)
+            return
+        a = {k.lower(): (v if v is not None else "") for k, v in attrs}
+        if tag == "mark":
+            tag = {"strong": "strong", "em": "em"}.get(self.mark_as, "")
+            if not tag:
+                self.stack.append(None)
+                return
+        if tag in UNWRAP:
+            if tag not in VOID and not selfclosing:
+                self.stack.append(None)
+            return
+        if tag == "img":
+            src = a.get("src", "")
+            for alt in ("data-src", "data-original", "data-lazy-src", "data-url"):
+                if a.get(alt) and (not src or src.startswith("data:")):
+                    src = a[alt]
+            if (not src or src.startswith("data:")) and (a.get("srcset") or a.get("data-srcset")):
+                src = _pick_srcset(a.get("srcset") or a.get("data-srcset")) or src
+            if not src or src.startswith("data:"):
+                return
+            a["src"] = self._abs(src)
+        if tag == "a":
+            href = a.get("href", "").strip()
+            if not href or href.startswith("#") or href.lower().startswith(("javascript:", "data:")):
+                self.stack.append(None)  # unwrap the link, keep the text
+                return
+            a["href"] = self._abs(href)
+        lang = None
+        if tag in ("pre", "code"):
+            lang = _lang_of(a.get("class"))
+        keep = KEEP_ATTRS.get(tag, set())
+        parts = [tag]
+        for k in sorted(keep):
+            if k == "class":
+                if lang:
+                    parts.append(f'class="{html.escape(lang)}"')
+                continue
+            if k in a and a[k] != "":
+                parts.append(f'{k}="{html.escape(a[k], quote=True)}"')
+        self.out.append("<" + " ".join(parts) + ">")
+        if tag not in VOID and not selfclosing:
+            self.stack.append(tag)
+
+    def handle_starttag(self, tag, attrs):
+        self._start(tag, attrs, False)
+
+    def handle_startendtag(self, tag, attrs):
+        self._start(tag, attrs, True)
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if self.drop_depth:
+            if tag == self.drop_tag[-1]:
+                self.drop_depth -= 1
+                if self.drop_depth == 0:
+                    self.drop_tag.pop()
+            return
+        if tag in VOID:
+            return
+        if not self.stack:
+            return
+        # pop up to the matching element (tolerate sloppy HTML)
+        want = {"mark": {"strong", "em", None}}.get(tag)
+        for i in range(len(self.stack) - 1, -1, -1):
+            name = self.stack[i]
+            if name == tag or (want and name in want) or (name is None and (tag in UNWRAP or tag in ("a", "mark"))):
+                for n in reversed(self.stack[i:]):
+                    if n:
+                        self.out.append(f"</{n}>")
+                del self.stack[i:]
+                return
+
+    def handle_data(self, data):
+        if not self.drop_depth:
+            self.out.append(data)
+
+    def handle_entityref(self, name):
+        if not self.drop_depth:
+            self.out.append(f"&{name};")
+
+    def handle_charref(self, name):
+        if not self.drop_depth:
+            self.out.append(f"&#{name};")
+
+    def handle_comment(self, data):
+        pass
+
+    def result(self) -> str:
+        for n in reversed(self.stack):
+            if n:
+                self.out.append(f"</{n}>")
+        self.stack.clear()
+        return "".join(self.out)
+
+
+def clean_html(fragment: str, base_url: str | None = None, mark_as: str = "unwrap") -> str:
+    p = _Cleaner(base_url, mark_as)
+    p.feed(fragment or "")
+    p.close()
+    return p.result()
+
+
+# --------------------------------------------------------------------------
+# pandoc
+# --------------------------------------------------------------------------
+
+class ConvertError(RuntimeError):
+    pass
+
+
+def pandoc_bin() -> str:
+    exe = shutil.which("pandoc")
+    if not exe:
+        raise ConvertError("pandoc not found on PATH (apt install pandoc)")
+    return exe
+
+
+def run_pandoc(html_text: str, wrap: str = "auto", columns: int = 80, timeout: int = 60) -> str:
+    args = [pandoc_bin(), "-f", "html-native_divs-native_spans", "-t", "org",
+            f"--wrap={wrap}", f"--columns={columns}"]
+    try:
+        r = subprocess.run(args, input=html_text.encode("utf-8"), capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        raise ConvertError("pandoc timed out") from e
+    if r.returncode != 0:
+        raise ConvertError("pandoc failed: " + r.stderr.decode("utf-8", "replace")[:500])
+    return r.stdout.decode("utf-8", "replace")
+
+
+DRAWER_RE = re.compile(r"^[ \t]*:PROPERTIES:\n(?:[ \t]*:(?:CUSTOM_ID|ID):.*\n)+[ \t]*:END:\n?", re.M)
+TARGET_RE = re.compile(r"<<[^<>\n]*>>")
+HEADING_RE = re.compile(r"^(\*+)(\s)", re.M)
+EMPTY_DESC_RE = re.compile(r"\[\[([^\]\n]+)\]\[\s*\]\]")
+ZW_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
+
+
+def tidy_org(org: str, normalize_headings: bool = True) -> str:
+    org = org.replace("\r\n", "\n")
+    org = DRAWER_RE.sub("", org)
+    org = TARGET_RE.sub("", org)
+    org = EMPTY_DESC_RE.sub(r"[[\1]]", org)
+    org = org.replace("\u00a0", " ")
+    org = ZW_RE.sub("", org)
+    # empty headings left behind by anchor-only <h*> elements
+    org = re.sub(r"^\*+[ \t]*$\n?", "", org, flags=re.M)
+    if normalize_headings:
+        levels = [len(m.group(1)) for m in HEADING_RE.finditer(org)]
+        if levels:
+            shift = min(levels) - 1
+            if shift:
+                org = HEADING_RE.sub(lambda m: m.group(1)[shift:] + m.group(2), org)
+    org = re.sub(r"[ \t]+$", "", org, flags=re.M)
+    org = re.sub(r"\n{3,}", "\n\n", org)
+    return org.strip("\n")
+
+
+def html_to_org(fragment: str, base_url: str | None = None, *, mark_as: str = "unwrap",
+                wrap: str = "auto", columns: int = 80) -> str:
+    if not fragment or not fragment.strip():
+        return ""
+    return tidy_org(run_pandoc(clean_html(fragment, base_url, mark_as), wrap, columns))
+
+
+SEP = "ORGCLIPSEP{}XEND"
+SEP_RE = re.compile(r"^ORGCLIPSEP(\d+)XEND$", re.M)
+
+
+def html_list_to_org(fragments: list[str], base_url: str | None = None, *, wrap: str = "auto",
+                     columns: int = 80) -> list[str]:
+    """Convert many small fragments with one pandoc run."""
+    if not fragments:
+        return []
+    doc = []
+    for i, frag in enumerate(fragments):
+        doc.append(f"<p>{SEP.format(i)}</p>")
+        doc.append("<div>" + clean_html(frag or "", base_url) + "</div>")
+    out = run_pandoc("\n".join(doc), wrap, columns)
+    parts = SEP_RE.split(out)
+    res = [""] * len(fragments)
+    # parts = [pre, idx0, body0, idx1, body1, ...]
+    for j in range(1, len(parts) - 1, 2):
+        idx = int(parts[j])
+        if 0 <= idx < len(res):
+            res[idx] = tidy_org(parts[j + 1], normalize_headings=False)
+    return res
+
+
+# --------------------------------------------------------------------------
+# clip payload
+# --------------------------------------------------------------------------
+
+STR_FIELDS = ("url", "title", "author", "published", "site", "description", "image",
+              "lang", "note", "mode", "favicon", "domain")
+COLORS = {"yellow", "green", "blue", "pink", "purple", "orange", "red"}
+
+
+def _s(v, limit=20000) -> str:
+    if v is None:
+        return ""
+    if not isinstance(v, str):
+        v = str(v)
+    return v[:limit]
+
+
+def build_payload(body: dict, cfg: "Config") -> dict:
+    url = _s(body.get("url"), 4000)
+    if url and urlsplit(url).scheme not in ("http", "https", "file"):
+        url = ""
+    out = {k: _s(body.get(k), 4000).strip() for k in STR_FIELDS}
+    out["url"] = url
+    out["note"] = _s(body.get("note"), 200000).strip()
+    if not out["domain"] and url:
+        out["domain"] = urlsplit(url).hostname or ""
+    tags = body.get("tags") or []
+    if isinstance(tags, str):
+        tags = re.split(r"[\s,:]+", tags)
+    out["tags"] = [re.sub(r"[^\w@#%-]", "_", t.strip().lstrip("#"))
+                   for t in tags if isinstance(t, str) and t.strip()][:50]
+    out["template"] = _s(body.get("template"), 100)
+    mark_as = "strong" if body.get("inline_highlights") else "unwrap"
+    content_html = _s(body.get("content_html"), MAX_BODY)
+    sel_html = _s(body.get("selection_html"), MAX_BODY)
+    out["content"] = html_to_org(content_html, url, mark_as=mark_as, wrap=cfg.wrap, columns=cfg.columns)
+    out["selection"] = html_to_org(sel_html, url, wrap=cfg.wrap, columns=cfg.columns)
+    out["selection_text"] = _s(body.get("selection_text"), 200000)
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", content_html or sel_html))
+    out["words"] = len(text.split())
+    hls = []
+    raw = body.get("highlights") or []
+    if isinstance(raw, list):
+        raw = [h for h in raw if isinstance(h, dict)][:1000]
+        orgs = html_list_to_org([_s(h.get("html")) or html.escape(_s(h.get("text"))) for h in raw],
+                                url, wrap=cfg.wrap, columns=cfg.columns)
+        for h, org in zip(raw, orgs):
+            color = _s(h.get("color"), 20).lower()
+            hls.append({
+                "id": _s(h.get("id"), 100),
+                "text": _s(h.get("text")).strip(),
+                "org": org or _s(h.get("text")).strip(),
+                "color": color if color in COLORS else "yellow",
+                "note": _s(h.get("note"), 100000).strip(),
+                "created": _s(h.get("created"), 40),
+                "link": _s(h.get("link"), 6000),
+            })
+    out["highlights"] = hls
+    out["clipped_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    return out
+
+
+# --------------------------------------------------------------------------
+# Emacs bridge
+# --------------------------------------------------------------------------
+
+class EmacsError(RuntimeError):
+    pass
+
+
+def _lisp_str(s: str) -> str:
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def emacs_call(cfg: "Config", request: dict, timeout: float = 45.0) -> dict:
+    cfg.spool.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, req_path = tempfile.mkstemp(prefix="req-", suffix=".json", dir=cfg.spool)
+    resp_path = req_path[:-len(".json")] + ".resp.json"
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(request, f, ensure_ascii=False)
+        load = ""
+        if cfg.elisp and Path(cfg.elisp).exists():
+            load = f"(unless (fboundp 'org-clipper-server-call) (load {_lisp_str(str(cfg.elisp))} nil t)) "
+        form = f"(progn {load}(org-clipper-server-call {_lisp_str(req_path)} {_lisp_str(resp_path)}))"
+        cmd = [cfg.emacsclient]
+        if cfg.socket:
+            cmd += ["-s", cfg.socket]
+        cmd += ["--eval", form]
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired as e:
+            raise EmacsError("Emacs did not answer in time (is a prompt open in Emacs?)") from e
+        except FileNotFoundError as e:
+            raise EmacsError(f"emacsclient not found: {cfg.emacsclient}") from e
+        if r.returncode != 0:
+            msg = (r.stderr or r.stdout).decode("utf-8", "replace").strip()
+            raise EmacsError("emacsclient failed: " + msg[-600:])
+        try:
+            with open(resp_path, encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError as e:
+            raise EmacsError("Emacs returned no response: " + r.stdout.decode("utf-8", "replace")[-300:]) from e
+    finally:
+        for p in (req_path, resp_path):
+            try:
+                os.unlink(p)
+            except FileNotFoundError:
+                pass
+
+
+# --------------------------------------------------------------------------
+# config + HTTP
+# --------------------------------------------------------------------------
+
+class Config:
+    def __init__(self, a: argparse.Namespace):
+        self.host = a.host
+        self.port = a.port
+        self.token_file = Path(a.token_file).expanduser()
+        self.token = load_or_create_token(self.token_file)
+        origins = list(a.allow_origin or [])
+        if not a.no_pinned_origin:
+            origins.append(f"chrome-extension://{PINNED_EXTENSION_ID}")
+        self.allowed_origins = set(o.rstrip("/") for o in origins)
+        self.emacsclient = a.emacsclient
+        self.socket = a.socket
+        self.elisp = Path(a.elisp).expanduser() if a.elisp else None
+        self.spool = Path(a.spool).expanduser()
+        self.wrap = a.wrap
+        self.columns = a.columns
+        self.base_path = "/" + a.base_path.strip("/") if a.base_path.strip("/") else ""
+        self.lock = threading.Lock()
+
+
+def load_or_create_token(path: Path) -> str:
+    if path.exists():
+        tok = path.read_text().strip()
+        if tok:
+            return tok
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tok = secrets.token_urlsafe(32)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(tok + "\n")
+    os.chmod(path, 0o600)
+    log.warning("generated a new token in %s (mode 600)", path)
+    return tok
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "org-clipper/" + VERSION
+    cfg: Config  # set on the class by make_server
+
+    def log_message(self, fmt, *args):  # never logs headers (token)
+        log.info("%s %s", self.address_string(), fmt % args)
+
+    # -- helpers
+    def _origin_ok(self) -> tuple[bool, str | None]:
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return True, None  # non-browser client (curl, tests); token still required
+        origin = origin.rstrip("/")
+        return origin in self.cfg.allowed_origins, origin
+
+    def _send(self, status: int, obj: dict, origin: str | None = None):
+        data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _path(self) -> str:
+        p = urlsplit(self.path).path
+        if self.cfg.base_path and p.startswith(self.cfg.base_path + "/"):
+            p = p[len(self.cfg.base_path):]
+        return p.rstrip("/") or "/"
+
+    def _authed(self) -> bool:
+        h = self.headers.get("Authorization", "")
+        if not h.startswith("Bearer "):
+            return False
+        return hmac.compare_digest(h[7:].strip().encode(), self.cfg.token.encode())
+
+    def _read_json(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        if n <= 0 or n > MAX_BODY:
+            raise ValueError("body missing or too large")
+        body = json.loads(self.rfile.read(n).decode("utf-8"))
+        if not isinstance(body, dict):
+            raise ValueError("body must be a JSON object")
+        return body
+
+    # -- verbs
+    def do_OPTIONS(self):
+        ok, origin = self._origin_ok()
+        if not ok or not origin:
+            self.send_response(HTTPStatus.FORBIDDEN)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(HTTPStatus.NO_CONTENT)
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Vary", "Origin")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        ok, origin = self._origin_ok()
+        if not ok:
+            return self._send(403, {"ok": False, "error": "origin not allowed"})
+        path = self._path()
+        if path == "/health":
+            return self._send(200, {"ok": True, "version": VERSION}, origin)
+        if not self._authed():
+            return self._send(401, {"ok": False, "error": "bad or missing token"}, origin)
+        if path == "/templates":
+            try:
+                with self.cfg.lock:
+                    res = emacs_call(self.cfg, {"op": "templates"}, timeout=15)
+            except EmacsError as e:
+                return self._send(502, {"ok": False, "error": str(e)}, origin)
+            return self._send(200 if res.get("ok") else 500, res, origin)
+        return self._send(404, {"ok": False, "error": "not found"}, origin)
+
+    def do_POST(self):
+        ok, origin = self._origin_ok()
+        if not ok:
+            return self._send(403, {"ok": False, "error": "origin not allowed"})
+        if not self._authed():
+            return self._send(401, {"ok": False, "error": "bad or missing token"}, origin)
+        path = self._path()
+        if path not in ("/clip", "/convert"):
+            return self._send(404, {"ok": False, "error": "not found"}, origin)
+        try:
+            body = self._read_json()
+            payload = build_payload(body, self.cfg)
+        except (ValueError, json.JSONDecodeError) as e:
+            return self._send(400, {"ok": False, "error": f"bad request: {e}"}, origin)
+        except ConvertError as e:
+            return self._send(500, {"ok": False, "error": str(e)}, origin)
+        if path == "/convert":
+            return self._send(200, {"ok": True, "payload": payload}, origin)
+        if not payload["template"]:
+            return self._send(400, {"ok": False, "error": "template key missing"}, origin)
+        try:
+            with self.cfg.lock:  # one capture at a time
+                res = emacs_call(self.cfg, {"op": "clip", "template": payload["template"], "data": payload})
+        except EmacsError as e:
+            return self._send(502, {"ok": False, "error": str(e)}, origin)
+        return self._send(200 if res.get("ok") else 422, res, origin)
+
+
+def make_server(cfg: Config) -> ThreadingHTTPServer:
+    Handler.cfg = cfg
+    srv = ThreadingHTTPServer((cfg.host, cfg.port), Handler)
+    srv.daemon_threads = True
+    return srv
+
+
+def parse_args(argv=None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description="Org Web Clipper receiver")
+    ap.add_argument("--host", default=os.environ.get("ORG_CLIPPER_HOST", "127.0.0.1"))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("ORG_CLIPPER_PORT", "14580")))
+    ap.add_argument("--token-file", default=str(CONFIG_DIR / "token"))
+    ap.add_argument("--allow-origin", action="append",
+                    help="extra allowed Origin, e.g. moz-extension://<uuid> (repeatable)")
+    ap.add_argument("--no-pinned-origin", action="store_true",
+                    help="do not allow the pinned Chrome extension ID by default")
+    ap.add_argument("--emacsclient", default=os.environ.get("ORG_CLIPPER_EMACSCLIENT", "emacsclient"))
+    ap.add_argument("--socket", default=os.environ.get("ORG_CLIPPER_SOCKET"),
+                    help="Emacs server socket name/path (emacsclient -s)")
+    ap.add_argument("--elisp", default=str(DEFAULT_ELISP) if DEFAULT_ELISP.exists() else None,
+                    help="org-clipper.el to load into Emacs if it is not loaded yet")
+    ap.add_argument("--spool", default=str(STATE_DIR / "spool"))
+    ap.add_argument("--wrap", choices=["auto", "none", "preserve"], default="auto")
+    ap.add_argument("--columns", type=int, default=80)
+    ap.add_argument("--base-path", default=os.environ.get("ORG_CLIPPER_BASE_PATH", ""),
+                    help="URL prefix to strip when behind a reverse proxy, e.g. /clip")
+    ap.add_argument("--print-token-path", action="store_true")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    return ap.parse_args(argv)
+
+
+def main(argv=None):
+    a = parse_args(argv)
+    logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING,
+                        format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    cfg = Config(a)
+    if a.print_token_path:
+        print(cfg.token_file)
+        return 0
+    pandoc_bin()
+    srv = make_server(cfg)
+    print(f"org-clipper-server {VERSION} on http://{cfg.host}:{cfg.port}{cfg.base_path} "
+          f"(token file {cfg.token_file})", file=sys.stderr, flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

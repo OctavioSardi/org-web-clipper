@@ -1,0 +1,159 @@
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import org_clipper_server as s  # noqa: E402
+
+BASE = "https://example.org/wiki/Page"
+
+
+class CleanHtmlTests(unittest.TestCase):
+    def test_drops_scripts_and_noise(self):
+        out = s.clean_html('<div class="a"><script>x()</script><p style="c">Hi <span>there</span></p><button>no</button></div>')
+        self.assertEqual(out, "<p>Hi there</p>")
+
+    def test_absolutizes_links_and_images(self):
+        out = s.clean_html('<a href="/x">x</a><img src="i.png" alt="A">', BASE)
+        self.assertIn('href="https://example.org/x"', out)
+        self.assertIn('src="https://example.org/wiki/i.png"', out)
+
+    def test_lazy_images_and_data_uris(self):
+        self.assertIn('src="https://example.org/real.png"', s.clean_html('<img src="data:image/gif;base64,AA" data-src="/real.png">', BASE))
+        self.assertEqual(s.clean_html('<img src="data:image/gif;base64,AA">', BASE), "")
+        self.assertIn("big.png", s.clean_html('<img srcset="small.png 300w, big.png 900w">', BASE))
+
+    def test_js_and_fragment_links_unwrapped(self):
+        self.assertEqual(s.clean_html('<a href="javascript:void(0)">a</a> <a href="#n">b</a>'), "a b")
+
+    def test_code_language(self):
+        self.assertIn('<pre class="python">', s.clean_html('<pre class="language-python highlight">x</pre>'))
+
+    def test_marks(self):
+        self.assertEqual(s.clean_html("<mark>x</mark>"), "x")
+        self.assertEqual(s.clean_html("<mark>x</mark>", mark_as="strong"), "<strong>x</strong>")
+
+
+class OrgTests(unittest.TestCase):
+    def test_heading_normalization_and_drawers(self):
+        org = s.html_to_org('<h2 id="a">Top</h2><p>t</p><h3 id="b">Sub</h3><p>u</p>')
+        self.assertTrue(org.startswith("* Top"))
+        self.assertIn("** Sub", org)
+        self.assertNotIn("CUSTOM_ID", org)
+
+    def test_table_list_code(self):
+        org = s.html_to_org("<ul><li>a</li><li>b</li></ul><table><tr><th>h</th></tr><tr><td>1</td></tr></table>"
+                            '<pre><code class="language-elisp">(+ 1 2)</code></pre>')
+        self.assertIn("- a\n- b", org)
+        self.assertIn("| h |", org)
+        self.assertIn("#+begin_src elisp", org)
+
+    def test_links_and_images(self):
+        org = s.html_to_org('<p><a href="/w">wiki</a> <img src="/p.png" alt=""></p>', BASE)
+        self.assertIn("[[https://example.org/w][wiki]]", org)
+        self.assertIn("[[https://example.org/p.png]]", org)
+
+    def test_wrap(self):
+        org = s.html_to_org("<p>" + "word " * 60 + "</p>")
+        self.assertTrue(all(len(line) <= 80 for line in org.splitlines()))
+
+    def test_batch_conversion(self):
+        out = s.html_list_to_org(["<b>bold</b>", "a &amp; b", "", "<p>1</p><p>2</p>"])
+        self.assertEqual(out, ["*bold*", "a & b", "", "1\n\n2"])
+
+    def test_empty(self):
+        self.assertEqual(s.html_to_org("   "), "")
+
+
+class FakeArgs:
+    def __init__(self, tmp, port, emacsclient):
+        self.host = "127.0.0.1"; self.port = port; self.token_file = os.path.join(tmp, "token")
+        self.allow_origin = ["chrome-extension://abc"]; self.no_pinned_origin = True
+        self.emacsclient = emacsclient; self.socket = None; self.elisp = None
+        self.spool = os.path.join(tmp, "spool"); self.wrap = "auto"; self.columns = 80; self.base_path = "/clip"
+
+
+class HttpTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        # fake emacsclient: answers the request file with a canned response
+        fake = os.path.join(cls.tmp, "fake-emacsclient")
+        with open(fake, "w") as f:
+            f.write("#!/usr/bin/env python3\nimport sys,json,re\nform=sys.argv[-1]\n"
+                    "req,resp=re.findall(r'\"([^\"]+\\.json)\"',form)[-2:]\n"
+                    "r=json.load(open(req))\n"
+                    "out={'ok':True,'templates':[{'key':'wa','label':'A'}],'default':'wa'} if r['op']=='templates' else "
+                    "{'ok':True,'file':'~/org/clips.org','heading':r['data']['title'],'got':r['data']}\n"
+                    "json.dump(out,open(resp,'w'))\n")
+        os.chmod(fake, 0o755)
+        cfg = s.Config(FakeArgs(cls.tmp, 0, fake))
+        cls.srv = s.make_server(cfg)
+        cls.port = cls.srv.server_address[1]
+        cls.token = cfg.token
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+
+    def req(self, path, body=None, token=True, origin=None, method=None):
+        h = {"Content-Type": "application/json"}
+        if token:
+            h["Authorization"] = "Bearer " + (self.token if token is True else token)
+        if origin:
+            h["Origin"] = origin
+        data = json.dumps(body).encode() if body is not None else None
+        r = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=data, headers=h, method=method)
+        try:
+            with urllib.request.urlopen(r) as resp:
+                return resp.status, dict(resp.headers), json.loads(resp.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            body = e.read()
+            return e.code, dict(e.headers), json.loads(body) if body else {}
+
+    def test_token_file_mode(self):
+        self.assertEqual(os.stat(os.path.join(self.tmp, "token")).st_mode & 0o777, 0o600)
+
+    def test_health_no_auth(self):
+        code, _, body = self.req("/clip/health", token=False)
+        self.assertEqual((code, body["ok"]), (200, True))
+
+    def test_auth_required(self):
+        self.assertEqual(self.req("/templates", token=False)[0], 401)
+        self.assertEqual(self.req("/templates", token="wrong")[0], 401)
+
+    def test_origin(self):
+        code, h, _ = self.req("/templates", origin="chrome-extension://abc")
+        self.assertEqual(code, 200)
+        self.assertEqual(h.get("Access-Control-Allow-Origin"), "chrome-extension://abc")
+        self.assertEqual(self.req("/templates", origin="https://evil.example")[0], 403)
+        self.assertEqual(self.req("/templates", origin="https://evil.example", method="OPTIONS", token=False)[0], 403)
+        self.assertEqual(self.req("/templates", origin="chrome-extension://abc", method="OPTIONS", token=False)[0], 204)
+
+    def test_clip_roundtrip(self):
+        code, _, body = self.req("/clip/clip", {
+            "template": "wa", "mode": "article", "url": "https://example.org/a", "title": "T",
+            "tags": ["a b", "#c"], "content_html": "<h1>H</h1><p>x <a href='/y'>y</a></p>",
+            "highlights": [{"id": "1", "text": "x", "html": "<b>x</b>", "color": "green", "note": "n"},
+                           {"id": "2", "text": "z", "color": "nope"}]})
+        self.assertEqual(code, 200, body)
+        got = body["got"]
+        self.assertEqual(got["content"], "* H\nx [[https://example.org/y][y]]")
+        self.assertEqual(got["tags"], ["a_b", "c"])
+        self.assertEqual([h["org"] for h in got["highlights"]], ["*x*", "z"])
+        self.assertEqual(got["highlights"][1]["color"], "yellow")
+        self.assertEqual(os.listdir(os.path.join(self.tmp, "spool")), [])
+
+    def test_bad_requests(self):
+        self.assertEqual(self.req("/clip", {"title": "no template"})[0], 400)
+        self.assertEqual(self.req("/nope", {})[0], 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
