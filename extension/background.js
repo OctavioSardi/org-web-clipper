@@ -54,7 +54,7 @@ async function extract(tabId, opts = {}) {
 }
 
 // opts.options: the clip options (template defaults + popup overrides), see common.js
-function buildClip(page, { template, title, tags, note, options, destination, inlineHighlights, highlightMarks, mode }) {
+function buildClip(page, { template, title, tags, note, options, destination, inlineHighlights, highlightMarks, mode, fields }) {
   const marks = highlightMarks || (inlineHighlights === true ? 'bold' : inlineHighlights === false ? 'off' : (page.highlight_marks || 'off'));
   const o = { ...OCL_OPTION_DEFAULTS, ...(options || {}) };
   if (mode && !options) o.include_content = { article: 'full', selection: 'selection' }[mode] || 'none';
@@ -75,6 +75,7 @@ function buildClip(page, { template, title, tags, note, options, destination, in
     },
   };
   if (destination && (destination.type === 'file' || destination.type === 'directory')) clip.destination = destination;
+  if (fields && typeof fields === 'object' && Object.keys(fields).length) clip.fields = { ...fields };   // template :fields answers
   if (o.include_content === 'full') clip.content_html = page.content_html;
   if (o.include_content === 'selection') {
     if (page.selection_html) {
@@ -197,7 +198,7 @@ async function setActive(tabId, key) {
   const d = (await chrome.storage.local.get('draft:' + tabId))['draft:' + tabId];
   if (d && d.template !== key) await chrome.storage.local.set({ ['draft:' + tabId]: { ...d, template: key, options: undefined } });
 }
-chrome.tabs.onRemoved.addListener(id => { sessionArea.remove(['active:' + id, 'tags:' + id]).catch(() => {}); });
+chrome.tabs.onRemoved.addListener(id => { sessionArea.remove(['active:' + id, 'tags:' + id, 'fields:' + id]).catch(() => {}); });
 
 // ---- per-tab ad-hoc tags (leader g / phone Tags). null = unset (use template defaults)
 async function getTabTags(tabId) {
@@ -207,6 +208,21 @@ async function getTabTags(tabId) {
 async function setTabTags(tabId, tags, unset) {
   if (unset) await sessionArea.remove('tags:' + tabId);
   else await sessionArea.set({ ['tags:' + tabId]: { set: true, tags: oclMergeTags(tags) } });
+}
+
+// ---- per-tab template field answers (leader e). Used by the next leader clip, then cleared.
+async function getTabFields(tabId) { return (await sessionArea.get('fields:' + tabId))['fields:' + tabId] || null; }
+async function setTabFields(tabId, values) { await sessionArea.set({ ['fields:' + tabId]: values }); }
+async function clearTabFields(tabId) { await sessionArea.remove('fields:' + tabId); }
+
+// what the leader / phone overlay asks: the fields (defaults resolved for this page) and the starting values
+function fieldsPrompt(tpl, page, values) {
+  return { template: tpl.key, label: tpl.label || tpl.key,
+    fields: oclFieldsOf(tpl).map(f => ({ ...f, default: oclFieldDefault(f, page) })), values };
+}
+async function pageForFieldDefaults(tab, tpl) {
+  if (!oclFieldsOf(tpl).some(f => f.default_from)) return {};
+  try { return await extract(tab.id, { highlightMarks: oclHighlightMarks(await oclSettings()) }); } catch (_) { return {}; }
 }
 
 let tagsInflight = null;
@@ -259,7 +275,7 @@ async function pickTemplate(list, def, url, forcedMode) {
 
 // forcedMode: article | selection | bookmark | highlights (overrides the content option)
 // useActive: the tab's active template (leader keys) instead of a mode-matching one
-async function quickClip(tab, forcedMode, useActive) {
+async function quickClip(tab, forcedMode, useActive, given) {
   if (!tab || RESTRICTED.test(tab.url || '')) return { ok: false, error: 'This page cannot be clipped' };
   const s = await oclSettings();
   try {
@@ -276,9 +292,22 @@ async function quickClip(tab, forcedMode, useActive) {
     if (!s.includeHighlights && forcedMode !== 'highlights') options.include_highlights = false;
     const pinned = useActive ? await getTabTags(tab.id) : null;
     const tags = pinned ? oclMergeTags(pinned) : (options.tags || []);
-    const body = buildClip(page, { template: key, tags, options, highlightMarks: marks });
-    await notifyTab(tab.id, `Clipping to Org with ${tpl.label || key}…`);
+    // template fields: defaults (quick clip, context menu), what the leader collected, or ask first
+    let fieldVals = null;
+    if (oclFieldsOf(tpl).length) {
+      const stored = useActive ? await getTabFields(tab.id) : null;
+      const fv = oclFieldValues(tpl, given || (stored && oclCarryFields(stored, tpl)), page);
+      if (fv.missing.length && !tpl.interactive) {
+        if (useActive && !given) return { ok: false, needs_fields: true, ...fieldsPrompt(tpl, page, fv.values) };
+        throw new Error(oclFieldsError(tpl, fv.missing));
+      }
+      fieldVals = fv.values;
+    }
+    const body = buildClip(page, { template: key, tags, options, highlightMarks: marks, fields: fieldVals });
+    const fline = fieldVals ? oclFieldsLine(tpl, fieldVals) : '';
+    await notifyTab(tab.id, `Clipping to Org with ${tpl.label || key}…${fline ? ' (' + fline + ')' : ''}`);
     const res = await clip(body);
+    if (useActive && (res.ok || res.queued)) await clearTabFields(tab.id);
     if (!res.queued) setBadge(tab.id, res.ok);   // queued: the badge shows the queue count
     await notifyTab(tab.id, res.ok ? `${res.notice ? res.notice + '. ' : ''}Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}${res.duplicate ? ' (already filed)' : ''}`
       : res.queued ? res.text : `Clip failed: ${res.error}`, res.ok ? 'ok' : res.queued ? 'warn' : 'err');
@@ -345,11 +374,26 @@ async function leader(tab, action, arg) {
     case 'queue_retry_item': { const r = await oclQueueAction({ action: 'retry', id: arg }); return { ...r, text: oclQueueText(r) }; }
     case 'queue_retry': { const r = await oclQueueAction({ action: 'retry_all' }); return { ...r, text: oclQueueText(r) }; }
     case 'queue_discard': return oclQueueAction({ action: 'discard', id: arg });
-    case 'clip_full': return quickClip(tab, 'article', true);
-    case 'clip_selection': return quickClip(tab, 'selection', true);
-    case 'clip_link': return quickClip(tab, 'bookmark', true);
-    case 'clip_highlights': return quickClip(tab, 'highlights', true);
-    case 'clip': return quickClip(tab, null, true);
+    case 'fields_state': {
+      const key = await activeTemplate(tab, t);
+      const tpl = find(key) || {};
+      if (!oclFieldsOf(tpl).length) return { ok: false, error: `Template “${tpl.label || key}” has no fields` };
+      const page = await pageForFieldDefaults(tab, tpl);
+      const stored = await getTabFields(tab.id);
+      return { ok: true, ...fieldsPrompt(tpl, page, oclFieldValues(tpl, stored && oclCarryFields(stored, tpl), page).values) };
+    }
+    case 'fields_set': {
+      const key = await activeTemplate(tab, t);
+      const tpl = find(key) || {};
+      const fv = oclFieldValues(tpl, arg && arg.values, await pageForFieldDefaults(tab, tpl));
+      await setTabFields(tab.id, fv.values);
+      return { ok: true, text: oclFieldsLine(tpl, fv.values) ? 'Fields: ' + oclFieldsLine(tpl, fv.values) : 'Fields set' };
+    }
+    case 'clip_full': return quickClip(tab, 'article', true, arg && arg.fields);
+    case 'clip_selection': return quickClip(tab, 'selection', true, arg && arg.fields);
+    case 'clip_link': return quickClip(tab, 'bookmark', true, arg && arg.fields);
+    case 'clip_highlights': return quickClip(tab, 'highlights', true, arg && arg.fields);
+    case 'clip': return quickClip(tab, null, true, arg && arg.fields);
     case 'preview': {
       const key = await activeTemplate(tab, t);
       const tpl = find(key) || {};
@@ -358,16 +402,20 @@ async function leader(tab, action, arg) {
       const page = await extract(tab.id, { highlightMarks: marks });
       const options = oclTemplateOptions(tpl);
       if (page.selection_html && options.include_content === 'full' && tpl.mode === 'selection') options.include_content = 'selection';
-      let body;
+      let body, fv = { values: {}, missing: [] };
       try {
         const pinned = await getTabTags(tab.id);
-        body = buildClip(page, { template: key, tags: pinned || options.tags || [], options, highlightMarks: marks });
+        const stored = await getTabFields(tab.id);
+        fv = oclFieldValues(tpl, stored && oclCarryFields(stored, tpl), page);
+        body = buildClip(page, { template: key, tags: pinned || options.tags || [], options, highlightMarks: marks,
+          fields: oclFieldsOf(tpl).length ? fv.values : null });
       } catch (e) { return { ok: false, error: e.message }; }
       const res = await oclFetch('/convert', { method: 'POST', body, timeoutMs: 15000 });
       if (!res.ok) return res;
       const p = res.payload || {};
       const parts = [`#+template: ${tpl.label || key} (${key})`, `#+target: ${oclTemplateTarget(tpl) || '?'}`, `* ${p.title || page.title}`, p.url ? `  ${p.url}` : ''];
       if (body.notice) parts.push('# ' + body.notice);
+      if (oclFieldsOf(tpl).length) parts.push(`#+fields: ${oclFieldsLine(tpl, fv.values) || '(none)'}${fv.missing.length ? '   ← needs: ' + fv.missing.map(f => f.label).join(', ') : ''}`);
       if (p.selection) parts.push(p.selection);
       if (p.content) parts.push(p.content);
       if ((p.highlights || []).length) parts.push(p.highlights.map(h => `#+begin_quote\n${h.org}\n#+end_quote${h.note ? '\n- ' + h.note : ''}`).join('\n'));

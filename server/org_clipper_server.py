@@ -39,7 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 HERE = Path(__file__).resolve().parent
 DEFAULT_ELISP = (HERE.parent / "emacs" / "org-clipper.el")
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "org-clipper"
@@ -486,6 +486,31 @@ def _s(v, limit=20000) -> str:
     return v[:limit]
 
 
+FIELD_ID_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,39}\Z")
+FIELD_VALUE_LIMIT = 4000
+FIELDS_MAX = 30
+
+
+def clean_fields(raw) -> dict:
+    """Template field values from the browser: {id: text}.
+
+    Ids and values are data, never Lisp: ids must look like identifiers, values
+    are plain strings (no NULs, capped), anything else is dropped.  Whether an
+    id belongs to the template is Emacs's call (it knows the template)."""
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for k, v in raw.items():
+        if len(out) >= FIELDS_MAX:
+            break
+        if not isinstance(k, str) or not FIELD_ID_RE.match(k):
+            continue
+        if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+            continue
+        out[k] = _s(v, FIELD_VALUE_LIMIT).replace("\x00", "")
+    return out
+
+
 def build_payload(body: dict, cfg: "Config") -> dict:
     url = _s(body.get("url"), 4000)
     if url and urlsplit(url).scheme not in ("http", "https", "file"):
@@ -502,6 +527,9 @@ def build_payload(body: dict, cfg: "Config") -> dict:
                    for t in tags if isinstance(t, str) and t.strip()][:50]
     out["template"] = _s(body.get("template"), 100)
     out["clip_id"] = clean_clip_id(body.get("clip_id"))
+    fields = clean_fields(body.get("fields"))
+    if fields:
+        out["fields"] = fields
     ih = body.get("inline_highlights")
     mark_as = "org" if ih == "org" else ("strong" if ih in (True, "bold", "strong") else "unwrap")
     opts = clean_options(body.get("options"))

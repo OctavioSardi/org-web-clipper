@@ -4,6 +4,7 @@ const send = (msg) => chrome.runtime.sendMessage(msg);
 const BOOL_OPTS = ['include_highlights', 'include_colors', 'color_as_tags', 'reader_tag'];
 let tabId = null, page = null, tpls = [], tplData = {}, settings = null, hlMode = false;
 let tplOpts = { ...OCL_OPTION_DEFAULTS }, draft = null, tagsDirty = false, destCache = null;
+let fieldTouched = {};   // template fields the user typed or picked (the rest follow the defaults)
 let userPicked = false, activeKey = '', retryTimer = null, retryN = 0, loading = null;
 const RETRY_MS = [1000, 2000, 3000, 5000]; // then every 5 s while the popup is open
 
@@ -181,6 +182,10 @@ async function onTemplate(initial) {
     const pinned = (await send({ type: 'getTabTags', tabId })) || {};
     $('tags').value = oclMergeTags(tplOpts.tags, pinned.tags || []).join(' ');
   }
+  // template fields: a draft's answers, or the ones already typed that still fit this template
+  if (initial && draft && draft.fields) fieldTouched = oclCarryFields(draft.fields, t);
+  else fieldTouched = oclCarryFields(fieldTouched, t);
+  renderFields();
   updateTagsHint();
   describeDest();
   if (initial && draft && draft.dest) setDestination(draft.dest);
@@ -320,13 +325,69 @@ function currentClip() {
     options: getOptions(),
     destination: getDestination(),
     highlightMarks: $('hlMarks').value,
+    fields: oclFieldsOf(currentTpl()).length ? fieldValues().values : undefined,
   };
+}
+
+// ---- template fields ----------------------------------------------------------
+function fieldValues() {
+  const tpl = currentTpl();
+  const given = {};
+  for (const f of oclFieldsOf(tpl)) {
+    const c = document.querySelector(`#fieldsList [data-fid="${f.id}"]`);
+    if (c) given[f.id] = c.value;
+  }
+  return oclFieldValues(tpl, given, page);
+}
+function renderFields() {
+  const tpl = currentTpl();
+  const fs = oclFieldsOf(tpl);
+  const box = $('fieldsBox'), list = $('fieldsList');
+  list.replaceChildren();
+  box.hidden = !fs.length;
+  if (!fs.length) return;
+  for (const f of fs) {
+    const wrap = document.createElement('label'); wrap.className = 'ff'; wrap.dataset.fwrap = f.id;
+    const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = f.label;
+    if (f.required) { const r = document.createElement('span'); r.className = 'req'; r.textContent = ' *'; lbl.append(r); }
+    let c;
+    const def = oclFieldDefault(f, page);
+    const val = Object.prototype.hasOwnProperty.call(fieldTouched, f.id) ? fieldTouched[f.id] : def;
+    if (f.choices.length) {
+      c = document.createElement('select');
+      const none = document.createElement('option'); none.value = ''; none.textContent = f.required ? 'Choose…' : '(none)'; c.append(none);
+      for (const ch of f.choices) { const o = document.createElement('option'); o.value = ch; o.textContent = ch; c.append(o); }
+      c.value = f.choices.includes(val) ? val : '';
+    } else if (f.multiline) {
+      c = document.createElement('textarea'); c.rows = 3; c.value = val;
+    } else {
+      c = document.createElement('input'); c.type = 'text'; c.value = val; c.spellcheck = false; c.autocomplete = 'off';
+    }
+    c.dataset.fid = f.id;
+    c.addEventListener('input', () => { fieldTouched[f.id] = c.value; wrap.classList.remove('bad'); saveDraft(); });
+    c.addEventListener('change', () => { fieldTouched[f.id] = c.value; wrap.classList.remove('bad'); saveDraft(); });
+    wrap.append(lbl, c);
+    if (def && !f.choices.length) { const sm = document.createElement('small'); sm.className = 'dflt'; sm.textContent = 'default: ' + def; wrap.append(sm); }
+    list.append(wrap);
+  }
+}
+// -> true when every required field has a value; otherwise marks and focuses the first missing one
+function checkFields() {
+  const { missing } = fieldValues();
+  document.querySelectorAll('#fieldsList .ff.bad').forEach(w => w.classList.remove('bad'));
+  if (!missing.length || (currentTpl() && currentTpl().interactive)) return true;
+  for (const f of missing) { const w = document.querySelector(`#fieldsList [data-fwrap="${f.id}"]`); if (w) w.classList.add('bad'); }
+  const first = document.querySelector(`#fieldsList [data-fid="${missing[0].id}"]`);
+  if (first) first.focus();
+  msg('Fill in: ' + missing.map(f => f.label).join(', '), 'err');
+  return false;
 }
 
 async function doClip() {
   if (!page || $('template').disabled) return;
   const dest = getDestination();
   if (dest && !dest.path) { msg('Pick a destination file or folder (or use the template default).', 'err'); return; }
+  if (!checkFields()) return;
   $('clip').disabled = true;
   msg('Clipping…');
   try {
@@ -362,6 +423,7 @@ async function doPreview() {
   const p = res.payload;
   const parts = [];
   if (built.clip.notice) parts.push('# ' + built.clip.notice);
+  if (built.clip.fields) parts.push('# fields\n' + oclFieldsOf(currentTpl()).map(f => `- ${f.label}: ${built.clip.fields[f.id] || '(empty)'}`).join('\n'));
   if (p.selection) parts.push('# selection\n' + p.selection);
   if (p.content) parts.push('# content\n' + p.content);
   if (p.highlights.length) parts.push('# highlights\n' + p.highlights.map(h => `- [${label(h.color)}] ${h.org}${h.note ? '\n  - ' + h.note : ''}`).join('\n'));
@@ -382,7 +444,7 @@ function saveDraft() {
   if (!page || !tabId) return;
   chrome.storage.local.set({ ['draft:' + tabId]: {
     url: page.url, template: $('template').value, title: $('title').value, tags: $('tags').value, tagsDirty,
-    note: $('note').value, options: getOptions(), dest: getDestination() } });
+    note: $('note').value, options: getOptions(), dest: getDestination(), fields: { ...fieldTouched } } });
 }
 
 async function pinSite() {
@@ -588,6 +650,7 @@ const POPUP_KEYS = {
   P: () => pinSite(), r: () => { retryN = 0; loadTemplates(true); },
   j: () => moveFocus(1), k: () => moveFocus(-1), ArrowDown: () => moveFocus(1), ArrowUp: () => moveFocus(-1),
   i: () => $('title').focus(), g: () => $('tags').focus(), n: () => $('note').focus(),
+  e: () => { const c = document.querySelector('#fieldsList [data-fid]'); if (c) c.focus(); else msg('This template has no fields', ''); },
   h: () => $('hlToggle').click(), m: () => $('hlSel').click(), v: () => toggleReader(),
   q: () => toggleQueueList(),
   c: () => doClip(), Enter: () => doClip(), p: () => doPreview(), o: () => chrome.runtime.openOptionsPage(),

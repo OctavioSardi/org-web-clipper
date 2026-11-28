@@ -406,7 +406,13 @@
     .wk .chip button { border: 0; background: none; color: var(--dim); cursor: pointer; padding: 0 2px; font: inherit; }
     .wk .chip button:hover { color: var(--red); }
     .wk .hint { color: var(--dim); font-size: 11px; margin-top: 4px; }
+    .wk .fl { display: grid; gap: 4px; margin-top: 4px; } .wk .fl label { color: var(--dim); font-size: 11px; margin-top: 4px; }
+    .wk select { width: 100%; background: var(--bg0); color: var(--fg); border: 1px solid var(--blue); border-radius: 5px; padding: 6px 8px; font: inherit; }
+    .wk .btns { display: flex; gap: 8px; margin-top: 8px; }
+    .wk .btns button { background: var(--bg1); color: var(--fg); border: 0; border-radius: 5px; padding: 6px 14px; cursor: pointer; font: inherit; }
+    .wk .btns button.go { background: var(--accent); color: var(--on-accent); font-weight: 700; }
     @media (pointer: coarse) {
+      .wk .btns button, .wk select { min-height: 44px; font-size: 16px; } .wk .btns { flex-wrap: wrap; } .wk .btns button { flex: 1 1 30%; }
       .wk li.q button, .wk .hd button { min-height: 44px; min-width: 44px; } .wk li.q { padding: 6px 8px; }
       .wk .hd { flex-wrap: wrap; } .wk .hd .st { display: none; } .wk .hd button { margin-left: auto; }
       .wk ul { max-height: min(300px, 50vh); }
@@ -528,26 +534,26 @@
   // highlighter is on, and never while focus is in something you type into.
   let keySettings = { leader: 'Alt+Shift+Space', keymap: {} };
   let leaderCombo = null, keymap = {}, keyByChar = {};
-  let wkMode = null; // null | 'menu' | 'pick' | 'preview' | 'queue' | 'tags'
+  let wkMode = null; // null | 'menu' | 'pick' | 'preview' | 'queue' | 'tags' | 'fields'
   let wkState = { templates: [], active: '', text: '', state: '' };
   let pickSel = 0, pickList = [];
 
   const KM_DEFAULTS = { toggle_highlighter: 'h', highlight_selection: 'y', annotate: 'a', delete_highlight: 'd',
     clip_full: 'f', clip_selection: 's', clip_link: 'l', clip_highlights: 'H', next_template: 't', prev_template: 'T',
     pick_template: '/', pin_template: 'P', clip: 'c', preview: 'p', options: 'o', open_popup: 'O', toggle_reader: 'r',
-    queue: 'q', queue_retry: 'Q', edit_tags: 'g', clear_tags: 'G' };
+    queue: 'q', queue_retry: 'Q', edit_tags: 'g', clear_tags: 'G', edit_fields: 'e' };
   const KM_LABELS = { toggle_highlighter: 'highlighter on/off', highlight_selection: 'highlight selection',
     annotate: 'annotate last highlight', delete_highlight: 'delete hovered / last', clip_full: 'full page',
     clip_selection: 'selection', clip_link: 'link only', clip_highlights: 'highlights only', next_template: 'next template',
     prev_template: 'previous template', pick_template: 'pick template…', pin_template: 'pin to this site',
     clip: 'clip (template settings)', preview: 'preview Org', options: 'options', open_popup: 'popup',
     toggle_reader: 'reader view on/off', queue: 'offline queue…', queue_retry: 'retry queued clips now',
-    edit_tags: 'tags for this tab…', clear_tags: 'clear tab tags' };
+    edit_tags: 'tags for this tab…', clear_tags: 'clear tab tags', edit_fields: 'template fields…' };
   const HL_ACTIONS = ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight'];
   const GROUPS = [['Highlight', ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight']],
     ['Clip as', ['clip_full', 'clip_selection', 'clip_link', 'clip_highlights', 'clip']],
     ['Template', ['next_template', 'prev_template', 'pick_template', 'pin_template']],
-    ['Tags', ['edit_tags', 'clear_tags']],
+    ['Tags & fields', ['edit_tags', 'clear_tags', 'edit_fields']],
     ['Reader', ['toggle_reader']],
     ['Queue', ['queue', 'queue_retry']],
     ['Other', ['preview', 'options', 'open_popup']]];
@@ -794,6 +800,196 @@
     renderTags();
   }
 
+  // ---- template fields overlay: leader e, or whenever a leader / phone clip needs answers.
+  // Keyboard: one field at a time (type, or ↑↓ / j k / C-n C-p on a choice list), Enter next, Tab the default,
+  // Alt+Enter defaults for the rest, Backspace on an empty box goes back, Esc / C-g cancels.
+  // Touch: one full-width form with native selects.
+  let fSpec = null, fVals = {}, fIdx = 0, fPending = null, fForm = false, fSel = 0, fRange = null;
+  const coarsePointer = () => (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  const fClean = (f, v) => { v = String(v == null ? '' : v); v = f.multiline ? v.trim() : v.replace(/\s*[\r\n]+\s*/g, ' ').trim(); return v.slice(0, 4000); };
+  const fDefault = (f) => (f.choices.length && f.default && !f.choices.includes(f.default)) ? '' : (f.default || '');
+  function fChoiceList(f, q) {
+    const needle = String(q || '').toLowerCase();
+    const items = [];
+    if (!f.required && !needle) items.push({ v: '', label: '(none)' });
+    for (const c of f.choices) if (!needle || c.toLowerCase().includes(needle)) items.push({ v: c, label: c });
+    return items;
+  }
+  async function openFields(r, pending, opts) {
+    // focusing an input clears the page selection, and a "clip selection" still needs it: keep it, put it back before clipping
+    try { const sel = getSelection(); fRange = sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0).cloneRange() : null; } catch (_) { fRange = null; }
+    const u = ensureUI();
+    wkMode = 'fields';
+    u.wk.classList.remove('hidden');
+    if (!r || !r.fields) {
+      u.wk.replaceChildren(el('div', 'hd', 'Fields…'));
+      r = await bg('fields_state');
+      if (wkMode !== 'fields') return;
+      if (!r || !r.ok) { closeLeader(); toast((r && r.error) || 'No fields', 'err'); return; }
+    }
+    fSpec = { ...r, fields: (r.fields || []).map(f => ({ ...f, choices: f.choices || [] })) };
+    fVals = { ...(r.values || {}) };
+    fIdx = 0; fPending = pending || null;
+    fForm = !!(opts && opts.form) || coarsePointer();
+    if (!fSpec.fields.length) { closeLeader(); return; }
+    if (fForm) renderFieldsForm(); else renderFieldStep();
+  }
+  function fieldsHeader(sub, hint) {
+    const hd = el('div', 'hd');
+    hd.append(el('b', '', 'Fields · ' + fSpec.label), el('span', 'tp', sub), el('span', 'st', hint));
+    const x = el('button', '', '✕'); x.title = 'Cancel (nothing is clipped)'; x.addEventListener('click', () => cancelFields());
+    hd.append(x);
+    return hd;
+  }
+  function renderFieldStep() {
+    const wk = ensureUI().wk;
+    const f = fSpec.fields[fIdx], n = fSpec.fields.length;
+    wk.replaceChildren();
+    wk.append(fieldsHeader(`${f.label}${f.required ? ' *' : ''}  (${fIdx + 1}/${n})`,
+      f.choices.length ? '↑↓ j/k move · Enter pick · Tab default · Esc cancel' : 'Enter next · Tab default · Esc cancel'));
+    const input = el('input');
+    input.spellcheck = false; input.autocomplete = 'off';
+    input.placeholder = f.choices.length ? 'type to filter' : (f.default ? 'default: ' + f.default : f.label);
+    input.value = f.choices.length ? '' : (fVals[f.id] || '');
+    input.addEventListener('keydown', onFieldKey);
+    input.addEventListener('input', () => fieldHint(''));
+    if (f.choices.length) {
+      input.addEventListener('input', () => { fSel = 0; renderFieldChoices(input.value); });
+      const cur = fVals[f.id] || '';
+      const i0 = fChoiceList(f, '').findIndex(x => x.v === cur);
+      fSel = Math.max(0, i0);
+    }
+    wk.append(input);
+    if (f.choices.length) wk.append(el('ul'));
+    const hint = el('div', 'hint');
+    hint.textContent = (f.required ? 'Required. ' : 'Optional. ') + (fDefault(f) ? `Default: ${fDefault(f)}. ` : '') + 'Alt+Enter: defaults for the rest.';
+    hint.dataset.base = hint.textContent;
+    wk.append(hint);
+    if (f.choices.length) renderFieldChoices('');
+    setTimeout(() => { input.focus(); input.select(); }, 0);
+  }
+  function renderFieldChoices(q) {
+    const f = fSpec.fields[fIdx];
+    const ul = ensureUI().wk.querySelector('ul'); if (!ul) return;
+    const list = fChoiceList(f, q);
+    fSel = Math.max(0, Math.min(fSel, list.length - 1));
+    ul.replaceChildren();
+    list.forEach((it, i) => {
+      const li = el('li', i === fSel ? 'on' : '');
+      li.append(el('span', '', it.label));
+      if (it.v && it.v === fDefault(f)) li.append(el('span', 'tg', 'default'));
+      li.addEventListener('click', () => acceptField(it.v));
+      ul.append(li);
+    });
+    if (!list.length) ul.append(el('li', '', 'no match (Backspace to clear)'));
+    const on = ul.querySelector('li.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+  }
+  function fieldHint(text, bad) {
+    const h = ensureUI().wk.querySelector('.hint'); if (!h) return;
+    h.textContent = text || h.dataset.base || ''; h.style.color = bad ? 'var(--red)' : '';
+  }
+  function onFieldKey(e) {
+    e.stopPropagation();
+    const f = fSpec.fields[fIdx];
+    const input = e.target, k = e.key;
+    const list = f.choices.length ? fChoiceList(f, input.value) : null;
+    const letter = k.length === 1 ? k.toLowerCase() : '';
+    const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+    const bare = list && !input.value && plain && !f.choices.some(c => c.toLowerCase().startsWith(letter));   // j/k only when no choice starts with it
+    const down = k === 'ArrowDown' || (e.ctrlKey && (k === 'n' || k === 'j')) || (bare && k === 'j');
+    const up = k === 'ArrowUp' || (e.ctrlKey && (k === 'p' || k === 'k')) || (bare && k === 'k');
+    if (down || up) {
+      e.preventDefault();
+      if (list) { fSel = Math.max(0, Math.min(list.length - 1, fSel + (down ? 1 : -1))); renderFieldChoices(input.value); }
+    } else if (k === 'Enter' && (e.altKey || e.ctrlKey || e.metaKey)) {
+      e.preventDefault(); fieldsRestDefaults();
+    } else if (k === 'Enter') {
+      e.preventDefault();
+      if (list) { if (list[fSel]) acceptField(list[fSel].v); } else acceptField(input.value);
+    } else if (k === 'Tab' && !e.shiftKey) {
+      e.preventDefault(); acceptField(fDefault(f));
+    } else if ((k === 'Tab' && e.shiftKey) || (k === 'Backspace' && !input.value && fIdx > 0)) {
+      e.preventDefault(); if (fIdx > 0) { fIdx--; renderFieldStep(); }
+    } else if (k === 'Escape' || (e.ctrlKey && k === 'g')) {
+      e.preventDefault(); cancelFields();
+    }
+  }
+  function acceptField(v) {
+    const f = fSpec.fields[fIdx];
+    v = fClean(f, v);
+    if (f.required && !v) { fieldHint(`${f.label} is required: ${f.choices.length ? 'pick one' : 'type a value'} (Esc cancels)`, true); return; }
+    fVals[f.id] = v;
+    if (fIdx < fSpec.fields.length - 1) { fIdx++; renderFieldStep(); } else finishFields();
+  }
+  function fieldsRestDefaults() {
+    for (let i = fIdx; i < fSpec.fields.length; i++) {
+      const f = fSpec.fields[i];
+      const v = fClean(f, fDefault(f));
+      if (f.required && !v) { fIdx = i; renderFieldStep(); fieldHint(`${f.label} is required and has no default`, true); return; }
+      fVals[f.id] = v;
+    }
+    finishFields();
+  }
+  function renderFieldsForm() {
+    const wk = ensureUI().wk;
+    wk.replaceChildren();
+    wk.append(fieldsHeader(fPending ? 'needed for this clip' : 'for the next clip from this tab', ''));
+    const body = el('div', 'fl');
+    const ctrls = {};
+    for (const f of fSpec.fields) {
+      const lab = el('label', '', f.label + (f.required ? ' *' : ''));
+      let c;
+      if (f.choices.length) {
+        c = el('select');
+        c.append(Object.assign(el('option', '', f.required ? 'Choose…' : '(none)'), { value: '' }));
+        for (const ch of f.choices) c.append(Object.assign(el('option', '', ch), { value: ch }));
+        c.value = f.choices.includes(fVals[f.id]) ? fVals[f.id] : '';
+      } else {
+        c = el('input'); c.value = fVals[f.id] || ''; c.placeholder = f.default ? 'default: ' + f.default : '';
+        c.spellcheck = false; c.autocomplete = 'off';
+      }
+      c.dataset.id = f.id; ctrls[f.id] = c;
+      c.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') { e.preventDefault(); cancelFields(); }
+        else if (e.key === 'Enter' && c.tagName === 'INPUT') { e.preventDefault(); submit(false); }
+      });
+      body.append(lab, c);
+    }
+    const msgEl = el('div', 'hint', '');
+    const btns = el('div', 'btns');
+    const go = el('button', 'go', fPending ? 'Clip' : 'Save'); go.addEventListener('click', () => submit(false));
+    const dfl = el('button', '', 'Use defaults'); dfl.addEventListener('click', () => submit(true));
+    const cancel = el('button', '', 'Cancel'); cancel.addEventListener('click', () => cancelFields());
+    btns.append(go, dfl, cancel);
+    wk.append(body, msgEl, btns);
+    function submit(useDefaults) {
+      for (const f of fSpec.fields) {
+        const v = fClean(f, useDefaults ? fDefault(f) : ctrls[f.id].value);
+        if (f.required && !v) {
+          msgEl.textContent = useDefaults ? `${f.label} is required and has no default` : `${f.label} is required`;
+          msgEl.style.color = 'var(--red)'; ctrls[f.id].focus(); return;
+        }
+        fVals[f.id] = v;
+      }
+      finishFields();
+    }
+    const first = fSpec.fields.find(f => f.required && !fVals[f.id]) || fSpec.fields[0];
+    setTimeout(() => ctrls[first.id].focus(), 0);
+  }
+  function cancelFields() { closeLeader(); toast('Fields cancelled: nothing clipped', ''); }
+  async function finishFields() {
+    const values = { ...fVals }, pending = fPending;
+    closeLeader();
+    if (pending) {
+      if (fRange) { try { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(fRange); } catch (_) { /* gone */ } }
+      await bg(pending, { fields: values });   // the background toasts the result
+      return;
+    }
+    const r = await bg('fields_set', { values });
+    toast(r.text || 'Fields set', r.ok ? 'ok' : 'err');
+  }
+
   // ---- offline queue overlay (leader q): j/k move, Enter retry, R retry all, x x discard, Esc close
   let qItems = [], qSel = 0, qArmed = '';
   function ago(ms) {
@@ -915,6 +1111,7 @@
         if (!wkState.templates.length) { const r = await bg('state'); if (r.ok) { wkState = { templates: r.templates, active: r.active, text: r.text, state: r.state }; renderPick(''); } }
         return;
       case 'edit_tags': return openTags();
+      case 'edit_fields': return openFields(null, null);
       case 'clear_tags': {
         const r = await bg('tags_clear');
         toast(r.text || 'Tags cleared', r.ok ? 'ok' : 'err');
@@ -933,6 +1130,7 @@
       }
       default: {
         const r = await bg(a);
+        if (r.needs_fields) return openFields(r, a);   // the template asks something first
         if (!r.ok && r.error && !/^clip/.test(a)) toast(r.error, 'err');
         else if (r.ok && r.text) toast(r.text, 'ok');
       }
@@ -953,7 +1151,7 @@
     const a = !e.ctrlKey && !e.altKey && !e.metaKey && keyByChar[k];
     if (!a) { toast(`${k === ' ' ? 'Space' : k} is not bound (Esc closes)`, 'err'); return; }
     if (STAY_OPEN.has(a)) { runAction(a).then(() => { if (wkMode === 'menu') renderMenu(); }); return; }
-    if (a !== 'pick_template' && a !== 'preview' && a !== 'queue' && a !== 'edit_tags') closeLeader();
+    if (a !== 'pick_template' && a !== 'preview' && a !== 'queue' && a !== 'edit_tags' && a !== 'edit_fields') closeLeader();
     runAction(a);
   }
 
@@ -964,7 +1162,7 @@
       if (wkMode) closeLeader(); else openLeader();
       return;
     }
-    if (wkMode === 'pick' || wkMode === 'tags') return; // the overlay input handles its own keys
+    if (wkMode === 'pick' || wkMode === 'tags' || wkMode === 'fields') return; // the overlay input handles its own keys
     if (wkMode) { onLeaderKey(e); return; }
     // The annotation pop lives in a closed shadow root: event.target / activeElement
     // are retargeted to the host, so isTyping() cannot see the textarea. While it is
@@ -1024,7 +1222,7 @@
       case 'ocl:toast': toast(msg.text, msg.kind || ''); reply({ ok: true }); break;
       case 'ocl:leader': if (wkMode) closeLeader(); else openLeader(); reply({ ok: true }); break;
       case 'ocl:keystate': reply({ wkMode, mode, color, leader: keySettings.leader, queueItems: wkMode === 'queue' ? qItems.length : 0,
-        tags: tagSet.slice(), toast: (ui && !ui.tst.classList.contains('hidden')) ? ui.tst.textContent : '' }); break;
+        tags: tagSet.slice(), fields: wkMode === 'fields' ? { idx: fIdx, form: fForm, values: { ...fVals } } : null, toast: (ui && !ui.tst.classList.contains('hidden')) ? ui.tst.textContent : '' }); break;
       default: return false;
     }
     return false;
@@ -1032,12 +1230,13 @@
 
   window.__orgClipperHL = { exportHighlights, highlightSelection, setMode, toast, count: () => highlights.length, pageKey,
     setRoot, isOn: () => mode, colors: COLORS, color: () => color, setColor: (c) => { if (COLORS.includes(c)) { color = c; renderBar(); } },
-    openEditor, editorOpen: () => !!ui && !ui.pop.classList.contains('hidden'), openQueue, openTags,
+    openEditor, editorOpen: () => !!ui && !ui.pop.classList.contains('hidden'), openQueue, openTags, openFields,
     keys: () => ({ wkMode, mode, color, active: wkState.active, text: wkState.text }),
     // test hook: the key-menu panel lives in a closed shadow root
     _panel: () => (ui && !ui.wk.classList.contains('hidden')) ? { text: ui.wk.textContent,
       buttons: [...ui.wk.querySelectorAll('button')].map(b => ({ text: b.textContent, rect: b.getBoundingClientRect().toJSON() })),
-      items: [...ui.wk.querySelectorAll('li.q')].map(l => l.querySelector('.ti').textContent) } : null,
+      items: [...ui.wk.querySelectorAll('li.q')].map(l => l.querySelector('.ti').textContent),
+      inputs: [...ui.wk.querySelectorAll('input, select')].map(i => i.value) } : null,
     _toast: () => (ui && !ui.tst.classList.contains('hidden')) ? { text: ui.tst.textContent, kind: ui.tst.className } : null };
 
   load().then(() => {

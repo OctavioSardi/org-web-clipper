@@ -2,7 +2,7 @@
 
 Designs for the next features, written against **v0.4.1** (`8aeda59`). This is
 not a schedule: nothing below is implemented until a version is started.
-**0.5.0 (offline queue) and 0.5.1 (per-clip tags) are done**, see [CHANGELOG.md](CHANGELOG.md); the other
+**0.5.0 (offline queue), 0.5.1 (per-clip tags) and 0.6.0 (template fields) are done**, see [CHANGELOG.md](CHANGELOG.md); the other
 sections are still designs.
 
 Today a clip is: the extension builds a JSON payload (template, title, tags,
@@ -21,7 +21,7 @@ was the blank-dropdown bug in 0.3).
 |---|---|---|---|
 | **0.5.0** ✅ done | [Offline queue](#1-offline-queue-v050) | Unblocks clipping on a phone or when the VPS / Emacs is down; later features can retry on the same path | Medium |
 | **0.5.1** ✅ done | [Per-clip tags](#2-per-clip-tags-v051) | Small, useful immediately (especially leader / highlights-only clips). Can join 0.5.0 if the queue stays on track | Small–medium |
-| **0.6.0** | [Template fields at clip time](#3-template-fields-at-clip-time-v060) | Reuses the prompt / input patterns from tags; a bigger UX surface | Medium–large |
+| **0.6.0** ✅ done | [Template fields at clip time](#3-template-fields-at-clip-time-v060) | Reuses the prompt / input patterns from tags; a bigger UX surface | Medium–large |
 | **0.7.0** | [Images saved locally](#4-images-saved-locally-v070) | Largest and most security-sensitive (downloads, allowed roots, VPS, Syncthing). Benefits from a working queue | Large |
 
 0.5.1 is a follow-up, not a blocker: if tags are ready in the same window as
@@ -279,7 +279,16 @@ follow-up release if 0.5.0 is already long; otherwise the same train.
 
 ---
 
-## 3. Template fields at clip time (v0.6.0)
+## 3. Template fields at clip time (v0.6.0) — ✅ done
+
+> **Shipped in 0.6.0.** This section is the original design; what was built is in
+> README → *Template fields*. Differences: the answer syntax is
+> `%(org-clipper :var "id")` (alias `:field`); `:default` takes a string or one of
+> `:title :url :site :domain :author :description :published`; `:multiline t` was
+> added; interactive templates never block on a required field; the leader keeps
+> the page selection while it asks; leader `e` stores answers for the next leader
+> clip from that tab (cleared after use). Also found and fixed on the way: the
+> phone *Clip* button had stopped working in 0.5.1.
 
 ### Goal / user story
 

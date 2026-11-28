@@ -2,7 +2,7 @@
 
 ;; Copyright (C) 2026 Octavio
 ;; Author: Octavio
-;; Version: 0.5.1
+;; Version: 0.6.0
 ;; Package-Requires: ((emacs "29.1") (org "9.6"))
 ;; Keywords: outlines, hypermedia, convenience
 ;; SPDX-License-Identifier: MIT
@@ -58,6 +58,17 @@ PLIST may contain:
   :sites        list of site patterns that preselect this template in
                 the popup: a domain (\"wikipedia.org\"), a URL glob
                 (\"https://github.com/*/issues/*\") or a /regex/.
+  :fields       questions asked in the browser at clip time (popup form,
+                leader step-through, phone form): a list of
+                (ID LABEL [:choices (\"a\" \"b\")] [:default STRING-OR-:title]
+                          [:required t] [:multiline t]).
+                Read the answers in the capture template with
+                %(org-clipper :var \"ID\").  Quick clips and the context menu
+                use the defaults and never ask; a :required field with no
+                default makes them fail with a clear message.  Example:
+                  :fields ((status \"Status\" :choices (\"to-read\" \"reading\")
+                                  :default \"to-read\")
+                           (why \"Why clip this?\"))
 Clip options (defaults for the popup toggles, which can override them
 per clip; see `org-clipper-template-defaults'):
   :include-content     `full', `selection', `none' or `auto' (from :mode)
@@ -438,6 +449,7 @@ See `org-clipper' for the list of fields."
      (let ((val (org-clipper-field (nth 0 args))))
        (if (string-empty-p (string-trim val)) ""
          (concat (or (nth 1 args) "") val (or (nth 2 args) "")))))
+    ((or :var :field) (org-clipper--var (car args)))
     (_ (user-error "org-clipper: unknown field %S" field))))
 
 ;;;###autoload
@@ -465,10 +477,148 @@ Fields:
   :annotations          only annotated highlights: - /quote/ :: note
   :highlight-count
   :section TITLE FIELD [LEVEL] heading TITLE + FIELD, or \"\" if FIELD is empty
-  :if FIELD PREFIX [SUFFIX]      PREFIX FIELD SUFFIX, or \"\" if FIELD is empty"
+  :if FIELD PREFIX [SUFFIX]      PREFIX FIELD SUFFIX, or \"\" if FIELD is empty
+  :var ID               value of the template's :fields entry ID, as typed or
+                        chosen in the browser (default when skipped); \"\" if the
+                        template has no such field"
   (let ((s (apply #'org-clipper-field field args)))
     (when org-clipper-data (org-capture-put :org-clipper t))
     (org-clipper--protect s)))
+
+;;;; Template fields (asked in the browser at clip time)
+
+;; A template can declare :fields; the extension fetches them with the
+;; templates and asks for the values in its popup, its leader menu or its phone
+;; form.  The values travel in the clip as {id: text}: data, never Lisp.  A
+;; template reads them with %(org-clipper :var "id").
+
+(defconst org-clipper--reserved-field-ids
+  '("title" "tags" "note" "url" "author" "site" "domain" "published"
+    "description" "image" "lang" "mode" "content" "selection" "highlights"
+    "template" "options" "destination" "words" "clip-id" "clip_id" "fields"
+    "date" "time" "link" "body" "properties")
+  "Field ids a template may not use: they name built-in clip data.")
+
+(defconst org-clipper--default-from
+  '(:title :url :site :domain :author :description :published)
+  "Clip fields a template field's :default may name (e.g. :default :title).")
+
+(defun org-clipper--field-id-string (id)
+  "ID (a symbol, keyword or string) as a string, or nil."
+  (cond ((keywordp id) (substring (symbol-name id) 1))
+        ((symbolp id) (and id (symbol-name id)))
+        ((stringp id) id)))
+
+(defun org-clipper--field-problem (spec)
+  "Why field SPEC, (ID LABEL . PLIST), is not usable; nil when it is."
+  (let* ((id (and (consp spec) (org-clipper--field-id-string (car spec))))
+         (plist (and (consp spec) (cddr spec)))
+         (choices (plist-get plist :choices))
+         (def (plist-get plist :default)))
+    (cond
+     ((not (and id (string-match-p "\\`[A-Za-z][A-Za-z0-9_-]\\{0,39\\}\\'" id)))
+      (format "field id %S must start with a letter and use letters, digits, - and _ only" (car-safe spec)))
+     ((member (downcase id) org-clipper--reserved-field-ids)
+      (format "field id %S is reserved (it names built-in clip data)" id))
+     ((not (stringp (cadr spec)))
+      (format "field %S needs a label string, e.g. (%s \"Label\")" id id))
+     ((and choices (not (and (listp choices) (seq-every-p #'stringp choices))))
+      (format "field %S: :choices must be a list of strings" id))
+     ((and def (not (stringp def)) (not (memq def org-clipper--default-from)))
+      (format "field %S: :default must be a string or one of %S" id org-clipper--default-from))
+     ((and choices (stringp def) (not (string-empty-p def)) (not (member def choices)))
+      (format "field %S: :default %S is not one of its :choices" id def)))))
+
+(defun org-clipper--validate-fields (key fields)
+  "Signal a clear error when template KEY's FIELDS list is not usable."
+  (let ((seen nil))
+    (dolist (f fields)
+      (when-let ((why (org-clipper--field-problem f)))
+        (user-error "org-clipper: template %S: %s" key why))
+      (let ((id (org-clipper--field-id-string (car f))))
+        (when (member (downcase id) seen)
+          (user-error "org-clipper: template %S: duplicate field id %S" key id))
+        (push (downcase id) seen)))))
+
+(defun org-clipper--fields-spec (&optional key)
+  "Normalized :fields of template KEY (default: the clip's template).
+A list of plists (:id :label :choices :default :default-from :required :multiline)
+for the usable fields; unusable ones are skipped (see `org-clipper-add-template',
+which reports them when the template is defined)."
+  (let (out)
+    (dolist (f (plist-get (org-clipper--template-props key) :fields))
+      (unless (org-clipper--field-problem f)
+        (let* ((plist (cddr f)) (def (plist-get plist :default)))
+          (push (list :id (org-clipper--field-id-string (car f))
+                      :label (cadr f)
+                      :choices (plist-get plist :choices)
+                      :default (if (stringp def) def "")
+                      :default-from (and (keywordp def) (substring (symbol-name def) 1))
+                      :required (and (plist-get plist :required) t)
+                      :multiline (and (plist-get plist :multiline) t))
+                out))))
+    (nreverse out)))
+
+(defun org-clipper--fields-json (key)
+  (vconcat
+   (mapcar (lambda (f)
+             (list :id (plist-get f :id) :label (plist-get f :label)
+                   :choices (vconcat (plist-get f :choices))
+                   :default (plist-get f :default)
+                   :default_from (or (plist-get f :default-from) "")
+                   :required (if (plist-get f :required) t :false)
+                   :multiline (if (plist-get f :multiline) t :false)))
+           (org-clipper--fields-spec key))))
+
+(defun org-clipper--field-default (f data)
+  "Default value of normalized field F for clip DATA."
+  (let ((from (plist-get f :default-from)))
+    (if from
+        (org-clipper--str (plist-get data (intern (concat ":" from))))
+      (plist-get f :default))))
+
+(defun org-clipper--field-values (key data &optional lenient)
+  "Resolve template KEY's fields for clip DATA: an alist (ID . VALUE).
+The value is what the clip sent, else the field's default.  Unless LENIENT,
+signal an error (before anything is captured) when a value is not one of the
+field's :choices or a :required field is empty."
+  (let ((sent (plist-get data :fields)) (label (cadr (assoc key org-clipper-templates))))
+    (mapcar
+     (lambda (f)
+       (let* ((id (plist-get f :id))
+              (k (intern (concat ":" id)))
+              (raw (and (listp sent) (plist-member sent k) (plist-get sent k)))
+              (v (if (plist-member sent k) (org-clipper--str raw) (org-clipper--field-default f data)))
+              (v (replace-regexp-in-string "\0" "" v))
+              (v (string-trim (if (plist-get f :multiline) v
+                                (replace-regexp-in-string "[ \t]*[\r\n]+[ \t]*" " " v)))))
+         (unless lenient
+           (when (and (plist-get f :choices) (not (string-empty-p v))
+                      (not (member v (plist-get f :choices))))
+             (user-error "Template %s: %S is not one of the choices for %s (%s)"
+                         (or label key) v (plist-get f :label)
+                         (mapconcat #'identity (plist-get f :choices) ", ")))
+           (when (and (plist-get f :required) (string-empty-p v))
+             (user-error "Template %s needs a value for %s (field %s): fill it in the popup or the leader menu; quick clips only use defaults"
+                         (or label key) (plist-get f :label) id)))
+         (cons id v)))
+     (org-clipper--fields-spec key))))
+
+(defun org-clipper--var (id)
+  "Value of template field ID for the current clip (\"\" when unknown)."
+  (let ((id (org-clipper--field-id-string id))
+        (res (plist-get org-clipper-data :fields-resolved)))
+    (cond ((null id) "")
+          (res (or (cdr (assoc id res)) ""))
+          (t (let ((sent (plist-get org-clipper-data :fields)))
+               (org-clipper--str (and (listp sent) (plist-get sent (intern (concat ":" id))))))))))
+
+(defun org-clipper--check-no-prompts (key tpl)
+  "Refuse, with a pointer to :fields, a non-interactive template that asks in Emacs."
+  (let ((text (nth 4 tpl)))
+    (when (and (stringp text) (string-match "%\\^\\({[^}]*}\\|[[:alpha:]]\\)" text))
+      (user-error "Template %s asks a question in Emacs (%s), so it cannot be filed from the browser.  Set :interactive t to answer in Emacs, or ask in the browser with :fields and %%(org-clipper :var \"id\")"
+                  (or (cadr (assoc key org-clipper-templates)) key) (match-string 0 text)))))
 
 ;;;; Defining templates
 
@@ -480,6 +630,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
 :interactive, :description, :sites and the clip options :include-content,
 :include-highlights, :include-colors, :color-as-tags, :highlight-style,
 :tags; see `org-clipper-templates').  Re-running replaces earlier definitions."
+  (org-clipper--validate-fields key (plist-get props :fields))
   (when (and org-clipper-capture-prefix (> (length key) 1)
              (string-prefix-p (car org-clipper-capture-prefix) key)
              (not (assoc (car org-clipper-capture-prefix) org-capture-templates)))
@@ -677,6 +828,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
                              :sites (vconcat (mapcar (lambda (x) (format "%s" x))
                                                      (plist-get props :sites)))
                              :options (org-clipper--template-options key)
+                             :fields (org-clipper--fields-json key)
                              :destination (org-clipper--destination-json key)))))
                  org-clipper-templates))))
 
@@ -965,6 +1117,10 @@ back with :duplicate t."
   (let* ((tpl (copy-tree (org-clipper--template-entry key))))
     ;; the template key decides which template options apply
     (setq data (plist-put (copy-sequence data) :template key))
+    (unless interactive (org-clipper--check-no-prompts key tpl))
+    ;; template fields: choices and required values are checked here, before
+    ;; anything is captured (an interactive clip can still be completed in Emacs)
+    (setq data (plist-put data :fields-resolved (org-clipper--field-values key data interactive)))
     (setq org-clipper-last-data data)
     (setq tpl (org-clipper--complete-template tpl data))
     (let ((dest (org-clipper--destination key data)))

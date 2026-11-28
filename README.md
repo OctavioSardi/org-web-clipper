@@ -69,6 +69,7 @@ file instead of on a command line.
 | Keyboard | browser shortcuts (Alt+Shift+O popup, Alt+Shift+K quick clip, Alt+Shift+H highlighter, Alt+Shift+L key menu), an in-page **leader key** (Alt+Shift+Space) with a which-key style menu, template rotation with a toast naming the target, fuzzy template picker, highlighter keys, popup mnemonics; all configurable, see [Keyboard](#keyboard) |
 | Resilience | the template list is never blank: last good list shown at once, status line (connected / Emacs busy / offline) with Retry and automatic retries; a blocked Emacs makes clips fail in seconds with the reason, see [Troubleshooting](#troubleshooting-emacs-busy--empty-template-list) |
 | Per-clip tags | ad-hoc tags on any clip, regardless of the template (including highlights-only): popup Tags field with autocomplete from your Org tags, leader `g` / `G`, phone *Tags* button. They merge with the template, colour and reader tags. See [Per-clip tags](#per-clip-tags) |
+| Template fields | a template can ask questions in the browser (`:fields`: text or a choice list, defaults, required or optional): a *Template fields* box in the popup, a one-field-at-a-time leader step-through, a full-width phone form; quick clips use the defaults and never ask. The answers reach the capture template as `%(org-clipper :var "id")`. See [Template fields](#template-fields) |
 | Offline queue | a clip that cannot be filed (receiver, VPS, Emacs or network down) is **kept and retried** in order, with a toolbar badge, a popup list (Retry / Discard), leader `q` / `Q` and a phone chip; the receiver and Emacs recognise the clip's id, so a retry after a lost answer never files it twice. See [Offline queue](#offline-queue) |
 | Theme | gruvbox dark/light for popup, options, on-page toolbar, editor and toasts; follows the system or forced in Options / the popup's ◐ button |
 | Context menu | Clip page / Clip selection / Bookmark page / Highlight selection / Highlight with a note |
@@ -78,7 +79,7 @@ file instead of on a command line.
 | Reader tag | `:reader-tag` per template (on by default for full-page clips): the clip gets the tag `reader` (a file tag in standalone files) so org-reader.el opens it in reading mode |
 | Phones | floating reader button and a touch toolbar (colours, note, clip; 44 px targets) for Firefox on Android, see [Firefox for Android](#firefox-for-android) |
 
-Planned work (template fields you fill in at clip time, images saved next to the note) is designed in [ROADMAP.md](ROADMAP.md). The offline queue shipped in 0.5.0 and per-clip tags in 0.5.1; the rest is not implemented yet.
+Planned work (images saved next to the note) is designed in [ROADMAP.md](ROADMAP.md). The offline queue shipped in 0.5.0, per-clip tags in 0.5.1 and template fields in 0.6.0; images are not implemented yet.
 
 ## Keyboard
 
@@ -111,7 +112,7 @@ mode), never while focus is in a text field, so page shortcuts keep working.
 | `P` | pin the active template to this site (site rule) | | `O` | open the popup (where the browser allows it) |
 | `r` | **reader view** on/off | | `q` | **offline queue** list (`j`/`k`, `Enter` retry, `x` `x` discard, `R` retry all) |
 | `Q` | retry the whole queue now | | `g` | **tags** for this tab (type, completions, Tab/Enter add, Backspace drops the last, Esc keeps) |
-| `G` | clear this tab's tags (template defaults still apply) | | | |
+| `G` | clear this tab's tags (template defaults still apply) | | `e` | **template fields** for this tab (see [Template fields](#template-fields)) |
 | `Esc` / `C-g` | close | | | |
 
 The active template is per tab (rotation, the picker and the popup all share
@@ -126,7 +127,7 @@ annotate, `d` delete, `Esc` leaves the mode.
 **Popup** (when focus is not in a field; Alt+key works inside fields too):
 `f` / `s` / `l` content, `H` highlights only, `t` / `T` template, `/` template
 list, `P` pin, `r` reload templates, `j` / `k` (or ↓ ↑) move between fields,
-`i` title, `g` tags, `n` note, `h` highlighter, `m` mark selection, `q` show / hide the queue list, `Enter` or
+`i` title, `g` tags, `e` template fields, `n` note, `h` highlighter, `m` mark selection, `q` show / hide the queue list, `Enter` or
 `c` clip, `Ctrl+Enter` clip from anywhere, `p` preview, `o` options, `v`
 reader view, `?` key help, `Esc` leaves a field and then closes the popup.
 
@@ -266,6 +267,83 @@ and the `reader` tag still append after yours.
 **Update steps for 0.5.1:** restart the receiver (so `GET /tags` exists),
 reload `org-clipper.el` in Emacs (`M-x load-file` or restart), reload or
 update the add-on.
+
+## Template fields
+
+Since 0.6.0 a template can ask questions **in the browser** instead of in
+Emacs. Declare them with `:fields`, print the answers with
+`%(org-clipper :var "id")`:
+
+```elisp
+(after! org-clipper
+  (org-clipper-add-template
+   "wf" "Reading list (with fields)"
+   '(entry (file+headline "~/org/reading.org" "Reading list")
+           "* %(org-clipper :link) %(org-clipper :tags)
+%(org-clipper :properties)
+- Status :: %(org-clipper :var \"status\")
+- Why :: %(org-clipper :var \"why\")
+%(org-clipper :note)
+%(org-clipper :section \"Highlights\" :highlights)")
+   :include-content 'none :tags '("reading")
+   :fields '((status "Status" :choices ("to-read" "reading" "done") :default "to-read")
+             (why "Why clip this?")
+             (rating "Rating" :choices ("1" "2" "3") :required t))))
+```
+
+Each field is `(ID LABEL . PLIST)`:
+
+| Key | Meaning |
+|---|---|
+| `ID` | symbol or string: letters, digits, `-` and `_`, at most 40, starting with a letter. `title`, `tags`, `note` and the other built-in clip names are refused, and so are duplicates (`org-clipper-add-template` signals an error when you define the template) |
+| `LABEL` | what the popup, the leader prompt and the phone form show |
+| `:choices ("a" "b")` | a choice list (a `<select>`, or a filterable list in the leader). The list comes from Emacs, never from the page; a value that is not on it is refused |
+| `:default` | a string, or a clip field to start from: `:title`, `:url`, `:site`, `:domain`, `:author`, `:description`, `:published` (not Lisp: no code runs in a default) |
+| `:required t` | the clip needs a non-empty value (a default counts) |
+| `:multiline t` | a text area in the popup (newlines kept); otherwise a value is one line |
+
+`%(org-clipper :var "id")` (or `:field`) returns the answer, the default when
+the field was skipped, and `""` for an id the template does not have. Answers
+are **data, never Lisp**: they are length-capped and stripped of NULs by the
+receiver, and a `%`, `%^{…}` or `%(…)` typed into a field is filed literally,
+not expanded.
+
+**Where the questions appear**
+
+| Where | What happens |
+|---|---|
+| Popup | a *Template fields* box under the template (`e` focuses the first field), defaults prefilled; **Clip** with a required field empty marks it, focuses it and says *Fill in: Rating*; **Preview** lists the values. Change the template and the answers whose ids still exist (and whose value is still a choice) are kept, the rest dropped |
+| Leader (`c`, `f`, `s`, `l`, `H`) | if every required field has a default (or the template has only optional fields) the clip goes out at once and the toast names the answers used; if a required field has none, a step-through opens first: one field at a time, type or `↑↓` / `j` `k` / `C-n` `C-p` on a choice list, `Enter` next, `Tab` take the default, `Alt+Enter` defaults for the rest, `Backspace` on an empty box goes back, `Esc` / `C-g` cancels (nothing is clipped). The page selection is kept while you answer |
+| Leader `e` | set the answers first (same step-through, nothing is clipped); the next leader clip from that tab uses them, then they are cleared |
+| Phone | *Clip* opens a full-width form with native selects and 44 px buttons (*Clip*, *Use defaults*, *Cancel*) when a required field has no default; otherwise it clips at once |
+| Quick clip (Alt+Shift+K) and the context menu | always the defaults, optional fields skipped; they never open a form or Emacs. A required field with no default makes them stop with a toast: *Template “Reading list” needs Rating — open the popup (Alt+Shift+O) or the leader menu to fill it in* |
+
+Interactive templates (`:interactive t`) never block on a required field: the
+answers are passed on and you can finish in the capture buffer.
+
+**Queue and retries.** The answers are part of the clip body, so a clip that
+was queued while Emacs was down is re-sent with them (no second question) and
+the `clip_id` check still files it once.
+
+**Emacs-side checks, before anything is captured:** a value that is not one of
+the field's `:choices`, or an empty `:required` field, fails the clip with a
+message the extension shows; nothing is half-filed.
+
+**`%^{Prompt}` in a non-interactive template** is still refused, now with a
+pointer: *Template Reading list asks a question in Emacs (%^{Status}), so it
+cannot be filed from the browser. Set :interactive t to answer in Emacs, or ask
+in the browser with :fields and %(org-clipper :var "id")*. Move the question to
+`:fields` and use `:var` instead of `%^{…}`.
+
+**Update steps for 0.6.0:** restart the receiver (it now carries `fields`
+through `/clip` and `/convert`), reload `org-clipper.el` in Emacs
+(`M-x load-file` or restart; existing templates need no change), reload or
+update the add-on. Templates without `:fields` behave exactly as before. The
+phone toolbar *Clip* button, which did nothing in 0.5.1, works again.
+
+| Popup | Leader | Phone |
+|---|---|---|
+| ![popup template fields](docs/img/fields-popup.png) | ![leader field step-through](docs/img/fields-leader.png) | ![phone fields form](docs/img/fields-phone.png) |
 
 ## Offline queue
 
@@ -653,6 +731,8 @@ PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e5.mjs /tmp/sho
 python3 scripts/e2e5_firefox.py /tmp/shots                                           # Firefox: offline queue
 PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e51.mjs /tmp/shots # Chromium: per-clip tags (0.5.1)
 python3 scripts/e2e51_firefox.py /tmp/shots                                          # Firefox: per-clip tags
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e6.mjs /tmp/shots  # Chromium: template fields (0.6)
+python3 scripts/e2e6_firefox.py /tmp/shots                                           # Firefox: template fields
 scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out of ~/org
 ```
 
@@ -697,6 +777,8 @@ scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out 
   and touch toolbar (all targets ≥ 44 px, tap a colour to highlight).
 * `server/tests` (0.5.1): `GET /tags` shape and auth, mode-600 cache, busy Emacs serves the cache (or an empty list) without hanging `/templates`. `emacs/test` (0.5.1): merge order (ad-hoc + template + colour + reader), heading tags vs `#+filetags` on a standalone file, suggestions from alists and agenda files, cap, and `org-clipper-suggest-agenda-tags` nil. `extension-tests`: `oclTagsOf` / clean / merge / completion filter, `g`/`G` keymap, queued clip keeps its tags.
 * `scripts/e2e51.mjs` / `scripts/e2e51_firefox.py`: popup types a new tag (autocomplete from `GET /tags`), the heading contains it plus the template defaults; leader `g` then `H` files a highlights-only clip with the tab's tags; Chromium also checks the phone *Tags* button (≥ 44 px).
+* `server/tests` (0.6): field sanitising (id shape, NULs, caps, junk types, count cap), fields reach Emacs and `/convert`, a retried clip with fields files once. `emacs/test` (0.6): `/templates` lists `:fields`, `:var` and defaults (including `:site`), values are data (`%^{}`, Lisp-looking text, newlines), required missing fails before capture (nothing written), a bad choice is refused, a non-interactive `%^{}` template is refused clearly, definition errors (reserved or duplicate ids, bad defaults), an interactive template leaves a required field open. `extension-tests/fields.test.mjs`: normalising, defaults / skipped optionals / required validation, carrying answers across a template change, `buildClip`, quick clip defaults, the blocked quick clip's toast, the leader asking only when needed, leader `e`, interactive templates; `queue.test.mjs`: queued clips keep their fields.
+* `scripts/e2e6.mjs` / `scripts/e2e6_firefox.py`: popup fills a choice and a text field (the filed Org contains them, Preview shows them), a required field blocks Clip, answers carry across a template change; leader step-through with a required text field and leader `e` with a choice list; quick clip files the defaults and opens no form; a required field with no default blocks the quick clip with a visible toast. Chromium also: fields survive the offline queue (server down → queued → filed later with its answers), `%^{}` refused over HTTP with the clear message, and under phone emulation *Clip* opens the full-width form (44 px buttons, required check, typed value filed).
 * `server/tests` (0.5): `clip_id` validation, the ledger (record, expiry, size
   cap, mode 600, survives a restart, corrupt file ignored), a repeat answered
   `duplicate` without Emacs, once under concurrency, interactive and failed

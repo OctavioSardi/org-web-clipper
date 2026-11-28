@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.6.0 (2026-11-28)
+
+Template fields.
+
+* Templates can declare `:fields` in `org-clipper-templates` /
+  `org-clipper-add-template`: `(ID LABEL :choices (…) :default "x"|:title
+  :required t :multiline t)`. The extension fetches them with `GET /templates`
+  and asks in the browser; the capture template prints the answer with
+  `%(org-clipper :var "id")` (alias `:field`). Answers are data, never Lisp:
+  the receiver sanitises ids and values, a value is one line unless
+  `:multiline`, `%`-sequences typed into a field are filed literally.
+* Popup: a *Template fields* box (text, `<select>` for choices, defaults
+  prefilled, `e` focuses it); Clip with a required field empty marks and
+  focuses it; Preview lists the values; answers whose ids still exist are kept
+  when you change the template.
+* Leader: a clip goes out at once when every required field has a default,
+  otherwise a one-field-at-a-time step-through opens (type or ↑↓ / j k on a
+  choice list, Enter next, Tab default, Alt+Enter defaults for the rest,
+  Backspace back, Esc cancel); the page selection is kept. `e` sets the answers
+  for the next leader clip from that tab.
+* Phone: *Clip* opens a full-width form (native selects, 44 px buttons) only
+  when a required field has no default.
+* Quick clip and the context menu use the defaults and never open a form or
+  Emacs; a required field with no default stops them with a clear toast.
+* Fields are part of the clip body, so they survive the offline queue and the
+  `clip_id` retry.
+* Checked in Emacs before anything is captured: a value not in `:choices` or an
+  empty `:required` field fails the clip with a message; `org-clipper-add-template`
+  rejects reserved (`title`, `tags`, `note`, …), duplicate or malformed ids.
+* A non-interactive template that still asks `%^{…}` is refused up front with a
+  message that points at `:interactive t` and `:fields`.
+* New `/clip` and `/convert` body key `fields` (`{id: text}`, at most 30 entries,
+  4000 characters each). New leader key `e` (`edit_fields`, configurable).
+* Fixed: the phone toolbar *Clip* button did nothing since 0.5.1.
+* Update: restart the receiver, reload `org-clipper.el`, reload or update the
+  add-on. Templates without `:fields` are unchanged.
+
 ## 0.5.1 (2026-11-28)
 
 Per-clip tags.

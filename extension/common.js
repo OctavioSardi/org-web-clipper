@@ -41,7 +41,7 @@ const OCL_READER_KEY_LABELS = {
   font: 'serif / sans / mono', theme: 'dark / light', highlighter: 'highlighter on/off', clip: 'clip (active template)',
 };
 // popup keys that cannot open the reader view
-const OCL_POPUP_RESERVED = 'fslHtT/PrjkignhmcpoO?qQ';
+const OCL_POPUP_RESERVED = 'fslHtT/PrjkignhmcpoO?qQe';
 
 function oclReaderSettings(settings) {
   const r = { ...OCL_READER_DEFAULTS, ...((settings && settings.reader) || {}) };
@@ -99,7 +99,7 @@ const OCL_KEYMAP_DEFAULTS = {
   next_template: 't', prev_template: 'T', pick_template: '/', pin_template: 'P',
   clip: 'c', preview: 'p', options: 'o', open_popup: 'O', toggle_reader: 'r',
   queue: 'q', queue_retry: 'Q',
-  edit_tags: 'g', clear_tags: 'G',
+  edit_tags: 'g', clear_tags: 'G', edit_fields: 'e',
 };
 const OCL_ACTION_LABELS = {
   toggle_highlighter: 'highlighter on/off', highlight_selection: 'highlight selection',
@@ -109,7 +109,7 @@ const OCL_ACTION_LABELS = {
   pick_template: 'pick template…', pin_template: 'pin template to this site', clip: 'clip (template settings)',
   preview: 'preview Org', options: 'options', open_popup: 'open the popup', toggle_reader: 'reader view on/off',
   queue: 'offline queue…', queue_retry: 'retry queued clips now',
-  edit_tags: 'tags for this tab…', clear_tags: 'clear tab tags',
+  edit_tags: 'tags for this tab…', clear_tags: 'clear tab tags', edit_fields: 'template fields…',
 };
 // in highlighter mode these work without the leader
 const OCL_HL_ACTIONS = ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight'];
@@ -359,6 +359,79 @@ function oclFilterTagSuggestions(q, suggestions, already) {
 }
 function oclTagsLine(tags) {
   return (tags && tags.length) ? 'Tags: ' + tags.join(' ') : 'Tags: (template defaults)';
+}
+
+// --- template fields (0.6): questions a template asks at clip time ------------------
+// Emacs sends each template's :fields as [{id,label,choices,default,default_from,required,multiline}].
+// Values are plain strings keyed by id.  Quick clips and the context menu use the defaults.
+const OCL_FIELD_ID = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
+const OCL_FIELD_DEFAULT_FROM = ['title', 'url', 'site', 'domain', 'author', 'description', 'published'];
+
+function oclFieldsOf(tpl) {
+  const out = [], seen = new Set();
+  for (const f of (tpl && Array.isArray(tpl.fields)) ? tpl.fields : []) {
+    if (!f || typeof f.id !== 'string' || !OCL_FIELD_ID.test(f.id) || seen.has(f.id)) continue;
+    seen.add(f.id);
+    out.push({
+      id: f.id, label: String(f.label || f.id),
+      choices: Array.isArray(f.choices) ? f.choices.map(String) : [],
+      default: typeof f.default === 'string' ? f.default : '',
+      default_from: OCL_FIELD_DEFAULT_FROM.includes(f.default_from) ? f.default_from : '',
+      required: f.required === true, multiline: f.multiline === true,
+    });
+  }
+  return out;
+}
+
+function oclFieldDefault(f, page) {
+  if (f.default_from) return String((page && page[f.default_from]) || '').trim();
+  return f.default || '';
+}
+
+function oclFieldClean(f, v) {
+  v = String(v == null ? '' : v);
+  v = f.multiline ? v.trim() : v.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+  return v.slice(0, 4000);
+}
+
+// -> { values: {id: text}, missing: [field], defaults: [field ids that got their default] }
+// `given` holds what the user typed or picked; absent ids get the default, and a choice that is not
+// on the template's list is treated as absent.
+function oclFieldValues(tpl, given, page) {
+  const values = {}, missing = [], defaults = [];
+  for (const f of oclFieldsOf(tpl)) {
+    const has = given && Object.prototype.hasOwnProperty.call(given, f.id) && given[f.id] != null;
+    let v = has ? oclFieldClean(f, given[f.id]) : null;
+    if (v !== null && f.choices.length && v && !f.choices.includes(v)) v = null;
+    if (v === null) {
+      v = oclFieldClean(f, oclFieldDefault(f, page));
+      if (f.choices.length && v && !f.choices.includes(v)) v = '';
+      if (v) defaults.push(f.id);
+    }
+    values[f.id] = v;
+    if (f.required && !v) missing.push(f);
+  }
+  return { values, missing, defaults };
+}
+
+// values to keep when the template changes: ids that still exist (and still allow the value)
+function oclCarryFields(values, tpl) {
+  const out = {};
+  for (const f of oclFieldsOf(tpl)) {
+    const v = values && values[f.id];
+    if (typeof v === 'string' && (!f.choices.length || !v || f.choices.includes(v))) out[f.id] = v;
+  }
+  return out;
+}
+
+function oclFieldsError(tpl, missing) {
+  const names = missing.map(f => f.label).join(', ');
+  return `Template “${(tpl && tpl.label) || (tpl && tpl.key) || '?'}” needs ${names} — open the popup (Alt+Shift+O) or the leader menu to fill ${missing.length > 1 ? 'them' : 'it'} in`;
+}
+
+// "Status: to-read · Why: because" for toasts and the preview
+function oclFieldsLine(tpl, values) {
+  return oclFieldsOf(tpl).filter(f => values && values[f.id]).map(f => `${f.label}: ${values[f.id]}`).join(' · ');
 }
 
 // --- theme -----------------------------------------------------------------

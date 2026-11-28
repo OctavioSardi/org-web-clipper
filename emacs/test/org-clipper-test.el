@@ -268,7 +268,7 @@
    (org-clipper-add-template "wq" "Asks" `(entry (file ,(expand-file-name "q.org" dir)) "* %^{Why} %(org-clipper :title)"))
    (let ((r (org-clipper-test--req dir `(:op "clip" :template "wq" :data ,org-clipper-test--data))))
      (should-not (plist-get r :ok))
-     (should (string-match-p "Emacs wanted to ask" (plist-get r :error))))
+     (should (string-match-p "asks a question in Emacs" (plist-get r :error))))
    ;; nothing left half-done: a normal clip still works afterwards
    (should (eq t (plist-get (org-clipper-test--req dir `(:op "clip" :template "wb" :data ,org-clipper-test--data)) :ok)))
    (should-not (seq-find (lambda (b) (string-prefix-p "CAPTURE-" (buffer-name b))) (buffer-list)))))
@@ -452,3 +452,134 @@ Template :tags are not re-added when :options was sent (the popup already merged
             (should (member "alpha" (plist-get r :tags)))
             (should (eq (plist-get r :agenda) t))))
       (delete-directory dir t))))
+
+;;;; Template fields (0.6.0)
+
+(defconst org-clipper-test--fields
+  '(("status" "Status" :choices ("to-read" "reading" "done") :default "to-read")
+    ("why" "Why clip this?")
+    ("rating" "Rating" :required t :choices ("1" "2" "3"))
+    ("from" "From" :default :site)))
+
+(defun org-clipper-test--field-template (&rest extra)
+  (org-clipper-add-template
+   "tf" "Fielded"
+   `(entry (file ,(expand-file-name "fields.org" org-directory))
+           ,(or (plist-get extra :text)
+                "* %(org-clipper :title)\n:PROPERTIES:\n:STATUS: %(org-clipper :var \"status\")\n:WHY: %(org-clipper :var \"why\")\n:FROM: %(org-clipper :var :from)\n:END:\n"))
+   :fields (or (plist-get extra :fields) org-clipper-test--fields)))
+
+(defun org-clipper-test--fields-file (dir)
+  (with-temp-buffer (insert-file-contents (expand-file-name "fields.org" dir)) (buffer-string)))
+
+(ert-deftest org-clipper-test-fields-in-templates-op ()
+  (org-clipper-test--with-env
+   (org-clipper-test--field-template)
+   (let* ((r (org-clipper-test--req dir '(:op "templates")))
+          (tpl (seq-find (lambda (x) (equal (plist-get x :key) "tf")) (plist-get r :templates)))
+          (fs (plist-get tpl :fields)))
+     (should (= 4 (length fs)))
+     (should (equal (plist-get (nth 0 fs) :id) "status"))
+     (should (equal (plist-get (nth 0 fs) :choices) '("to-read" "reading" "done")))
+     (should (equal (plist-get (nth 0 fs) :default) "to-read"))
+     (should-not (plist-get (nth 1 fs) :required))
+     (should (eq t (plist-get (nth 2 fs) :required)))
+     (should (equal (plist-get (nth 3 fs) :default_from) "site"))
+     ;; a template without fields lists none
+     (should (null (plist-get (seq-find (lambda (x) (equal (plist-get x :key) "wa")) (plist-get r :templates))
+                              :fields))))))
+
+(ert-deftest org-clipper-test-fields-var-and-defaults ()
+  (org-clipper-test--with-env
+   (org-clipper-test--field-template)
+   (let ((r (org-clipper-test--req
+             dir `(:op "clip" :template "tf"
+                   :data ,(append '(:fields (:why "To reuse the %^{evil} idea" :rating "2")) org-clipper-test--data)))))
+     (should (eq t (plist-get r :ok)))
+     (let ((txt (org-clipper-test--fields-file dir)))
+       ;; omitted optional field: its default; a keyword default: the clip's site
+       (should (string-match-p ":STATUS: to-read" txt))
+       (should (string-match-p ":FROM: Example" txt))
+       ;; the typed value is data: %^{} in it is not expanded or asked about
+       (should (string-match-p ":WHY: To reuse the %^{evil} idea" txt))))))
+
+(ert-deftest org-clipper-test-fields-values-are-data ()
+  (org-clipper-test--with-env
+   (org-clipper-test--field-template)
+   (let ((r (org-clipper-test--req
+             dir `(:op "clip" :template "tf"
+                   :data ,(append '(:fields (:status "done" :rating "3"
+                                             :why "(delete-file \"/tmp/x\") %(+ 1 2)\nsecond line"
+                                             :title "evil" :unknown "x"))
+                                  org-clipper-test--data)))))
+     (should (eq t (plist-get r :ok)))
+     (let ((txt (org-clipper-test--fields-file dir)))
+       (should (string-match-p ":STATUS: done" txt))
+       ;; one line, evaluated by nothing
+       (should (string-match-p ":WHY: (delete-file \"/tmp/x\") %.+(\\?\\+ 1 2) second line\\|:WHY: (delete-file \"/tmp/x\") %(\\+ 1 2) second line" txt))
+       (should-not (string-match-p "3\n:FROM" txt))
+       ;; the built-in title was not overridden by a field called title
+       (should (string-match-p "^\\* A \\[test\\] post" txt))))))
+
+(ert-deftest org-clipper-test-fields-required-missing-fails-before-capture ()
+  (org-clipper-test--with-env
+   (org-clipper-test--field-template)
+   (let ((r (org-clipper-test--req dir `(:op "clip" :template "tf" :data ,org-clipper-test--data))))
+     (should-not (plist-get r :ok))
+     (should (string-match-p "needs a value for Rating" (plist-get r :error)))
+     (should-not (file-exists-p (expand-file-name "fields.org" dir)))
+     (should-not org-clipper--filed-ids))
+   ;; a required field with a default is satisfied by it
+   (org-clipper-test--field-template
+    :fields '(("rating" "Rating" :required t :default "2")))
+   (let ((r (org-clipper-test--req dir `(:op "clip" :template "tf" :data ,org-clipper-test--data))))
+     (should (eq t (plist-get r :ok))))))
+
+(ert-deftest org-clipper-test-fields-bad-choice-is-refused ()
+  (org-clipper-test--with-env
+   (org-clipper-test--field-template)
+   (let ((r (org-clipper-test--req
+             dir `(:op "clip" :template "tf"
+                   :data ,(append '(:fields (:status "nonsense" :rating "1")) org-clipper-test--data)))))
+     (should-not (plist-get r :ok))
+     (should (string-match-p "not one of the choices" (plist-get r :error)))
+     (should-not (file-exists-p (expand-file-name "fields.org" dir))))))
+
+(ert-deftest org-clipper-test-prompting-template-is-refused-clearly ()
+  (org-clipper-test--with-env
+   (org-clipper-test--field-template :text "* %^{Status}\n%(org-clipper :title)\n"
+                                     :fields '(("why" "Why")))
+   (let ((r (org-clipper-test--req dir `(:op "clip" :template "tf" :data ,org-clipper-test--data))))
+     (should-not (plist-get r :ok))
+     (should (string-match-p "asks a question in Emacs" (plist-get r :error)))
+     (should (string-match-p ":fields" (plist-get r :error)))
+     (should (string-match-p ":interactive t" (plist-get r :error)))
+     (should-not (file-exists-p (expand-file-name "fields.org" dir))))))
+
+(ert-deftest org-clipper-test-fields-definition-errors ()
+  (org-clipper-test--with-env
+   (dolist (bad '((("title" "Title"))                    ; reserved
+                  (("1x" "X"))                           ; bad id
+                  (("a" "A") ("A" "A again"))            ; duplicate
+                  (("a" "A" :choices ("x") :default "y"))  ; default not a choice
+                  (("a" "A" :default 5))))
+     (should-error (org-clipper-test--field-template :fields bad) :type 'user-error))
+   ;; an unusable field in a hand-edited `org-clipper-templates' is skipped,
+   ;; so one bad entry never empties the template list
+   (setq org-clipper-templates
+         (append org-clipper-templates '(("zz" "Z" :fields (("title" "T") ("ok" "OK"))))))
+   (should (equal (mapcar (lambda (f) (plist-get f :id)) (org-clipper--fields-spec "zz")) '("ok")))))
+
+(ert-deftest org-clipper-test-fields-var-unknown-id ()
+  (let ((org-clipper-data '(:fields (:a "x"))))
+    (should (equal (org-clipper-field :var "a") "x"))
+    (should (equal (org-clipper-field :var "nope") ""))
+    (should (equal (org-clipper-field :field 'a) "x"))))
+
+(ert-deftest org-clipper-test-fields-interactive-keeps-required-open ()
+  "An interactive template can finish a missing required field in Emacs."
+  (org-clipper-test--with-env
+   (org-clipper-test--field-template)
+   (let ((vals (org-clipper--field-values "tf" org-clipper-test--data t)))
+     (should (equal (cdr (assoc "rating" vals)) ""))
+     (should (equal (cdr (assoc "status" vals)) "to-read")))))

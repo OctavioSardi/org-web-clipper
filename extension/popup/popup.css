@@ -89,3 +89,10 @@ pre { margin: 0; max-height: 220px; overflow: auto; background: var(--bg0); bord
 .suggest li { padding: 4px 8px; cursor: pointer; }
 .suggest li.on, .suggest li:hover { background: var(--bg0); color: var(--accent); }
 #tagsHint.rewrite { color: var(--yellow, var(--accent)); }
+
+.box[hidden] { display: none; }
+#fieldsList { display: flex; flex-direction: column; gap: 7px; }
+#fieldsList .ff { display: flex; flex-direction: column; gap: 3px; }
+#fieldsList .ff .lbl .req { color: var(--red); }
+#fieldsList .ff.bad input, #fieldsList .ff.bad select, #fieldsList .ff.bad textarea { border-color: var(--red); }
+#fieldsList .ff small.dflt { color: var(--dim); font-size: 11px; }

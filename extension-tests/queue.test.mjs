@@ -420,3 +420,19 @@ test('ad-hoc tags stay on a queued clip and are sent on retry', async () => {
   assert.deepEqual((t.server.bodies[0].tags || []).slice().sort(), ['emacs', 'mine']);
   assert.equal((await t.api.oclQueueIndex()).length, 0);
 });
+
+test('0.6 template fields ride in the queued clip and are re-sent unchanged (no re-prompt)', async () => {
+  const t = setup();
+  t.server.up = false;
+  const fields = { status: 'reading', why: 'for the "gradient" talk' };
+  const r = await t.api.clip(build('Fielded', { fields }));
+  assert.equal(r.queued, true);
+  const id = plain(await t.api.oclQueueIndex())[0].id;
+  assert.deepEqual(plain(t.data['queue:item:' + id].clip.fields), fields);
+  t.server.up = true;
+  await t.api.oclQueueProcess({ force: true });
+  assert.equal(t.server.bodies.length, 1);   // the first attempt never reached the server
+  assert.deepEqual(plain(t.server.bodies[0].fields), fields);
+  assert.equal(t.server.bodies[0].clip_id, id);
+  assert.deepEqual(plain(await t.api.oclQueueIndex()), []);
+});

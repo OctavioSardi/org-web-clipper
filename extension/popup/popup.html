@@ -29,6 +29,11 @@
     <small id="tplDesc"></small>
   </div>
 
+  <fieldset class="box" id="fieldsBox" hidden>
+    <legend>Template fields <kbd>e</kbd></legend>
+    <div id="fieldsList"></div>
+  </fieldset>
+
   <fieldset class="box" id="optsBox">
     <legend>Clip options <button id="resetOpts" class="link" title="Back to the template's defaults">reset</button></legend>
     <div class="seg" role="radiogroup" aria-label="Page content">
@@ -94,7 +99,7 @@
     <div class="kgrid">
       <span><kbd>f</kbd> full page</span><span><kbd>s</kbd> selection</span><span><kbd>l</kbd> link only</span><span><kbd>H</kbd> highlights only</span>
       <span><kbd>t</kbd>/<kbd>T</kbd> next/prev template</span><span><kbd>/</kbd> template list</span><span><kbd>P</kbd> pin to site</span><span><kbd>r</kbd> reload templates</span>
-      <span><kbd>j</kbd>/<kbd>k</kbd> next/prev field</span><span><kbd>i</kbd> title · <kbd>g</kbd> tags · <kbd>n</kbd> note</span><span><kbd>h</kbd> highlighter</span><span><kbd id="readerKeyHelp">v</kbd> reader view</span><span><kbd>m</kbd> mark selection</span>
+      <span><kbd>j</kbd>/<kbd>k</kbd> next/prev field</span><span><kbd>i</kbd> title · <kbd>g</kbd> tags · <kbd>n</kbd> note · <kbd>e</kbd> template fields</span><span><kbd>h</kbd> highlighter</span><span><kbd id="readerKeyHelp">v</kbd> reader view</span><span><kbd>m</kbd> mark selection</span>
       <span><kbd>q</kbd> clip queue</span><span><kbd>Enter</kbd>/<kbd>c</kbd> clip</span><span><kbd>Ctrl+Enter</kbd> clip from anywhere</span><span><kbd>p</kbd> preview</span><span><kbd>o</kbd> options · <kbd>?</kbd> this help</span>
     </div>
     <small>Esc leaves a field, then closes the popup. On the page: the leader key (default Alt+Shift+Space, or Alt+Shift+L) opens the key menu.</small>

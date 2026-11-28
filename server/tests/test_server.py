@@ -380,7 +380,7 @@ class ClipIdTests(unittest.TestCase):
                     f"if os.path.exists({cls.slow!r}): time.sleep(0.6)\n"
                     f"open({cls.calls!r},'a').write(r['data']['title']+' '+r['data']['clip_id']+'\\n')\n"
                     "ok = r['data']['title'] != 'fail'\n"
-                    "out={'ok':ok,'interactive':r['data']['title']=='interactive','file':'~/org/clips.org','heading':r['data']['title'],'line':7,'message':'Clipped'}\n"
+                    "out={'ok':ok,'fields':r['data'].get('fields'),'interactive':r['data']['title']=='interactive','file':'~/org/clips.org','heading':r['data']['title'],'line':7,'message':'Clipped'}\n"
                     "if not ok: out['error']='template refused'\n"
                     "json.dump(out,open(resp,'w'))\n")
         os.chmod(fake, 0o755)
@@ -430,6 +430,40 @@ class ClipIdTests(unittest.TestCase):
         cfg = s.Config(FakeArgs(tempfile.mkdtemp(), 0, "emacsclient"))
         self.assertEqual(s.build_payload({"url": "http://e.x/", "clip_id": self.CID}, cfg)["clip_id"], self.CID)
         self.assertEqual(s.build_payload({"url": "http://e.x/", "clip_id": "bad id"}, cfg)["clip_id"], "")
+
+    def test_fields_are_sanitised_data(self):
+        long = "x" * 9000
+        got = s.clean_fields({"status": "done", "why": "a\x00b", "n": 3, "long": long, "1bad": "x", "has space": "x",
+                              "": "x", "../x": "x", "list": ["a"], "obj": {"a": 1}, "flag": True, "none": None,
+                              "okid_2-x": "kept", 7: "intkey"})
+        self.assertEqual(got["status"], "done")
+        self.assertEqual(got["why"], "ab")                      # NUL stripped
+        self.assertEqual(got["n"], "3")
+        self.assertEqual(len(got["long"]), s.FIELD_VALUE_LIMIT)  # capped
+        self.assertEqual(got["okid_2-x"], "kept")
+        self.assertEqual(sorted(got), sorted(["status", "why", "n", "long", "okid_2-x"]))
+        for junk in (None, "str", [1], 5):
+            self.assertEqual(s.clean_fields(junk), {})
+        self.assertEqual(len(s.clean_fields({f"f{i}": "v" for i in range(100)})), s.FIELDS_MAX)
+        cfg = s.Config(FakeArgs(tempfile.mkdtemp(), 0, "emacsclient"))
+        self.assertEqual(s.build_payload({"url": "http://e.x/", "fields": {"a": "b"}}, cfg)["fields"], {"a": "b"})
+        self.assertNotIn("fields", s.build_payload({"url": "http://e.x/", "fields": {"1": "b"}}, cfg))
+        self.assertNotIn("fields", s.build_payload({"url": "http://e.x/"}, cfg))
+
+    def test_fields_reach_emacs_and_convert(self):
+        code, res = self.clip(fields={"status": "reading", "bad id": "x"})
+        self.assertEqual((code, res["ok"]), (200, True))
+        self.assertEqual(res["fields"], {"status": "reading"})
+        code, conv = self.post({"template": "wa", "title": "T", "url": "https://e.org/a", "fields": {"why": "because"}},
+                               path="/clip/convert")
+        self.assertEqual(code, 200)
+        self.assertEqual(conv["payload"]["fields"], {"why": "because"})
+
+    def test_fields_survive_a_retry_of_the_same_clip(self):
+        self.clip(fields={"status": "done"})
+        code, again = self.clip(fields={"status": "done"})
+        self.assertTrue(again["duplicate"])
+        self.assertEqual(self.n_calls(), 1)
 
     def test_retry_with_the_same_id_files_once(self):
         code, first = self.clip()

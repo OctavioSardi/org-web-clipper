@@ -363,7 +363,10 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
     });
   }
   async function clip(selection) {
-    const r = await bg(selection ? 'clip_selection' : 'clip');
+    const act = selection ? 'clip_selection' : 'clip';
+    const r = await bg(act);
+    // the template asks something first: a full-width form on a phone (only when a required field has no default)
+    if (r && r.needs_fields && HL() && HL().openFields) { HL().openFields(r, act, { form: touch() }); return; }
     if (r && !r.ok && !r.queued && r.error && !/Clip failed/.test(r.error)) toastMsg(r.error, 'err');   // queued: already toasted
   }
 
@@ -542,6 +545,7 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
       if (b.dataset.c && hl) { hl.setColor(b.dataset.c); hl.highlightSelection({ color: b.dataset.c }); hideToolbar(); }
       else if (b.dataset.a === 'note' && hl) { hl.highlightSelection({ askNote: true }); hideToolbar(); }
       else if (b.dataset.a === 'tags') { hideToolbar(); if (hl && hl.openTags) hl.openTags(); else if (HL() && HL().openTags) HL().openTags(); }
+      else if (b.dataset.a === 'clip') { clip(true); hideToolbar(); }   // 0.5.1 lost this branch
       else if (b.dataset.a === 'close') { const s = window.getSelection(); if (s) s.removeAllRanges(); hideToolbar(); }
     });
     tb.addEventListener('click', e => e.preventDefault());
