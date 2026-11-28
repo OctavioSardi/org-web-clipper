@@ -466,6 +466,7 @@ class Config:
         if not a.no_pinned_origin:
             origins.append(f"chrome-extension://{PINNED_EXTENSION_ID}")
         self.allowed_origins = set(o.rstrip("/") for o in origins)
+        self.any_extension = bool(getattr(a, "allow_any_extension_origin", False))
         self.emacsclient = a.emacsclient
         self.socket = a.socket
         self.elisp = Path(a.elisp).expanduser() if a.elisp else None
@@ -504,6 +505,8 @@ class Handler(BaseHTTPRequestHandler):
         if origin is None:
             return True, None  # non-browser client (curl, tests); token still required
         origin = origin.rstrip("/")
+        if self.cfg.any_extension and re.match(r"^(chrome|moz)-extension://[A-Za-z0-9-]+$", origin):
+            return True, origin
         return origin in self.cfg.allowed_origins, origin
 
     def _send(self, status: int, obj: dict, origin: str | None = None):
@@ -617,6 +620,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     ap.add_argument("--token-file", default=str(CONFIG_DIR / "token"))
     ap.add_argument("--allow-origin", action="append",
                     help="extra allowed Origin, e.g. moz-extension://<uuid> (repeatable)")
+    ap.add_argument("--allow-any-extension-origin", action="store_true",
+                    help="accept any chrome-extension:// or moz-extension:// Origin (token still required)")
     ap.add_argument("--no-pinned-origin", action="store_true",
                     help="do not allow the pinned Chrome extension ID by default")
     ap.add_argument("--emacsclient", default=os.environ.get("ORG_CLIPPER_EMACSCLIENT", "emacsclient"))

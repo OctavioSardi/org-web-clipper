@@ -85,6 +85,7 @@ class FakeArgs:
     def __init__(self, tmp, port, emacsclient):
         self.host = "127.0.0.1"; self.port = port; self.token_file = os.path.join(tmp, "token")
         self.allow_origin = ["chrome-extension://abc"]; self.no_pinned_origin = True
+        self.allow_any_extension_origin = False
         self.emacsclient = emacsclient; self.socket = None; self.elisp = None
         self.spool = os.path.join(tmp, "spool"); self.wrap = "auto"; self.columns = 80; self.base_path = "/clip"
 

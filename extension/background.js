@@ -1,5 +1,6 @@
 // Org Web Clipper service worker: server calls, commands, context menus.
-importScripts('common.js');
+// Chrome loads common.js here; Firefox lists it before this file in background.scripts.
+if (typeof OCL_DEFAULTS === 'undefined' && typeof importScripts === 'function') importScripts('common.js');
 
 const RESTRICTED = /^(chrome|edge|about|chrome-extension|moz-extension|view-source|devtools):/;
 

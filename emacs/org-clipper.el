@@ -429,9 +429,13 @@ Non-interactive templates finish immediately.  Return a result plist."
 (defun org-clipper--dispatch (req)
   (pcase (plist-get req :op)
     ("templates"
-     (list :ok t :templates (org-clipper--templates)
-           :default (or org-clipper-default-template (caar org-clipper-templates) :null)
-           :emacs emacs-version :org (org-version)))
+     (let ((tpls (org-clipper--templates)))
+       (list :ok t :templates tpls
+             :default (or org-clipper-default-template (caar org-clipper-templates) :null)
+             :hint (if (zerop (length tpls))
+                       "No templates exposed: call (org-clipper-use-example-templates) or org-clipper-add-template in config.el"
+                     "")
+             :emacs emacs-version :org (org-version))))
     ("clip"
      (let* ((key (plist-get req :template))
             (entry (assoc key org-clipper-templates)))

@@ -92,6 +92,7 @@ async function loadTemplates(force) {
   $('status').className = 'dot ' + (data && data.ok ? 'ok' : (data && data.stale ? '' : 'err'));
   $('status').title = data && data.ok ? `Connected · Emacs ${data.emacs || ''} · Org ${data.org || ''}` : (data && data.error) || 'Server unreachable';
   if (!data || !data.ok) msg((data && data.error) || 'Server unreachable. Check the options page.', 'err');
+  else if (!(data.templates || []).length) msg(data.hint || 'No templates exposed in Emacs', 'err');
   else if ($('msg').classList.contains('err')) msg('');
   renderTemplates(data);
 }
