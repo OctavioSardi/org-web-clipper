@@ -3,7 +3,7 @@
 //   2. popup in Local mode: built-in templates, "Local · writing to the folder", Save images disabled (Server only), exact preview
 //   3. clips are written by the extension itself: standalone file (wn), date tree (wa), bookmarks under a heading (wb, twice),
 //      reading notes with highlights as subheadings + colour tags (wr), quick clip (Alt+Shift+K path), template fields
-//   4. folder access lost: the clip waits in the queue, the popup offers "Reconnect folder", the reconnect page files it
+//   4. folder access lost: the clip waits in the queue, Reconnect (or Clip) in the popup is the user gesture and flushes the queue
 //   5. Downloads mode: each clip is its own file in Downloads/<subfolder>/, conflict-safe names, notice for "under a heading" templates
 //   6. Options -> Local templates: list, editor with live preview and validation (no Lisp), save, export, import, reset
 //   7. reader view + highlights + tags work in Local mode; phone emulation: onboarding and popup touch targets
@@ -87,7 +87,7 @@ const st = await sw.evaluate(() => oclLocalState());
 expect(st.writer === 'folder' && st.folder === 'org' && st.permission === 'granted', 'service worker sees the folder handle (IndexedDB) with permission granted');
 
 // files in the OPFS "org" folder, read from an extension page
-const files = () => onb.evaluate(async () => {
+const files = () => sw.evaluate(async () => {
   const out = {};
   const walk = async (d, rel) => { for await (const [n, h] of d.entries()) { if (h.kind === 'directory') await walk(h, rel + n + '/'); else out[rel + n] = await (await h.getFile()).text(); } };
   await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('org'), '');
@@ -121,6 +121,9 @@ expect(keys.join() === 'wn,wa,wb,wk,wr', 'popup: the built-in local templates ' 
 await waitFor(async () => /Local · writing to the folder “org”/.test(await pop.textContent('#connText')), 'popup: Local status line');
 expect(await pop.isDisabled('#o_save_images') && await pop.isVisible('#saveImagesNote'), 'popup: Save images is disabled with "(Server mode)"');
 expect(await pop.isHidden('#reconnect'), 'popup: no Reconnect button while access is granted');
+expect(await pop.isVisible('#readerBar') && await pop.isVisible('#readerBtn'), 'Reader view button is at the top of the popup, above the scrolling area');
+expect(await pop.evaluate(() => { const r = document.getElementById('readerBtn').getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight && r.top < 140; }), 'Reader view button is visible without scrolling');
+expect(await pop.isVisible('#fabAlways'), 'popup: “Always show floating 📖” is next to the Reader button');
 await pop.click('#previewBtn');
 await pop.waitForFunction(() => !document.getElementById('preview').hidden && document.getElementById('preview').textContent.length > 40);
 const pv = await pop.textContent('#preview');
@@ -201,8 +204,16 @@ await pop.close();
 const tagsRes = await sw.evaluate(() => tagSuggestions(true));
 expect(tagsRes.tags.includes('emacs') && tagsRes.tags.includes('reading'), 'tag suggestions in Local mode: used tags + folder tags');
 
-// ------------------------------------------------- 4. folder access lost -> queue -> reconnect
-await sw.evaluate(() => { self.__perm = oclLocalPermission; oclLocalPermission = async () => 'prompt'; });   // the browser restarted and forgot the grant
+// ------------------------------------------------- 4. folder access lost -> queue -> reconnect in the popup
+// close other extension pages so a page-side write cannot sneak past the stub
+for (const pg of ctx.pages()) {
+  if (pg !== page && pg.url().startsWith('chrome-extension://')) await pg.close().catch(() => {});
+}
+await sw.evaluate(() => {
+  self.__perm = oclLocalPermission; self.__ask = oclLocalAskPageWrite;
+  oclLocalPermission = async () => 'prompt';
+  oclLocalAskPageWrite = async () => null;   // no other granted page
+});
 pop = await openPopup();
 await waitFor(async () => !(await pop.isHidden('#reconnect')), 'popup: Reconnect folder button appears');
 expect(/needs reconnecting/.test(await pop.textContent('#connText')), 'popup: says the folder needs reconnecting');
@@ -211,17 +222,15 @@ expect(/Saved to the queue/.test(m) && /the folder/.test(m), 'clip while disconn
 await pop.screenshot({ path: shot('popup-reconnect') });
 let qn = await sw.evaluate(async () => (await oclQueueIndex()).length);
 expect(qn === 1, 'queue holds the clip');
-const [rp] = await Promise.all([ctx.waitForEvent('page'), pop.click('#reconnect')]);
-await rp.waitForLoadState();
-expect(rp.url().endsWith('onboarding/onboarding.html?reconnect=1'), 'Reconnect opens the reconnect page in a tab');
-await rp.waitForSelector('#reconnect:not([hidden])');
-expect((await rp.textContent('#reName')) === 'org', 'reconnect page names the folder');
-await rp.screenshot({ path: shot('reconnect') });
-await sw.evaluate(() => { oclLocalPermission = self.__perm; });   // the user allowed access again
-await rp.click('#reconnectBtn');
-await waitFor(async () => (await sw.evaluate(async () => (await oclQueueIndex()).length)) === 0, 'the queue is filed after reconnecting');
+await sw.evaluate(() => { oclLocalPermission = self.__perm; oclLocalAskPageWrite = self.__ask; });
+const nPages = ctx.pages().length;
+await pop.click('#reconnect');
+await pop.waitForTimeout(400);
+expect(ctx.pages().length === nPages, 'Reconnect stays in the popup (no extra tab)');
+await waitFor(async () => (await sw.evaluate(async () => (await oclQueueIndex()).length)) === 0, 'the queue is filed after Reconnect in the popup');
 f = await files();
 expect(/While disconnected/.test(f['clips.org']), 'the waiting clip landed in clips.org');
+await pop.screenshot({ path: shot('popup-reconnected') });
 
 // ------------------------------------------------- 5. Downloads mode
 { // Playwright denies downloads by default; give them back to the browser (its own download dir = DL, from Preferences)
@@ -301,6 +310,16 @@ expect(await R(() => window.__orgClipperReader.isOn()), 'reader view opens in Lo
 const rq = await sw.evaluate(async (id) => quickClip(await chrome.tabs.get(id), 'highlights'), tab);
 expect(rq.ok && /live on the keyboard/.test((await files())[rq.file.replace(/^org\//, '')] || ''), 'highlights clip while the reader view is open (Local): ' + rq.file);
 await R(() => window.__orgClipperReader.exit());
+expect(await R(() => !window.__orgClipperReader.state().fab), 'desktop, fab auto: no floating button on this page');
+await op.evaluate(() => document.getElementById('fabAlways')?.scrollIntoView({ block: 'center' }));
+await op.check('#fabAlways');
+await op.click('#saveReader');
+await waitFor(async () => (await getSettings()).reader?.fab === 'on' && await R(() => window.__orgClipperReader.state().fab), 'fab=on: the floating button appears on this desktop page');
+expect(await R(() => { const r = window.__orgClipperReader._touchRects().fab; return r && r.width >= 44 && r.height >= 44; }), 'desktop FAB is at least 44 px');
+await page.screenshot({ path: shot('desktop-fab') });
+expect(await op.isVisible('#fabAlways') && await op.isChecked('#fabAlways'), 'Options: “Always show the floating reader button” is prominent and checked');
+await op.locator('#reader').screenshot({ path: shot('options-fab') });
+await setSettings({ reader: { ...((await getSettings()).reader || {}), fab: 'auto' } });
 const mob = await ctx.newPage();
 const cdp = await ctx.newCDPSession(mob);
 await mob.setViewportSize({ width: 412, height: 900 });
@@ -314,7 +333,13 @@ await mob.screenshot({ path: shot('phone-onboarding'), fullPage: true });
 await mob.goto(PAGE + '?m=1');
 const mtab = await tabIdFor(mob);
 const mpop = await openPopup(mtab, 412);
+const mpopCdp = await ctx.newCDPSession(mpop);
+await mpopCdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
 expect(await mpop.evaluate(() => document.documentElement.scrollWidth <= 412), 'phone: popup fits 412 px');
+expect(await mpop.isVisible('#readerBtn') && await mpop.evaluate(() => {
+  const r = document.getElementById('readerBtn').getBoundingClientRect();
+  return r.top >= 0 && r.bottom <= window.innerHeight && r.height >= 44;
+}), 'phone: Reader view button is visible without scrolling and at least 44 px tall');
 await mpop.screenshot({ path: shot('phone-popup-local') });
 await mpop.close();
 await mob.close();

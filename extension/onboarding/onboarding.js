@@ -23,8 +23,9 @@
     try {
       const h = await showDirectoryPicker({ id: 'org-clipper', mode: 'readwrite' });
       await oclLocalSetFolder(h);
+      try { await oclLocalRequestPermission(h); } catch (_) { /* already granted this session */ }
       await oclSaveSettings({ mode: 'local', localWriter: 'auto' });
-      finish(`Local mode: clips are written to “${h.name}”. Templates (Options → Local templates) decide the file: articles get their own file in clips/, bookmarks go under “Bookmarks” in clips.org.`);
+      finish(`Local mode: clips are written to “${h.name}”. Templates (Options → Local templates) decide the file: articles get their own file in clips/, bookmarks go under “Bookmarks” in clips.org. ` + (typeof OCL_LOCAL_PERSIST_HINT === 'string' ? OCL_LOCAL_PERSIST_HINT : ''));
     } catch (e) {
       if (e && e.name !== 'AbortError') alert('Could not use that folder: ' + ((e && e.message) || e));
     }
@@ -54,9 +55,9 @@
     $('reconnectBtn').disabled = !h;
     $('reconnectBtn').onclick = async () => {
       try {
-        const p = await h.requestPermission({ mode: 'readwrite' });
+        const p = await oclLocalRequestPermission(h);
         if (p !== 'granted') { $('reResult').className = 'hint err'; $('reResult').textContent = 'The browser did not allow access.'; return; }
-        await finish(`Reconnected to “${h.name}”. Waiting clips are being filed.`);
+        await finish(`Reconnected to “${h.name}”. Waiting clips are being filed. ` + (typeof OCL_LOCAL_PERSIST_HINT === 'string' ? OCL_LOCAL_PERSIST_HINT : ''));
         setTimeout(() => { try { window.close(); } catch (_) { /* a tab the user opened */ } }, 2500);
       } catch (e) { $('reResult').className = 'hint err'; $('reResult').textContent = (e && e.message) || String(e); }
     };

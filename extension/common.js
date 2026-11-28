@@ -4,6 +4,7 @@ const OCL_DEFAULTS = {
   localWriter: 'auto',    // local mode: auto (the picked folder, else downloads) | downloads
   localDownloadsDir: 'org-clips', // local mode without a folder: Downloads/<this>/
   localDefaultTemplate: '', // local mode: template used when nothing else picks one ('' = the first)
+  localWhenLocked: 'queue', // 0.9.1: when the folder needs a permission tap: queue (wait) | downloads (never blocked)
   serverUrl: 'http://127.0.0.1:14580',
   token: '',
   quickTemplate: '',

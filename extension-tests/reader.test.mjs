@@ -103,3 +103,68 @@ test('manifest: reader script loads after the highlighter; reader command has no
   assert.ok(m.commands.toggle_reader && !m.commands.toggle_reader.suggested_key);
   assert.ok(Object.values(m.commands).filter(c => c.suggested_key).length <= 4);
 });
+
+function loadReader({ fab = 'auto', touch = false, readerable = false } = {}) {
+  const store = { settings: { reader: { fab } } };
+  let n = 0;
+  const el = () => ({ hidden: true, classList: { toggle() {} }, style: { setProperty() {}, getPropertyValue() { return ""; } }, textContent: '', title: '',
+    dataset: {}, setAttribute() {}, addEventListener() {}, append() {}, appendChild() {},
+    querySelectorAll: () => [], querySelector: () => null,
+    attachShadow() { return { append() {}, appendChild() {} }; }, getBoundingClientRect: () => ({}) });
+  const document = {
+    body: el(), documentElement: el(), readyState: 'complete',
+    addEventListener() {}, createElement: () => el(),
+    createTreeWalker() { return { nextNode() { return null; } }; },
+  };
+  const chrome = {
+    storage: {
+      local: {
+        get: async (k) => (typeof k === 'string' ? { [k]: store[k] } : { settings: store.settings }),
+        set: async (o) => Object.assign(store, o),
+      },
+      onChanged: { addListener() {} },
+    },
+    runtime: { onMessage: { addListener() {} }, sendMessage() {}, getURL: (p) => p },
+  };
+  const ctx = vm.createContext({
+    document, chrome, console, setTimeout, clearTimeout,
+    MutationObserver: class { observe() {} disconnect() {} },
+    matchMedia: (q) => ({ matches: touch && /coarse/.test(q), addEventListener() {}, addListener() {} }),
+    navigator: { userAgent: touch ? 'Mozilla/5.0 (Android 15; Mobile)' : 'Mozilla/5.0 (X11; Linux x86_64)' },
+    isProbablyReaderable: () => { n += 1; return !!ctx.__readerable; },
+    URL, NodeFilter: { SHOW_TEXT: 4 },
+    addEventListener() {},
+    setTimeout: (fn, ms) => ((ms || 0) > 100 ? 0 : setTimeout(fn, ms)),
+    window: null,
+  });
+  ctx.window = ctx;
+  ctx.__readerable = readerable;
+  ctx.__calls = () => n;
+  vm.runInContext(read('theme.js') + '\n' + read('content/reader.js'), ctx);
+  return ctx;
+}
+
+test('fab on: the floating button is wanted on desktop and on a page that is not readerable', async () => {
+  const ctx = loadReader({ fab: 'on', touch: false, readerable: false });
+  await new Promise(r => setTimeout(r, 20));
+  const api = ctx.window.__orgClipperReader;
+  assert.ok(api, 'reader API is on the window');
+  assert.equal(api._fabWanted(), true);
+});
+
+test('fab auto: no button on desktop; on a phone it follows isProbablyReaderable and rechecks later', async () => {
+  const ctx = loadReader({ fab: 'auto', touch: true, readerable: false });
+  await new Promise(r => setTimeout(r, 20));
+  const api = ctx.window.__orgClipperReader;
+  assert.equal(api._fabWanted(), false, 'empty page, auto, phone: hidden');
+  ctx.__readerable = true;
+  assert.equal(api._recheckReaderable(), true, 'after late content, auto mode shows the button');
+  assert.equal(api._fabWanted(), true);
+  assert.ok(ctx.__calls() >= 2, 'isProbablyReaderable is called again on recheck, not cached forever');
+});
+
+test('fab off is never wanted', async () => {
+  const ctx = loadReader({ fab: 'off', touch: true, readerable: true });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(ctx.window.__orgClipperReader._fabWanted(), false);
+});

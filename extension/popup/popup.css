@@ -96,3 +96,13 @@ pre { margin: 0; max-height: 220px; overflow: auto; background: var(--bg0); bord
 #fieldsList .ff .lbl .req { color: var(--red); }
 #fieldsList .ff.bad input, #fieldsList .ff.bad select, #fieldsList .ff.bad textarea { border-color: var(--red); }
 #fieldsList .ff small.dflt { color: var(--dim); font-size: 11px; }
+
+/* 0.9.1: Reader view stays visible without scrolling (header + this bar sit above main) */
+.reader-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px;
+  background: var(--bg); border-bottom: 1px solid var(--line); }
+.reader-bar #readerBtn { font-weight: 600; padding: 8px 12px; min-height: 44px; }
+.reader-bar .chk { margin: 0; color: var(--fg); font-size: 12px; }
+@media (pointer: coarse) {
+  .reader-bar #readerBtn, header button.icon, header #themeBtn, header #openOptions { min-width: 44px; min-height: 44px; }
+  .reader-bar .chk { min-height: 44px; display: inline-flex; align-items: center; }
+}

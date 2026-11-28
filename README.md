@@ -85,7 +85,9 @@ standalone clip file: [docs/img/emacs-standalone.png](docs/img/emacs-standalone.
    * **Download clips to `Downloads/org-clips/`** (Firefox, or if you don't want to grant folder access). Each clip
      becomes its own `.org` file.
 3. **Clip**: open an article and click the toolbar button (or **Alt+Shift+O**). Pick a template, add tags or a note,
-   and press **Clip to Org** (Enter). **Alt+Shift+K** clips without the popup. **Alt+Shift+H** turns on the highlighter.
+   and press **Clip to Org** (Enter). **📖 Reader view** is at the top of the popup (no scrolling). **Alt+Shift+K**
+   clips without the popup. **Alt+Shift+H** turns on the highlighter. Tick *Always show floating 📖* (in the popup or
+   in Options → Reader view) if you want the on-page button on every page, including desktop.
 4. **Templates**: Options → *Local templates* (see [Local mode](#local-mode)). The built-in ones mirror the Emacs examples:
 
    | Key | Template | Writes to (inside your folder) |
@@ -116,9 +118,13 @@ any time in Options → *Where clips go*; your local templates and server settin
   path (`Projects/Reading`, created as needed) and/or in a **date tree** (`* 2026` / `** 2026-11 November` /
   `*** 2026-11-28 Saturday`). Entries are demoted to fit and tags are realigned. *Blank lines around* works like
   org-capture's `:empty-lines`. Paths always stay inside the folder (`..` is refused).
-* **Browsers forget folder access.** After a restart, Chromium may ask again; on Android it always does. The popup then
-  says *the folder needs reconnecting* and shows **Reconnect folder**. One tap opens a small page where the browser
-  asks for access. Clips made in the meantime wait in the queue and are filed right after.
+* **Folder access and “Reconnect folder”.** A grant from *Choose a folder* lasts only while an extension page (the
+  popup, Options, onboarding) is open — the background service worker does not keep it alive. That is why earlier
+  0.9.0 builds asked you to reconnect so often, even without a browser restart. Opening the popup or tapping *Clip*
+  or *Reconnect folder* is now the permission tap, and waiting clips are filed right after. On Chrome 122+ (desktop),
+  choose **Allow on every visit** when the browser offers it: access then survives a restart. On Android the browser
+  always asks once per session; that is the platform limit. Options can also *download the clip instead of waiting*
+  when the folder is locked.
 * **Downloads** (Firefox, or *Always download* in Options): every clip becomes its own file in
   `Downloads/<subfolder>/` (default `org-clips`, configurable), and the browser adds ` (1)` to a name that exists.
   A download cannot add to an existing file. A template that writes under a heading therefore saves the entry as
@@ -173,8 +179,15 @@ it by hand:
 4. The *Welcome* page opens. **Choose a folder…** if Vivaldi offers the folder picker. It is part of Chromium on
    Android since version 132; pick a folder in your phone storage, e.g. `Documents/org`, or one that Syncthing
    syncs. Otherwise choose **Download clips to `Downloads/org-clips/`**.
-5. Use it: tap the pinned button on a page to open the popup. Select text to get the **touch toolbar** (colours, note,
-   clip). The round **reader** button appears on articles. Phones have no keyboard shortcuts.
+5. Use it: tap the pinned button on a page to open the popup. **📖 Reader view** is at the top (no scrolling). Tick
+   *Always show floating 📖* if you want the round button on every page. Select text to get the **touch toolbar**
+   (colours, note, clip). Phones have no keyboard shortcuts.
+
+**Updating from 0.9.0 (or any earlier unpacked build):** download `org-web-clipper-chrome-0.9.1.zip` from the
+[v0.9.1 release](https://github.com/OctavioSardi/org-web-clipper/releases/tag/v0.9.1), extract it (over the same
+folder or into a new one). In Vivaldi, *Manage Extensions* → **Reload** on *Org Web Clipper* (or remove it and *Load
+unpacked* again from the new folder). Settings and the chosen folder stay in the browser. After the reload, as after
+any Vivaldi restart, open the popup once and allow folder access — that one tap files any waiting clips.
 
 | Welcome page on a phone | After a restart: Reconnect folder (the clip waits in the queue) |
 |---|---|
@@ -182,8 +195,9 @@ it by hand:
 
 Things to know on Android:
 
-* Android never keeps folder access after Vivaldi restarts. The first clip after a restart lands in the queue and
-  the popup shows **Reconnect folder**. One tap and one *Allow*, and it is filed.
+* Android never keeps folder access after Vivaldi restarts (the platform does not offer “Allow on every visit”).
+  Open the popup once and allow, or tap *Clip to Org* / *Reconnect folder* — that tap is enough, and waiting clips
+  are filed. You should not need a second page or a second tap.
 * A known Vivaldi bug (VAB-13576) crashes *Load unpacked* for extensions with a `_locales` folder. This extension has
   none.
 * Vivaldi asks you to keep *Desktop site* on when installing from the Chrome Web Store. Its help does not say whether
@@ -1256,7 +1270,7 @@ scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out 
 
 Local mode (0.9): no image saving (images stay web links; Server mode saves them); templates cannot run Lisp (by
 design); in Downloads mode a clip cannot be appended to an existing file, so each one is its own file; the browser
-may ask for folder access again after a restart (always on Android); tag suggestions come from recent clips and
+may ask for folder access again after a restart (always on Android; on desktop, choose “Allow on every visit” to avoid it); tag suggestions come from recent clips and
 `.org` files in the folder (up to 300 files), not from an Org agenda; *Import from receiver* copies options and
 destinations but regenerates the template text; folder access needs a Chromium browser (Firefox has no File System
 Access API for extensions); the Vivaldi-on-Android flow is untested on a real device.

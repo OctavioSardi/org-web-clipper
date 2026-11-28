@@ -46,7 +46,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 HERE = Path(__file__).resolve().parent
 DEFAULT_ELISP = (HERE.parent / "emacs" / "org-clipper.el")
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "org-clipper"

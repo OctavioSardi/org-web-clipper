@@ -7,15 +7,19 @@
 //
 // Writing files:
 //   folder     File System Access API (Chromium, desktop and Android 132+): a folder the user
-//              picked once; its handle lives in IndexedDB. The browser may forget the grant when
-//              it restarts (Android always does): clips then wait in the queue (HTTP-like 503)
-//              until "Reconnect folder" is tapped (a user gesture is required).
+//              picked once; its handle lives in IndexedDB.
+//              A grant from showDirectoryPicker lasts only while an extension page (the popup,
+//              Options, onboarding) stays open — the MV3 service worker does not count as a tab.
+//              Chrome 122+ (desktop) offers "Allow on every visit" when requestPermission() is
+//              called on a stored handle after that session grant has lapsed; we do that from the
+//              popup (opening it or tapping Clip / Reconnect is a user gesture). Android never
+//              keeps the grant after a restart: one tap per session is the platform minimum.
 //   downloads  chrome.downloads into Downloads/<subfolder>/, one file per clip (Firefox, or no folder).
 //
 // Loaded after common.js, org-convert.js and local-templates.js (service worker, Firefox
 // background, options/onboarding pages).
 var OCL_LOCAL = {
-  VERSION: '0.9.0',
+  VERSION: '0.9.1',
   TEMPLATES: 'local:templates', LEDGER: 'local:ledger', RECENT_TAGS: 'local:recentTags', TAG_CACHE: 'local:tagCache',
   LEDGER_MAX: 500, DB: 'org-clipper-local', STORE: 'handles', ROOT: 'root',
   SCAN_FILES: 300, SCAN_BYTES: 2 * 1024 * 1024,
@@ -62,6 +66,26 @@ async function oclLocalPermission(handle) {
   if (!handle) return 'none';
   try { return await handle.queryPermission({ mode: 'readwrite' }); } catch (_) { return 'prompt'; }
 }
+// requestPermission needs a user gesture in a visible document (not the service worker).
+// Call this from the popup, Options or onboarding: after a previous visit, Chrome 122+ desktop
+// shows "Allow this time" / "Allow on every visit" / "Don't allow". The persist option is what
+// stops Reconnect from coming back after every restart (and often after the popup closes).
+async function oclLocalRequestPermission(handle) {
+  if (!handle || typeof handle.requestPermission !== 'function') return 'none';
+  try { return await handle.requestPermission({ mode: 'readwrite' }); } catch (e) {
+    if (e && (e.name === 'SecurityError' || /User activation|user gesture|User activation is required/i.test(e.message || ''))) return 'prompt';
+    throw e;
+  }
+}
+// If the folder is already granted, true. If we can ask (a page with a user gesture), ask.
+// Returns the permission string: granted | prompt | denied | none.
+async function oclLocalEnsurePermission(handle) {
+  if (!handle) return 'none';
+  let p = await oclLocalPermission(handle);
+  if (p === 'granted' || p === 'denied') return p;
+  return oclLocalRequestPermission(handle);
+}
+const OCL_LOCAL_PERSIST_HINT = 'The next time the browser asks, choose “Allow on every visit” if you see it (Chrome 122+, desktop). Then you will not need to reconnect after a restart. On Android the browser always asks again once per session: open the popup and allow, or tap Clip — that tap is enough.';
 
 // {writer: 'folder'|'downloads', folder, permission, fsa}
 async function oclLocalState(settings) {
@@ -166,7 +190,7 @@ async function oclLocalRememberTags(tags) {
   await chrome.storage.local.set({ [OCL_LOCAL.RECENT_TAGS]: [...new Set([...tags, ...cur])].slice(0, 300) });
 }
 
-const OCL_LOCAL_RECONNECT = 'Folder access needs a tap: open the clipper popup and choose "Reconnect folder" (the browser forgets it after a restart). The clip waits in the queue.';
+const OCL_LOCAL_RECONNECT = 'Folder access needs a tap: open the clipper popup and choose “Reconnect folder” or Clip to Org (that tap is the permission). On desktop, choose “Allow on every visit” so this stops happening after a restart.';
 
 async function oclLocalClip(body, s) {
   const id = typeof body.clip_id === 'string' ? body.clip_id : '';
@@ -191,9 +215,26 @@ async function oclLocalClip(body, s) {
   let res;
   try {
     if (st.writer === 'folder') {
-      if (st.permission !== 'granted') return { ok: false, status: 503, local_permission: true, emacs_state: 'offline', error: OCL_LOCAL_RECONNECT };
-      const root = await oclLocalGetFolder();
-      res = await oclLocalSerial(() => oclLocalWriteFolder(root, dest, r, now));
+      if (st.permission !== 'granted') {
+        const via = await oclLocalAskPageWrite(dest, r, now);
+        if (via && via.ok) res = via;
+        else if ((s.localWhenLocked || 'queue') === 'downloads') {
+          notes.push('the folder needs a permission tap (open the popup and choose “Allow on every visit” if you see it); this clip was downloaded instead');
+          res = await oclLocalWriteDownloads(dest, r, now, s, notes);
+        } else {
+          return { ok: false, status: 503, local_permission: true, emacs_state: 'down', error: (via && via.error) || OCL_LOCAL_RECONNECT };
+        }
+      } else {
+        const root = await oclLocalGetFolder();
+        try { res = await oclLocalSerial(() => oclLocalWriteFolder(root, dest, r, now)); }
+        catch (e) {
+          if (e && e.name === 'NotAllowedError') {
+            const via = await oclLocalAskPageWrite(dest, r, now);
+            if (via && via.ok) res = via;
+            else throw e;
+          } else throw e;
+        }
+      }
     } else {
       res = await oclLocalWriteDownloads(dest, r, now, s, notes);
     }
@@ -208,6 +249,39 @@ async function oclLocalClip(body, s) {
   await oclLocalRememberTags(OclLocalTpl.field(r.ctx, 'tags', []).split(':').filter(Boolean));
   return res;
 }
+
+// The service worker often sees queryPermission() === 'prompt' even while a visible
+// extension page (the popup) just granted a session permission. Ask that page to write.
+async function oclLocalAskPageWrite(dest, r, now) {
+  if (typeof document !== 'undefined') return null;   // we are already a page: the caller writes
+  if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) return null;
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage({ type: 'local:pageWrite', dest, r, now: now && now.toISOString ? now.toISOString() : now }, (ans) => {
+        if (chrome.runtime.lastError) resolve(null);
+        else resolve(ans && ans.ok ? ans : (ans || null));
+      });
+    } catch (_) { resolve(null); }
+  });
+}
+function oclLocalListenPageWrite() {
+  if (typeof document === 'undefined' || typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.onMessage) return;
+  if (oclLocalListenPageWrite.bound) return;
+  oclLocalListenPageWrite.bound = true;
+  chrome.runtime.onMessage.addListener((msg, _s, reply) => {
+    if (!msg || msg.type !== 'local:pageWrite') return;
+    (async () => {
+      const h = await oclLocalGetFolder();
+      if (!h) return { ok: false, error: 'no folder' };
+      // a message from the worker is not a user gesture: only write if already granted
+      if (await oclLocalPermission(h) !== 'granted') return { ok: false, local_permission: true, error: OCL_LOCAL_RECONNECT };
+      const now = msg.now ? new Date(msg.now) : new Date();
+      return { ok: true, ...(await oclLocalSerial(() => oclLocalWriteFolder(h, msg.dest, msg.r, now))) };
+    })().then(reply, e => reply({ ok: false, error: (e && e.message) || String(e) }));
+    return true;
+  });
+}
+try { oclLocalListenPageWrite(); } catch (_) { /* no chrome.runtime in tests */ }
 
 async function oclLocalWriteFolder(root, dest, r, now) {
   if (dest.type === 'directory') {

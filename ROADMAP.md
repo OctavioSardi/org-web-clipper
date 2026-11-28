@@ -673,7 +673,10 @@ URL, follow the time of day, an Emacs-side live sync of faces.
 
 ## 6. Local-first: no server needed (v0.9.0)
 
-> **Shipped in 0.9.0.** This section is the original design; what was built is in
+> **Shipped in 0.9.0**, with a 0.9.1 follow-up on folder reconnect (session grants
+> die when the popup closes; the popup is now the permission tap, with “Allow on
+> every visit” where the browser offers it) and Reader view access (button at the
+> top of the popup, always-on floating 📖). This section is the original design; what was built is in
 > [CHANGELOG.md](CHANGELOG.md) and the README ([Quick start](README.md#quick-start-local-mode-no-emacs-needed),
 > [Local mode](README.md#local-mode)). Changes while building it:
 > * The popup preview shows the exact entry and target file.

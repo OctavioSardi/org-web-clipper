@@ -292,6 +292,8 @@ function renderReader(r, km, popupKey) {
     td2.appendChild(inp); tr.append(td1, td2); tb.appendChild(tr);
   }
   $('popupReaderKey').value = popupKey;
+  const always = $('fabAlways');
+  if (always) always.checked = r.fab === 'on';
 }
 
 async function initReader() {
@@ -314,10 +316,17 @@ async function initReader() {
     if (errs.length) { $('readerResult').textContent = '✕ ' + errs.join('; '); $('readerResult').className = 'err'; return; }
     const diff = {};
     for (const [a, k] of Object.entries(km)) if (OCL_READER_KEYMAP_DEFAULTS[a] !== k) diff[a] = k;
+    if ($('fabAlways') && $('fabAlways').checked) clean.fab = 'on';
+    else if (clean.fab === 'on' && $('fabAlways') && !$('fabAlways').checked) clean.fab = 'auto';
     await oclSaveSettings({ reader: clean, readerKeymap: diff, popupReaderKey: pk });
     renderReader(clean, km, pk);
     $('readerResult').textContent = '✓ Saved (open pages pick it up at once)'; $('readerResult').className = 'ok';
   };
   $('resetReader').onclick = () => renderReader({ ...OCL_READER_DEFAULTS }, { ...OCL_READER_KEYMAP_DEFAULTS }, 'v');
+  const always = $('fabAlways');
+  if (always) always.addEventListener('change', () => {
+    $('r_fab').value = always.checked ? 'on' : 'auto';
+  });
+  $('r_fab').addEventListener('change', () => { if (always) always.checked = $('r_fab').value === 'on'; });
 }
 initReader();

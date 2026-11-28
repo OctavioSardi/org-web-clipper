@@ -13,6 +13,10 @@
   <button id="themeBtn" class="icon" title="Theme: auto / dark / light">◐</button>
   <button id="openOptions" class="icon" title="Options">⚙</button>
 </header>
+<div id="readerBar" class="reader-bar">
+  <button id="readerBtn" class="ghost" title="Reader view (v)">📖 Reader view</button>
+  <label class="chk" title="Show the floating 📖 button on every page, including desktop and pages that do not look like articles"><input type="checkbox" id="fabAlways"> Always show floating 📖</label>
+</div>
 <div id="msg" class="msg" hidden></div>
 <section id="queueBox" class="qbox" hidden aria-label="Clips waiting to be filed">
   <div class="row"><span id="queueText"></span><span class="grow"></span>
@@ -88,7 +92,6 @@
     <ul id="hlList"></ul>
     <div class="row hl-tools">
       <button id="hlToggle" class="ghost">Highlighter</button>
-      <button id="readerBtn" class="ghost" title="Reader view (v)">Reader view</button>
       <span class="swatches" id="swatches"></span>
       <span class="grow"></span>
       <button id="hlSel" class="ghost" title="Highlight the current selection (m; y on the page in highlighter mode)">Mark selection</button>
@@ -115,6 +118,7 @@
 </footer>
 <script src="../theme.js"></script>
 <script src="../common.js"></script>
+<script src="../local.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

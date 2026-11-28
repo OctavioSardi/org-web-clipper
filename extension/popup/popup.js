@@ -402,6 +402,8 @@ async function doClip() {
   $('clip').disabled = true;
   msg('Clipping…');
   try {
+    // this click is a user gesture: ask for folder access here so the worker can write while the popup is open
+    await ensureFolderAccess({ flush: false });
     const built = await send({ type: 'build', page, opts: currentClip() });
     if (!built || !built.ok) { msg((built && built.error) || 'Could not build the clip', 'err'); return; }
     const res = await send({ type: 'clip', clip: built.clip });
@@ -487,6 +489,31 @@ async function cycleTheme() {
   $('themeBtn').title = 'Mode: ' + next + ' (' + OclTheme.find(settings, (ov.themeId || settings.themeId)).name + ')';
 }
 
+// Request (or refresh) folder access in this page. Must run in a user-gesture turn
+// (popup opened from the icon, or a click on Clip / Reconnect). Returns true if the folder
+// is writable (or we are not using a folder).
+async function ensureFolderAccess({ force = false, flush = false } = {}) {
+  if (!settings || !oclIsLocal(settings)) return true;
+  if (settings.localWriter === 'downloads') return true;
+  if (typeof oclLocalGetFolder !== 'function') return true;
+  const h = await oclLocalGetFolder();
+  if (!h) return true;
+  let p = await oclLocalPermission(h);
+  if (p !== 'granted' || force) {
+    try { p = await oclLocalRequestPermission(h); } catch (e) {
+      msg((e && e.message) || String(e), 'err');
+      return false;
+    }
+  }
+  if (p === 'granted') {
+    if (flush || force) chrome.runtime.sendMessage({ type: 'queue', action: 'flush' }).catch(() => {});
+    loadTemplates(true).catch(() => {});
+    return true;
+  }
+  if (force) msg(p === 'denied' ? 'The browser refused access to the folder.' : 'The browser did not allow access. Try Reconnect folder again, or choose “Allow on every visit” if you see that option.', 'err');
+  return false;
+}
+
 // Local mode: no image saving (server-only), neutral wording, a Reconnect button for the folder
 function localUi() {
   const local = oclIsLocal(settings);
@@ -532,19 +559,38 @@ async function init() {
     $('note').value = draft ? draft.note : '';
   }
   localUi();
+  const fab = $('fabAlways');
+  if (fab) {
+    fab.checked = (settings.reader || {}).fab === 'on';
+    fab.onchange = async () => {
+      const cur = await oclSettings();
+      settings = await oclSaveSettings({ reader: { ...(cur.reader || {}), fab: fab.checked ? 'on' : 'auto' } });
+    };
+  }
   await renderCachedTemplates();   // instant, from the last good list
   await loadTemplates(true);       // then ask Emacs (short timeout, retries with backoff)
   draft = null;
   hlState();
   renderQueue();
-  send({ type: 'queue', action: 'kick' });   // opening the popup retries what is due
+  // Opening the popup is a user gesture (~5 s of activation): request persistent or session
+  // folder access now, then file anything that was waiting. Do this after templates so the
+  // status line can update.
+  ensureFolderAccess({ flush: true }).catch(() => {});
 }
 
 $('template').addEventListener('change', () => onTemplate(false));
 $('refresh').onclick = () => { destCache = null; retryN = 0; loadTemplates(true); };
 $('retry').onclick = () => { retryN = 0; loadTemplates(true); };
-// the permission prompt needs a page that stays open (a popup may close), so it happens in a tab
-$('reconnect').onclick = () => { chrome.tabs.create({ url: chrome.runtime.getURL('onboarding/onboarding.html?reconnect=1') }); window.close(); };
+// requestPermission does not open a native folder picker, so the popup stays open and this
+// click is the user gesture. A tab is only used if we have no handle API here.
+$('reconnect').onclick = async () => {
+  const ok = await ensureFolderAccess({ force: true, flush: true });
+  if (ok) msg('Reconnected. Waiting clips are being filed.' + (typeof OCL_LOCAL_PERSIST_HINT === 'string' ? ' ' + OCL_LOCAL_PERSIST_HINT : ''), 'ok');
+  else if (typeof showDirectoryPicker !== 'function') {
+    chrome.tabs.create({ url: chrome.runtime.getURL('onboarding/onboarding.html?reconnect=1') });
+    window.close();
+  }
+};
 $('helpBtn').onclick = () => { $('keyHelp').hidden = !$('keyHelp').hidden; };
 $('openOptions').onclick = () => chrome.runtime.openOptionsPage();
 $('themeBtn').onclick = cycleTheme;

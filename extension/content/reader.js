@@ -572,14 +572,37 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     (document.body || document.documentElement).appendChild(fabHost);
   }
 
+  // fab === 'on': every page, desktop included, even when Readability says it is not an article.
+  // fab === 'auto': touch screens, and only if the page looks readerable (re-checked as it loads).
+  function measureReaderable() {
+    try { return typeof isProbablyReaderable === 'function' ? !!isProbablyReaderable(document) : true; } catch (_) { return false; }
+  }
   function fabWanted() {
     if (settings.fab === 'off') return false;
-    if (settings.fab !== 'on' && !touch()) return false;
+    if (settings.fab === 'on') return true;
+    if (!touch()) return false;
     if (on) return true;
-    if (readerable === null) {
-      try { readerable = typeof isProbablyReaderable === 'function' ? isProbablyReaderable(document) : true; } catch (_) { readerable = false; }
-    }
-    return settings.fab === 'on' || readerable;
+    if (readerable === null) readerable = measureReaderable();
+    return !!readerable;
+  }
+  // Auto mode cached the first (often empty) snapshot and never looked again, so late-loading
+  // articles never got the button. Recheck on load, mutations and a couple of delayed passes.
+  let moTimer = 0, mo = null, moUntil = 0;
+  function recheckReaderable() {
+    if (settings.fab !== 'auto' || !touch()) return;
+    const was = readerable;
+    readerable = measureReaderable();
+    if (was !== readerable) updateFab();
+  }
+  function startReaderableWatch() {
+    if (mo || typeof MutationObserver !== 'function') return;
+    moUntil = Date.now() + 15000;
+    mo = new MutationObserver(() => {
+      if (Date.now() > moUntil || readerable) { try { mo.disconnect(); } catch (_) {} mo = null; return; }
+      clearTimeout(moTimer);
+      moTimer = setTimeout(recheckReaderable, 400);
+    });
+    try { mo.observe(document.documentElement || document, { childList: true, subtree: true }); } catch (_) { mo = null; }
   }
 
   function updateFab() {
@@ -668,6 +691,9 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
         mark: mk ? { bg: cs(mk).backgroundColor, line: cs(mk).textDecorationLine } : null,
         touch: fabHost ? { id: fabHost.dataset.oclThemeId, mode: fabHost.dataset.theme, fab: fab ? cs(fab).backgroundColor : '', tb: tb ? cs(tb).backgroundColor : '', radius: tb ? cs(tb).borderTopLeftRadius : '' } : null };
     },
+    _fabWanted: () => fabWanted(),
+    _readerable: () => readerable,
+    _recheckReaderable: () => { readerable = null; recheckReaderable(); return readerable; },
     _touchRects: () => ({
       fab: fab && !fab.hidden ? fab.getBoundingClientRect().toJSON() : null,
       queueChip: qchip && !qchip.hidden ? { ...qchip.getBoundingClientRect().toJSON(), text: qchip.textContent } : null,
@@ -686,6 +712,16 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     return false;
   });
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(() => { updateFab(); readQueue(); }, 300));
-  else setTimeout(() => { updateFab(); readQueue(); }, 300);
+  function bootFab() {
+    updateFab();
+    readQueue();
+    recheckReaderable();
+    startReaderableWatch();
+    setTimeout(recheckReaderable, 1000);
+    setTimeout(recheckReaderable, 5000);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootFab, 300));
+  else setTimeout(bootFab, 300);
+  window.addEventListener('load', () => setTimeout(recheckReaderable, 200));
+  window.addEventListener('pageshow', () => setTimeout(recheckReaderable, 200));
 })();

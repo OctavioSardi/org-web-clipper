@@ -58,14 +58,16 @@
     $('pickFolder').textContent = handle ? 'Choose another folder…' : 'Choose folder…';
     $('localDownloadsDir').value = s.localDownloadsDir || 'org-clips';
     $('forceDownloads').checked = s.localWriter === 'downloads';
+    if ($('whenLockedDl')) $('whenLockedDl').checked = s.localWhenLocked === 'downloads';
   }
   $('pickFolder').onclick = async () => {
     try {
       const h = await showDirectoryPicker({ id: 'org-clipper', mode: 'readwrite' });
       await oclLocalSetFolder(h);
+      try { await oclLocalRequestPermission(h); } catch (_) { /* already granted this session */ }
       await chrome.storage.local.remove(['tagSuggestions']);
       chrome.runtime.sendMessage({ type: 'queue', action: 'flush' }).catch(() => {});
-      ok('localResult', `✓ Clips go to “${h.name}”`);
+      ok('localResult', `✓ Clips go to “${h.name}”. ` + (typeof OCL_LOCAL_PERSIST_HINT === 'string' ? OCL_LOCAL_PERSIST_HINT : ''));
     } catch (e) {
       if (e && e.name === 'AbortError') return;
       err('localResult', 'Could not use that folder: ' + ((e && e.message) || e));
@@ -76,8 +78,8 @@
     const h = await oclLocalGetFolder();
     if (!h) return;
     try {
-      const p = await h.requestPermission({ mode: 'readwrite' });
-      if (p === 'granted') { ok('localResult', '✓ Reconnected'); chrome.runtime.sendMessage({ type: 'queue', action: 'flush' }).catch(() => {}); }
+      const p = await oclLocalRequestPermission(h);
+      if (p === 'granted') { ok('localResult', '✓ Reconnected. ' + (typeof OCL_LOCAL_PERSIST_HINT === 'string' ? OCL_LOCAL_PERSIST_HINT : '')); chrome.runtime.sendMessage({ type: 'queue', action: 'flush' }).catch(() => {}); }
       else err('localResult', 'The browser did not allow access');
     } catch (e) { err('localResult', (e && e.message) || String(e)); }
     renderFolder();
@@ -89,7 +91,8 @@
   };
   $('saveLocal').onclick = async () => {
     const dir = oclLocalDownloadsDir({ localDownloadsDir: $('localDownloadsDir').value });
-    await oclSaveSettings({ localDownloadsDir: dir, localWriter: $('forceDownloads').checked ? 'downloads' : 'auto' });
+    await oclSaveSettings({ localDownloadsDir: dir, localWriter: $('forceDownloads').checked ? 'downloads' : 'auto',
+      localWhenLocked: $('whenLockedDl') && $('whenLockedDl').checked ? 'downloads' : 'queue' });
     ok('localResult', '✓ Saved');
     renderFolder();
   };

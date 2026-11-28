@@ -232,3 +232,20 @@ test('custom destinations from the popup are checked; saved templates are valida
   const t = await fetch('/templates');
   assert.deepEqual(plain(t.templates.map(x => x.key)), ['one']);
 });
+
+
+test('when the folder is locked, localWhenLocked=downloads files the clip instead of queueing', async () => {
+  const root = new FakeDir('org', 'prompt');
+  const { fetch, dl } = setup({ folder: root, settings: { mode: 'local', localWhenLocked: 'downloads' } });
+  const r = await fetch('/clip', { method: 'POST', body: { ...PAGE, template: 'wn' } });
+  assert.equal(r.ok, true, r.error);
+  assert.match(r.notice || '', /downloaded instead/);
+  assert.match(dl[0].filename, /org-clips\/clips\/\d{8}-plain-text-forever\.org$/);
+});
+
+test('requestPermission is how a page restores access (the worker cannot prompt)', () => {
+  const { ctx } = setup();
+  assert.equal(typeof ctx.oclLocalRequestPermission, 'function');
+  assert.equal(typeof ctx.oclLocalEnsurePermission, 'function');
+  assert.match(vm.runInContext("OCL_LOCAL_PERSIST_HINT", ctx), /Allow on every visit/);
+});

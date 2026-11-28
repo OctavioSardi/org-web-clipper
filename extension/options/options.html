@@ -36,7 +36,9 @@
   <div class="row wrap">
     <label class="sel">Without a folder, download to <code>Downloads/</code><input id="localDownloadsDir" type="text" spellcheck="false" size="16"></label>
     <label class="chk"><input type="checkbox" id="forceDownloads"> Always download (ignore the folder)</label>
+    <label class="chk" title="When the folder needs a permission tap and the popup is not open to give it, save the clip as its own file in Downloads instead of waiting in the queue"><input type="checkbox" id="whenLockedDl"> If the folder is locked, download the clip instead of waiting</label>
     <button id="saveLocal">Save</button><span id="localResult"></span>
+    <p class="hint" id="persistHint">Chrome 122+ on a computer: after you pick a folder, the next permission prompt can offer <b>Allow on every visit</b>. Choose that and you will not need to reconnect after a restart. A grant lasts only while an extension page is open unless it is persistent; the service worker does not keep it alive. On Android the browser asks once per session: open the popup (or tap Clip) and allow.</p>
   </div>
   <p class="hint">Server-only features: saving images next to the clip, Emacs-side (interactive) templates and Lisp in templates. Everything else —
     highlights, tags, template fields, the offline queue, reader view, themes — works the same in both modes.</p>
@@ -204,9 +206,11 @@
 </section>
 <section id="reader">
   <h2>Reader view</h2>
-  <p class="hint">A clean, gruvbox reading view of the article (Readability on a copy of the page). Highlights work in it and
-    show up on the page too; clipping from it clips what you see. Open it with the leader key then <kbd>r</kbd>, the popup
-    (<kbd>v</kbd>), the context menu, the floating button on phones, or a browser shortcut you assign.</p>
+  <p class="hint">A clean reading view of the article (Readability on a copy of the page). Highlights work in it and
+    show up on the page too; clipping from it clips what you see. Open it with the <b>📖 Reader view</b> button at the top
+    of the popup (<kbd>v</kbd>), the leader key then <kbd>r</kbd>, the context menu, the floating button, or a browser
+    shortcut you assign.</p>
+  <label class="chk prominent" title="Show the floating 📖 button on every page, including desktop and pages that do not look like articles"><input type="checkbox" id="fabAlways"> Always show the floating reader button</label>
   <div class="row">
     <label class="sel">Font <select id="r_font"><option value="serif">Serif</option><option value="sans">Sans</option><option value="mono">Mono</option></select></label>
     <label class="sel">Size <input id="r_size" type="number" min="12" max="40" step="1"> px</label>

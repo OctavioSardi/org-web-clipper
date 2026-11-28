@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.9.1 (2026-11-28)
+
+Reconnect the local folder less often, and make Reader view easy to reach.
+
+* **Why “Reconnect folder” kept coming back.** A grant from *Choose a folder* lasts only while an extension page
+  (the popup, Options, onboarding) stays open. The Manifest V3 service worker is not a tab, so the session grant is
+  dropped as soon as the popup closes. The code also never called `requestPermission()` on the stored handle, which
+  is the call Chrome 122+ (desktop) needs to offer **Allow on every visit** — the option that keeps access after a
+  restart. Android still cannot keep the grant across a browser restart; one allow per session is the platform limit.
+* **What changed.** After a folder is picked, and whenever the popup opens or you tap *Clip to Org* / *Reconnect
+  folder*, the extension calls `requestPermission()` in that page (those taps are a user gesture). Choose *Allow on
+  every visit* when you see it. Reconnect no longer opens a new tab: it happens in the popup and then files the queue
+  at once. If the service worker still cannot see a grant that the popup just received, the popup writes the file
+  itself. Options can turn on *If the folder is locked, download the clip instead of waiting* so a keyboard clip is
+  never stuck in the queue.
+* **Reader view button** moved to a bar under the popup header, visible without scrolling, on desktop and on a phone
+  (44 px target). The old button at the bottom of the popup is gone.
+* **Always show the floating 📖 button:** a prominent checkbox in Options → Reader view and next to the popup button.
+  With it on (`fab: 'on'`), the button appears on every page, including desktop and pages that do not look like
+  articles. In *auto* mode the page is checked again as it loads (mutations, `load`, delayed passes), so a late
+  article still gets the button.
+
 ## 0.9.0 (2026-11-28)
 
 Local first: the clipper works without a server. The receiver + Emacs path is now **Server mode** (Advanced).

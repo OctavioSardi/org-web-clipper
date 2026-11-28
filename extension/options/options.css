@@ -111,3 +111,7 @@ details ul { margin: 6px 0 0; padding-left: 18px; }
 fieldset.box { border: 1px solid var(--line); border-radius: var(--ocl-radius-sm, 5px); padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
 fieldset.box legend { color: var(--dim); font-size: 12px; padding: 0 4px; }
 body.mode-local #serverSection .server-only, body.mode-server #localSection { opacity: 0.55; }
+
+.chk.prominent { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px;
+  padding: 10px 12px; margin: 8px 0 12px; border: 1px solid var(--line); border-radius: var(--ocl-radius-sm, 6px); background: var(--bg1); }
+.chk.prominent input { width: 18px; height: 18px; }
