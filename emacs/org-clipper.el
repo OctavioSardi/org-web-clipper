@@ -2,7 +2,7 @@
 
 ;; Copyright (C) 2026 Octavio
 ;; Author: Octavio
-;; Version: 0.6.0
+;; Version: 0.7.0
 ;; Package-Requires: ((emacs "29.1") (org "9.6"))
 ;; Keywords: outlines, hypermedia, convenience
 ;; SPDX-License-Identifier: MIT
@@ -81,6 +81,11 @@ per clip; see `org-clipper-template-defaults'):
                        files) so org-reader.el opens the clip in reading
                        mode; `auto' (default): only when the full page is
                        clipped
+  :save-images         t: save the article's images next to the clip (see
+                       `org-clipper-save-images'); `auto': full page only
+  :image-method        `attach', `directory' or `auto' (see
+                       `org-clipper-image-method')
+  :image-dir           folder for `directory', relative to the note
 Destination (where the clip is filed; nil keeps the capture template's
 own target).  The popup can override it per clip, but only with paths
 under `org-clipper-allowed-roots':
@@ -184,6 +189,30 @@ the browser never sends paths for this op."
   "Format of the :date field."
   :type 'string)
 
+(defcustom org-clipper-save-images nil
+  "Whether clips save the article's images next to the Org text (0.7).
+nil keeps remote image links, t saves them, `auto' saves them only for
+full-content clips.  A template's :save-images and the popup toggle win
+over this.  The receiver downloads the images (public addresses only, see
+its --image-* flags); Emacs places them per `org-clipper-image-method'
+and rewrites the links to local ones."
+  :type '(choice (const :tag "Keep remote links" nil) (const :tag "Save" t)
+                 (const :tag "Only for full-content clips" auto)))
+
+(defcustom org-clipper-image-method 'auto
+  "Where saved images go.
+`attach': the clip heading's org-attach directory (`attachment:' links);
+`directory': `org-clipper-image-dir' beside the target file (relative
+`file:' links, which survive Syncthing and a different path on a VPS);
+`auto': `directory' for standalone files and interactive or non-entry
+templates, `attach' otherwise.  A template's :image-method wins."
+  :type '(choice (const auto) (const attach) (const directory)))
+
+(defcustom org-clipper-image-dir "attachments"
+  "Folder, relative to the target file, for the `directory' image method.
+A template's :image-dir wins.  Must stay inside `org-clipper-allowed-roots'."
+  :type 'string)
+
 (defcustom org-clipper-capture-prefix '("w" . "Web clips")
   "Prefix entry added to `org-capture-templates' by `org-clipper-add-template'.
 A cons (KEY . DESCRIPTION) or nil."
@@ -278,6 +307,7 @@ Enum values come back as strings (\"full\", \"quote\"...)."
                   ((plist-member props opt) (plist-get props opt))
                   ((plist-member org-clipper-template-defaults opt)
                    (plist-get org-clipper-template-defaults opt))
+                  ((eq opt :save-images) org-clipper-save-images)
                   ;; options newer than a customized defaults plist
                   (t (plist-get org-clipper--builtin-defaults opt)))))
     (pcase opt
@@ -288,7 +318,7 @@ Enum values come back as strings (\"full\", \"quote\"...)."
            c)))
       (:highlight-style (format "%s" (or v "quote")))
       (:tags (append v nil))
-      (:reader-tag
+      ((or :reader-tag :save-images)
        (cond ((memq v '(nil :false)) nil)
              ((equal (format "%s" v) "auto")
               (equal (org-clipper-option :include-content key) "full"))
@@ -765,6 +795,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
           :color_as_tags (if (org-clipper-option :color-as-tags key) t :false)
           :highlight_style (org-clipper-option :highlight-style key)
           :reader_tag (if (org-clipper-option :reader-tag key) t :false)
+          :save_images (if (org-clipper-option :save-images key) t :false)
           :tags (vconcat (mapcar (lambda (x) (format "%s" x)) (org-clipper-option :tags key))))))
 
 
@@ -928,6 +959,146 @@ with unsaved edits that also changed on disk is an error."
             (error "%s has unsaved edits in Emacs and also changed on disk; save or revert it in Emacs, then retry"
                    (abbreviate-file-name file))
           (revert-buffer t t t))))))
+
+;;;; Local images (0.7)
+
+(declare-function org-attach-dir-from-id "org-attach" (id &optional existing))
+(declare-function org-id-add-location "org-id" (id file))
+(declare-function org-id-new "org-id" (&optional prefix))
+
+;; The receiver downloads a clip's images into a private spool and sends
+;; (:url :file :name :sha256 :bytes) for each.  Here they are copied where
+;; the clip lands and the [[URL]] links in the converted text are rewritten.
+;; Names are content hashes, so the same image is stored once per folder.
+;; Image trouble never fails a clip: what cannot be placed keeps its link.
+
+(defun org-clipper--image-setting (prop var key)
+  (let ((props (org-clipper--template-props key)))
+    (if (plist-member props prop) (plist-get props prop) (symbol-value var))))
+
+(defun org-clipper--in-roots-p (path)
+  (let ((true (file-name-as-directory (file-truename (expand-file-name path)))))
+    (seq-some (lambda (r) (or (file-in-directory-p true r) (equal true r))) (org-clipper--roots))))
+
+(defun org-clipper--image-method (key tpl dest interactive)
+  (let ((m (format "%s" (org-clipper--image-setting :image-method 'org-clipper-image-method key)))
+        (simple (or interactive (not (eq (nth 2 tpl) 'entry)))))
+    (cond ((equal m "directory") 'directory)
+          ((equal m "attach") (if simple 'directory 'attach))
+          ((or simple (equal (plist-get dest :type) "directory")) 'directory)
+          (t 'attach))))
+
+(defun org-clipper--image-subdir (key)
+  (let ((d (org-clipper--str (org-clipper--image-setting :image-dir 'org-clipper-image-dir key))))
+    (when (or (string-empty-p d) (file-name-absolute-p d) (string-prefix-p "~" d)
+              (member ".." (split-string d "[/\\\\]")) (string-match-p "[\0\n]" d))
+      (error "org-clipper-image-dir must be a relative folder name, got %S" d))
+    d))
+
+(defun org-clipper--copy-image (img dir note)
+  "Copy spool IMG into DIR.  Return (STATE . PATH), STATE `saved' or `reused'.
+NOTE is called with each new file or folder (for rollback)."
+  (let* ((name (file-name-nondirectory (org-clipper--str (plist-get img :name))))
+         (src (org-clipper--str (plist-get img :file)))
+         (to (expand-file-name name dir)))
+    (unless (string-match-p "\\`[0-9a-f]\\{16\\}\\.\\(jpg\\|png\\|gif\\|webp\\|avif\\)\\'" name)
+      (error "bad image name"))
+    (cond ((and (file-exists-p to)
+                (equal (file-attribute-size (file-attributes to)) (file-attribute-size (file-attributes src))))
+           (cons 'reused to))
+          (t (unless (file-directory-p dir)
+               (make-directory dir t)
+               (set-file-modes dir (logand #o777 (default-file-modes)))
+               (funcall note dir))
+             (copy-file src to t)
+             (set-file-modes to (logand #o666 (default-file-modes)))
+             (funcall note to)
+             (cons 'saved to)))))
+
+(defun org-clipper--place-images (data key tpl dest interactive)
+  "Copy DATA's downloaded :images for template KEY (capture entry TPL).
+Return a plist (:links ((URL . LINK)...) :attach (ID DIR) :created LIST
+:saved N :reused N :skipped N :reasons LIST)."
+  (let* ((imgs (plist-get data :images))
+         (file (org-clipper--target-file (nth 3 tpl)))
+         (tdir (and file (file-name-directory file)))
+         (created nil) links attach (saved 0) (reused 0) (skipped 0) reasons)
+    (cl-flet ((skip (why n) (setq skipped (+ skipped n)) (push why reasons)))
+      (condition-case err
+          (cond
+           ((not imgs))
+           ((not tdir) (skip "target file unknown" (length imgs)))
+           (t
+            (let* ((method (org-clipper--image-method key tpl dest interactive))
+                   (dir nil) (prefix nil))
+              (when (eq method 'attach)
+                (require 'org-attach) (require 'org-id)
+                (let* ((id (org-id-new))
+                       (adir (let ((default-directory tdir))
+                               (expand-file-name (org-attach-dir-from-id id)))))
+                  (if (org-clipper--in-roots-p adir)
+                      (setq dir adir prefix "attachment:" attach (list id adir))
+                    (setq method 'directory))))
+              (when (eq method 'directory)
+                (setq dir (expand-file-name (org-clipper--image-subdir key) tdir)))
+              (unless (org-clipper--in-roots-p dir)
+                (error "image folder %s is outside the allowed roots" (abbreviate-file-name dir)))
+              (let ((seen (make-hash-table :test 'equal)))
+                (dolist (img imgs)
+                  (let ((url (org-clipper--str (plist-get img :url))))
+                    (condition-case e
+                        (let* ((name (plist-get img :name))
+                               (r (or (gethash name seen)
+                                      (let ((r (org-clipper--copy-image img dir (lambda (f) (push f created)))))
+                                        (if (eq (car r) 'saved) (cl-incf saved) (cl-incf reused))
+                                        (puthash name r seen)))))
+                          (push (cons url (if prefix
+                                              (concat prefix (file-name-nondirectory (cdr r)))
+                                            (concat "file:" (file-relative-name (cdr r) tdir))))
+                                links))
+                      (error (skip (error-message-string e) 1))))))
+              (unless links (setq attach nil)))))
+        (error (skip (error-message-string err) (- (length imgs) (length links)))
+               (setq links nil attach nil))))
+    (list :links (nreverse links) :attach attach :created created
+          :saved saved :reused reused :skipped skipped :reasons (nreverse reasons))))
+
+(defun org-clipper--rewrite-image-links (data links)
+  "DATA with [[URL]] links in :content and :selection (and :image) made local."
+  (let ((data (copy-sequence data)))
+    (dolist (field '(:content :selection))
+      (let ((s (plist-get data field)))
+        (when (stringp s)
+          (dolist (l links)
+            (setq s (string-replace (concat "[[" (car l) "]") (concat "[[" (cdr l) "]") s)))
+          (setq data (plist-put data field s)))))
+    (when-let ((l (assoc (plist-get data :image) links)))
+      (setq data (plist-put data :image (cdr l))))
+    data))
+
+(defun org-clipper--attach-to-entry (attach)
+  "Give the just-captured entry the org-attach ID (or DIR) of ATTACH, (ID DIR)."
+  (let ((m org-capture-last-stored-marker))
+    (when (and attach (markerp m) (marker-buffer m))
+      (with-current-buffer (marker-buffer m)
+        (org-with-wide-buffer
+         (goto-char m)
+         (unless (org-before-first-heading-p)
+           (org-back-to-heading t)
+           (let ((old (org-entry-get nil "ID")))
+             (if (and old (not (equal old (car attach))))
+                 (org-entry-put nil "DIR" (file-relative-name (cadr attach)
+                                                              (file-name-directory (buffer-file-name (buffer-base-buffer)))))
+               (org-entry-put nil "ID" (car attach))
+               (ignore-errors (org-id-add-location (car attach) (buffer-file-name (buffer-base-buffer))))))))))))
+
+(defun org-clipper--rollback-images (placed)
+  (dolist (f (plist-get placed :created))   ; newest first: files, then their folders
+    (ignore-errors (if (file-directory-p f) (delete-directory f) (delete-file f)))))
+
+(defun org-clipper--images-result (placed)
+  (list :saved (plist-get placed :saved) :reused (plist-get placed :reused)
+        :skipped (plist-get placed :skipped) :reasons (vconcat (plist-get placed :reasons))))
 
 ;;;; Destinations
 
@@ -1123,9 +1294,21 @@ back with :duplicate t."
     (setq data (plist-put data :fields-resolved (org-clipper--field-values key data interactive)))
     (setq org-clipper-last-data data)
     (setq tpl (org-clipper--complete-template tpl data))
-    (let ((dest (org-clipper--destination key data)))
-      (when dest
-        (setf (nth 3 tpl) (let ((org-clipper-data data)) (org-clipper--target dest)))))
+    (let* ((dest (org-clipper--destination key data))
+           (_ (when dest
+                (setf (nth 3 tpl) (let ((org-clipper-data data)) (org-clipper--target dest)))))
+           (placed (and (plist-get data :images)
+                        (org-clipper--place-images data key tpl dest interactive))))
+      (when placed
+        (setq data (org-clipper--rewrite-image-links data (plist-get placed :links)))
+        (setq org-clipper-last-data data))
+      (condition-case err
+          (let ((res (org-clipper--capture-1 data key tpl interactive placed)))
+            (if placed (append res (list :images (org-clipper--images-result placed))) res))
+        (error (when placed (org-clipper--rollback-images placed))
+               (signal (car err) (cdr err)))))))
+
+(defun org-clipper--capture-1 (data key tpl interactive placed)
     (if interactive
         (progn
           (run-at-time 0 nil
@@ -1150,9 +1333,12 @@ back with :duplicate t."
                ;; leave no half-done capture buffer behind
                (ignore-errors (when (org-capture-get :capture-buffer t) (org-capture-kill)))
                (signal (car err) (cdr err))))))))
+      (when (plist-get placed :attach)
+        (condition-case nil (org-clipper--attach-to-entry (plist-get placed :attach))
+          (error nil)))
       (let ((loc (org-clipper--stored-location)))
         (org-clipper--save loc)
-        (append (list :ok t :interactive :false :message "Clipped") loc)))))
+        (append (list :ok t :interactive :false :message "Clipped") loc))))
 
 (defun org-clipper--dispatch (req)
   (pcase (plist-get req :op)

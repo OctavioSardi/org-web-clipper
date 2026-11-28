@@ -20,6 +20,13 @@ MIT License.
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
+import http.client
+import ipaddress
+import socket
+import ssl
+from concurrent.futures import ThreadPoolExecutor
 import hmac
 import html
 import json
@@ -39,7 +46,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 HERE = Path(__file__).resolve().parent
 DEFAULT_ELISP = (HERE.parent / "emacs" / "org-clipper.el")
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "org-clipper"
@@ -381,7 +388,7 @@ STR_FIELDS = ("url", "title", "author", "published", "site", "description", "ima
 COLORS = {"yellow", "orange", "green", "aqua", "blue", "purple", "red", "pink"}
 CONTENT_CHOICES = ("full", "selection", "none")
 STYLE_CHOICES = ("quote", "subheading", "list")
-BOOL_OPTIONS = ("include_highlights", "include_colors", "color_as_tags", "reader_tag")
+BOOL_OPTIONS = ("include_highlights", "include_colors", "color_as_tags", "reader_tag", "save_images")
 
 
 def clean_options(raw) -> dict | None:
@@ -511,6 +518,321 @@ def clean_fields(raw) -> dict:
     return out
 
 
+# --------------------------------------------------------------------------
+# images saved locally (0.7): download, SSRF guard, sniff, spool
+# --------------------------------------------------------------------------
+# The receiver fetches the article's images (http/https only, public addresses only, also after DNS
+# resolution and on every redirect; the socket connects to the address that was checked, so a DNS
+# answer cannot change between the check and the connection), keeps the ones whose bytes really are
+# an image, under count / size / time caps, in a mode-600 spool.  Emacs then places them under the
+# allowed roots (org-attach or an attachments/ folder) and rewrites the links.  Anything that fails
+# keeps its remote link; an image never fails a clip.
+
+IMAGE_EXTS = ("jpg", "png", "gif", "webp", "avif")
+IMAGE_UA = "org-web-clipper/" + "{version} (+https://github.com/OctavioSardi/org-web-clipper)"
+
+
+class ImageSkip(Exception):
+    def __init__(self, reason: str, status: int = 0):
+        super().__init__(reason)
+        self.reason = reason
+        self.status = status
+
+
+def sniff_image(head: bytes) -> str | None:
+    """Image type from the first bytes ('jpg', 'png', ...), 'svg', or None."""
+    if head.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "webp"
+    if head[4:8] == b"ftyp" and head[8:12] in (b"avif", b"avis"):
+        return "avif"
+    t = head.lstrip()[:600].lower()
+    if t.startswith(b"<svg") or (t.startswith(b"<?xml") and b"<svg" in t) or (t.startswith(b"<!doctype svg")):
+        return "svg"
+    return None
+
+
+def ip_is_public(ip: str) -> bool:
+    try:
+        a = ipaddress.ip_address(ip.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(a, ipaddress.IPv6Address):
+        if a.ipv4_mapped:
+            a = a.ipv4_mapped
+        elif a.sixtofour or a.teredo:
+            return False
+        elif a in ipaddress.ip_network("64:ff9b::/96"):   # NAT64: judge the embedded IPv4
+            a = ipaddress.IPv4Address(int(a) & 0xFFFFFFFF)
+    return a.is_global and not (a.is_multicast or a.is_reserved or a.is_loopback or a.is_link_local
+                                or a.is_private or a.is_unspecified)
+
+
+def resolve_public(host: str, port: int, allow: frozenset = frozenset()) -> list[str]:
+    """Addresses for host:port, refusing the lot if any of them is not public (SSRF guard).
+    `allow` holds "host:port" entries the operator trusts anyway (tests, a LAN image server)."""
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError, OSError) as e:
+        raise ImageSkip("DNS lookup failed") from e
+    ips = list(dict.fromkeys(i[4][0] for i in infos))
+    if not ips:
+        raise ImageSkip("DNS lookup failed")
+    if f"{host.lower()}:{port}" in allow:
+        return ips
+    if not all(ip_is_public(ip) for ip in ips):
+        raise ImageSkip("blocked address (private, loopback or link-local)")
+    return ips
+
+
+class _PinnedHTTP(http.client.HTTPConnection):
+    def __init__(self, host, port, ip, timeout):
+        super().__init__(host, port, timeout=timeout)
+        self._ip = ip
+
+    def connect(self):
+        self.sock = socket.create_connection((self._ip, self.port), self.timeout)
+
+
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    def __init__(self, host, port, ip, timeout, context):
+        super().__init__(host, port, timeout=timeout, context=context)
+        self._ip = ip
+
+    def connect(self):
+        sock = socket.create_connection((self._ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def short_url(u: str, n: int = 80) -> str:
+    """For logs and reports: no query string (signed URLs), capped."""
+    p = urlsplit(u)
+    out = f"{p.scheme}://{p.hostname or ''}{p.path}"
+    return out if len(out) <= n else out[: n - 1] + "…"
+
+
+def fetch_image(url: str, lim: "ImageLimits", deadline: float) -> tuple[bytes, str]:
+    """GET one image under the SSRF and size rules. Returns (bytes, ext) or raises ImageSkip."""
+    for _hop in range(lim.max_redirects + 1):
+        p = urlsplit(url)
+        if p.scheme not in ("http", "https"):
+            raise ImageSkip("scheme not allowed")
+        if p.username or p.password:
+            raise ImageSkip("credentials in URL")
+        host = p.hostname
+        if not host:
+            raise ImageSkip("no host")
+        try:
+            port = p.port or (443 if p.scheme == "https" else 80)
+        except ValueError as e:
+            raise ImageSkip("bad port") from e
+        ips = resolve_public(host, port, lim.allow)
+        left = deadline - time.monotonic()
+        if left <= 0.05:
+            raise ImageSkip("time limit")
+        tmo = min(lim.request_timeout, left)
+        conn = (_PinnedHTTPS(host, port, ips[0], tmo, lim.ssl_context) if p.scheme == "https"
+                else _PinnedHTTP(host, port, ips[0], tmo))
+        try:
+            path = (p.path or "/") + (("?" + p.query) if p.query else "")
+            conn.request("GET", path, headers={"User-Agent": lim.user_agent, "Accept-Encoding": "identity",
+                                               "Accept": "image/avif,image/webp,image/png,image/*;q=0.8"})
+            r = conn.getresponse()
+            if r.status in (301, 302, 303, 307, 308):
+                loc = r.getheader("Location")
+                if not loc:
+                    raise ImageSkip(f"HTTP {r.status} without Location")
+                url = urljoin(url, loc)
+                continue
+            if r.status in (401, 403):
+                raise ImageSkip(f"HTTP {r.status} (needs a login)", r.status)
+            if r.status != 200:
+                raise ImageSkip(f"HTTP {r.status}", r.status)
+            cl = r.getheader("Content-Length")
+            if cl and cl.isdigit() and int(cl) > lim.max_bytes:
+                raise ImageSkip("too large")
+            buf = bytearray()
+            while True:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise ImageSkip("time limit")
+                if conn.sock:
+                    conn.sock.settimeout(min(lim.request_timeout, left))
+                chunk = r.read(65536)
+                if not chunk:
+                    break
+                buf += chunk
+                if len(buf) > lim.max_bytes:
+                    raise ImageSkip("too large")
+            data = bytes(buf)
+        except ImageSkip:
+            raise
+        except socket.timeout as e:
+            raise ImageSkip("time limit") from e
+        except (OSError, http.client.HTTPException, ssl.SSLError) as e:
+            raise ImageSkip("network error: " + type(e).__name__) from e
+        finally:
+            conn.close()
+        return data, check_image_bytes(data)
+    raise ImageSkip("too many redirects")
+
+
+def check_image_bytes(data: bytes) -> str:
+    kind = sniff_image(data[:1024])
+    if kind == "svg":
+        raise ImageSkip("SVG (kept as a remote link)")
+    if kind not in IMAGE_EXTS:
+        raise ImageSkip("not an image")
+    return kind
+
+
+class ImageLimits:
+    def __init__(self, a=None):
+        g = (lambda k, d: getattr(a, k, None) if a is not None and getattr(a, k, None) is not None else d)
+        self.max_count = int(g("image_max_count", 20))
+        self.max_bytes = int(g("image_max_bytes", 5 * 1024 * 1024))
+        self.max_total = int(g("image_max_total", 20 * 1024 * 1024))
+        self.timeout = float(g("image_timeout", 20.0))
+        self.request_timeout = 8.0
+        self.max_redirects = 3
+        self.workers = 4
+        self.allow = frozenset(x.strip().lower() for x in (g("image_allow_host", None) or []) if x.strip())
+        self.user_agent = IMAGE_UA.format(version=VERSION)
+        self.ssl_context = ssl.create_default_context()
+
+
+class _ImgCollector(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.urls = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in ("img", "source"):
+            return
+        a = dict(attrs)
+        for k in ("src", "data-src", "data-original", "data-lazy-src"):
+            if a.get(k):
+                self.urls.append(a[k].strip())
+        for k in ("srcset", "data-srcset"):
+            for part in (a.get(k) or "").split(","):
+                u = part.strip().split(" ")[0]
+                if u:
+                    self.urls.append(u)
+
+
+def image_candidates(html_text: str, base: str, org_text: str) -> list[str]:
+    """Absolute image URLs of the HTML that the Org output links as [[URL]] (in document order)."""
+    c = _ImgCollector()
+    try:
+        c.feed(html_text or "")
+    except Exception:  # noqa: BLE001 - a broken page only means no images
+        return []
+    out = []
+    for u in c.urls:
+        if u.startswith("data:"):
+            continue
+        full = urljoin(base or "", u)
+        if full.startswith(("http://", "https://")) and ("[[" + full + "]") in org_text and full not in out:
+            out.append(full)
+    return out
+
+
+def fetch_images(urls: list[str], lim: ImageLimits, spool: Path, provided: dict | None = None) -> dict:
+    """Download urls -> {"images": [{url,file,name,sha256,bytes}], "skipped": [{url,reason,status}],
+    "dir": spool dir or None}.  `provided` maps url -> bytes the browser fetched (cookie fallback)."""
+    provided = provided or {}
+    skipped, results = [], {}
+    todo = urls[: lim.max_count]
+    for u in urls[lim.max_count:]:
+        skipped.append({"url": u, "reason": "count limit"})
+    deadline = time.monotonic() + lim.timeout
+
+    def one(u):
+        try:
+            if u in provided:
+                data = provided[u]
+                if len(data) > lim.max_bytes:
+                    raise ImageSkip("too large")
+                return u, data, check_image_bytes(data), None
+            data, ext = fetch_image(u, lim, deadline)
+            return u, data, ext, None
+        except ImageSkip as e:
+            return u, None, None, e
+
+    if todo:
+        with ThreadPoolExecutor(max_workers=min(lim.workers, len(todo))) as ex:
+            for u, data, ext, err in ex.map(one, todo):
+                results[u] = (data, ext, err)
+    images, total, by_hash = [], 0, {}
+    out_dir = None
+    for u in todo:
+        data, ext, err = results[u]
+        if err is not None:
+            skipped.append({"url": u, "reason": err.reason, "status": err.status})
+            log.info("image skipped %s: %s", short_url(u), err.reason)
+            continue
+        h = hashlib.sha256(data).hexdigest()
+        if h not in by_hash:
+            if total + len(data) > lim.max_total:
+                skipped.append({"url": u, "reason": "total size limit"})
+                continue
+            total += len(data)
+            if out_dir is None:
+                spool.mkdir(parents=True, exist_ok=True, mode=0o700)
+                out_dir = Path(tempfile.mkdtemp(prefix="img-", dir=spool))
+            name = f"{h[:16]}.{ext}"
+            f = out_dir / name
+            fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+            by_hash[h] = {"file": str(f), "name": name, "sha256": h, "bytes": len(data)}
+        images.append({"url": u, **by_hash[h]})
+    return {"images": images, "skipped": skipped, "dir": str(out_dir) if out_dir else None}
+
+
+def decode_provided_images(raw, lim: ImageLimits) -> dict:
+    """image_data from the extension: {url: base64}.  Capped like downloads; junk dropped."""
+    out, total = {}, 0
+    if not isinstance(raw, dict):
+        return out
+    for u, b in list(raw.items())[: lim.max_count]:
+        if not isinstance(u, str) or not isinstance(b, str) or not u.startswith(("http://", "https://")):
+            continue
+        if len(b) > (lim.max_bytes * 4) // 3 + 8:
+            continue
+        try:
+            data = base64.b64decode(b, validate=True)
+        except (ValueError, TypeError):
+            continue
+        if total + len(data) > lim.max_total:
+            break
+        total += len(data)
+        out[u] = data
+    return out
+
+
+def images_report(fetched: dict, emacs_res: dict | None = None) -> dict:
+    """What the extension shows: saved / reused / skipped and why (receiver + Emacs side)."""
+    em = (emacs_res or {}).get("images") or {}
+    reasons = {}
+    for sk in fetched.get("skipped", []):
+        reasons[sk["reason"]] = reasons.get(sk["reason"], 0) + 1
+    for r in em.get("reasons") or []:
+        reasons[str(r)] = reasons.get(str(r), 0) + 1
+    skipped = len(fetched.get("skipped", [])) + int(em.get("skipped") or 0)
+    if not em and fetched.get("images"):   # Emacs did not report (older org-clipper.el): count unique files
+        saved = len({i["sha256"] for i in fetched["images"]})
+        reused = 0
+    else:
+        saved, reused = int(em.get("saved") or 0), int(em.get("reused") or 0)
+    return {"saved": saved, "reused": reused, "skipped": skipped, "reasons": reasons}
+
+
 def build_payload(body: dict, cfg: "Config") -> dict:
     url = _s(body.get("url"), 4000)
     if url and urlsplit(url).scheme not in ("http", "https", "file"):
@@ -547,6 +869,14 @@ def build_payload(body: dict, cfg: "Config") -> dict:
         content_html = ""
     out["content"] = html_to_org(content_html, url, mark_as=mark_as, wrap=cfg.wrap, columns=cfg.columns)
     out["selection"] = html_to_org(sel_html, url, wrap=cfg.wrap, columns=cfg.columns)
+    out["save_images"] = bool((opts or {}).get("save_images"))
+    if out["save_images"]:
+        org_all = out["content"] + "\n" + out["selection"]
+        cands = image_candidates(content_html, url, org_all)
+        for u in image_candidates(sel_html, url, org_all):
+            if u not in cands:
+                cands.append(u)
+        out["image_candidates"] = cands
     out["selection_text"] = _s(body.get("selection_text"), 200000)
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", content_html or sel_html))
     out["words"] = len(text.split())
@@ -676,6 +1006,7 @@ class Config:
         self.clip_timeout = float(getattr(a, "clip_timeout", 30) or 30)
         self.templates_timeout = 3.0
         self.ping_timeout = 2.5
+        self.images = ImageLimits(a)
 
     def load_cache(self, path: Path | None = None) -> dict | None:
         p = path or self.cache_file
@@ -893,6 +1224,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "payload": payload}, origin)
         if not payload["template"]:
             return self._send(400, {"ok": False, "error": "template key missing"}, origin)
+        fetched = {"images": [], "skipped": [], "dir": None}
+        cands = payload.pop("image_candidates", None) or []
+        if cands:   # before the Emacs lock: a slow CDN must not block other clips
+            provided = decode_provided_images(body.get("image_data"), self.cfg.images)
+            fetched = fetch_images(cands, self.cfg.images, self.cfg.spool, provided)
+            need = [sk["url"] for sk in fetched["skipped"] if sk.get("status") in (401, 403) and sk["url"] not in provided]
+            if need and body.get("image_fallback") is True:
+                # the browser has the cookies: ask it to fetch these and send the same clip again
+                _rm_tree(fetched["dir"])
+                return self._send(409, {"ok": False, "need_images": need[: self.cfg.images.max_count],
+                                        "error": f"{len(need)} image(s) need the browser's login; retry with image_data"}, origin)
+            payload["images"] = fetched["images"]
+        try:
+            return self._clip_locked(payload, fetched, origin)
+        finally:
+            _rm_tree(fetched["dir"])
+
+    def _clip_locked(self, payload: dict, fetched: dict, origin):
         if not self.cfg.lock.acquire(timeout=3):
             return self._send(503, {"ok": False, "emacs_state": "busy",
                                     "error": "Emacs is still filing the previous clip. " + BUSY_HINT}, origin)
@@ -907,6 +1256,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(503, {"ok": False, "emacs_state": state, "error": msg}, origin)
             res = emacs_call(self.cfg, {"op": "clip", "template": payload["template"], "data": payload},
                              timeout=self.cfg.clip_timeout)
+            if payload.get("save_images") and res.get("ok"):
+                res = {**res, "images": images_report(fetched, res)}
             # remember it before answering: if the answer is lost, the retry finds it here
             if payload["clip_id"] and res.get("ok") and not res.get("interactive"):
                 self.cfg.ledger.put(payload["clip_id"], res)
@@ -915,6 +1266,11 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             self.cfg.lock.release()
         return self._send(200 if res.get("ok") else 422, res, origin)
+
+
+def _rm_tree(d) -> None:
+    if d:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def _duplicate_response(hit: dict) -> dict:
@@ -952,6 +1308,13 @@ def parse_args(argv=None) -> argparse.Namespace:
                     help="URL prefix to strip when behind a reverse proxy, e.g. /clip")
     ap.add_argument("--clip-timeout", type=float, default=30,
                    help="seconds to wait for Emacs to file a clip (default 30)")
+    ap.add_argument("--image-max-count", type=int, default=20, help="images saved per clip (default 20)")
+    ap.add_argument("--image-max-bytes", type=int, default=5 * 1024 * 1024, help="bytes per image (default 5 MiB)")
+    ap.add_argument("--image-max-total", type=int, default=20 * 1024 * 1024, help="bytes per clip (default 20 MiB)")
+    ap.add_argument("--image-timeout", type=float, default=20, help="seconds for all of a clip's images (default 20)")
+    ap.add_argument("--image-allow-host", action="append",
+                    help="HOST:PORT whose images may be fetched even on a private/loopback address "
+                         "(tests, a LAN image server); repeatable. Everything else must be public")
     ap.add_argument("--print-token-path", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap.parse_args(argv)

@@ -583,3 +583,124 @@ Template :tags are not re-added when :options was sent (the popup already merged
    (let ((vals (org-clipper--field-values "tf" org-clipper-test--data t)))
      (should (equal (cdr (assoc "rating" vals)) ""))
      (should (equal (cdr (assoc "status" vals)) "to-read")))))
+
+;;;; 0.7 local images
+
+(defun org-clipper-test--spool (dir &rest specs)
+  "Fake receiver spool: SPECS are (URL BYTES).  Return the :images list."
+  (let ((sp (expand-file-name "spool/img-x" dir)))
+    (make-directory sp t)
+    (vconcat (mapcar (lambda (spec)
+              (let* ((hash (secure-hash 'sha256 (cadr spec)))
+                     (name (concat (substring hash 0 16) ".png"))
+                     (f (expand-file-name name sp)))
+                (with-temp-file f (set-buffer-multibyte nil) (insert (cadr spec)))
+                (list :url (car spec) :file f :name name :sha256 hash :bytes (length (cadr spec)))))
+            specs))))
+
+(defun org-clipper-test--img-data (dir &rest extra)
+  (append extra
+          (list :images (org-clipper-test--spool dir '("https://cdn.example.com/a.png" "PNG-A")
+                                                 '("https://cdn.example.com/b.png" "PNG-B")
+                                                 '("https://cdn.example.com/a2.png" "PNG-A"))
+                :content "Intro\n\n[[https://cdn.example.com/a.png]]\n\n#+caption: B\n[[https://cdn.example.com/b.png]]\n\n[[https://big.example.com/x.jpg][ [[https://cdn.example.com/a2.png]] ]]\n\n[[https://cdn.example.com/kept-remote.png]]"
+                :image "https://cdn.example.com/b.png")
+          org-clipper-test--data))
+
+(defun org-clipper-test--read (f)
+  (with-temp-buffer (insert-file-contents f) (buffer-string)))
+
+(ert-deftest org-clipper-test-images-standalone-directory ()
+  (org-clipper-test--with-env
+   (let* ((data (org-clipper-test--img-data dir :destination '(:type "directory" :path "clips/")))
+          (r (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,data)))
+          (file (car (directory-files (expand-file-name "clips" dir) t "\\.org\\'")))
+          (text (org-clipper-test--read file))
+          (att (expand-file-name "clips/attachments" dir))
+          (ha (substring (secure-hash 'sha256 "PNG-A") 0 16)))
+     (should (eq (plist-get r :ok) t))
+     (should (equal (plist-get r :images) '(:saved 2 :reused 0 :skipped 0 :reasons nil)))
+     (should (equal (sort (directory-files att nil "\\.png\\'") #'string<)
+                    (sort (list (concat ha ".png") (concat (substring (secure-hash 'sha256 "PNG-B") 0 16) ".png")) #'string<)))
+     (should (string-match-p (regexp-quote (format "[[file:attachments/%s.png]]" ha)) text))
+     (should (string-match-p (regexp-quote (format "[[https://big.example.com/x.jpg][ [[file:attachments/%s.png]] ]]" ha)) text))
+     (should (string-match-p (regexp-quote "[[https://cdn.example.com/kept-remote.png]]") text))
+     (should (string-match-p ":IMAGE: file:attachments/" text))
+     (should-not (string-match-p "cdn.example.com/a.png" text))
+     ;; the same image in a second clip is not copied again
+     (let ((r2 (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,(org-clipper-test--img-data dir :destination '(:type "directory" :path "clips/") :title "Second")))))
+       (should (equal (plist-get (plist-get r2 :images) :reused) 2))
+       (should (equal (plist-get (plist-get r2 :images) :saved) 0))))))
+
+(ert-deftest org-clipper-test-images-attach ()
+  (org-clipper-test--with-env
+   (let* ((org-attach-id-dir "data/")
+          (r (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,(org-clipper-test--img-data dir))))
+          (text (org-clipper-test--read (expand-file-name "clips.org" dir)))
+          (id (and (string-match "^[ \t]*:ID:[ \t]+\\(\\S-+\\)" text) (match-string 1 text)))
+          (ha (substring (secure-hash 'sha256 "PNG-A") 0 16)))
+     (require 'org-attach)
+     (should (eq (plist-get r :ok) t))
+     (should id)
+     (should (string-match-p (regexp-quote (format "[[attachment:%s.png]]" ha)) text))
+     (let ((adir (let ((default-directory dir)) (expand-file-name (org-attach-dir-from-id id)))))
+       (should (string-prefix-p (file-name-as-directory (expand-file-name "data" dir)) adir))
+       (should (file-exists-p (expand-file-name (concat ha ".png") adir))))
+     ;; org-attach finds the folder from the entry
+     (with-current-buffer (find-file-noselect (expand-file-name "clips.org" dir))
+       (goto-char (point-min))
+       (re-search-forward (regexp-quote "A [test] post"))
+       (should (file-exists-p (expand-file-name (concat ha ".png") (org-attach-dir))))))))
+
+(ert-deftest org-clipper-test-images-method-and-dir-settings ()
+  (org-clipper-test--with-env
+   (let ((org-clipper-image-method 'directory) (org-clipper-image-dir "img/clips"))
+     (let ((r (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,(org-clipper-test--img-data dir)))))
+       (should (eq (plist-get r :ok) t))
+       (should (file-directory-p (expand-file-name "img/clips" dir)))
+       (should (string-match-p "\\[\\[file:img/clips/[0-9a-f]+\\.png\\]\\]"
+                               (org-clipper-test--read (expand-file-name "clips.org" dir))))))
+   ;; a bad folder never fails the clip: remote links stay, reason reported
+   (let ((org-clipper-image-method 'directory) (org-clipper-image-dir "../escape"))
+     (let ((r (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,(org-clipper-test--img-data dir :title "Bad dir")))))
+       (should (eq (plist-get r :ok) t))
+       (should (equal (plist-get (plist-get r :images) :skipped) 3))
+       (should (string-match-p "relative" (car (plist-get (plist-get r :images) :reasons))))
+       (should-not (file-exists-p (expand-file-name "../escape" dir)))))))
+
+(ert-deftest org-clipper-test-images-outside-roots ()
+  (org-clipper-test--with-env
+   (let* ((outside (make-temp-file "org-clipper-out" t))
+          (org-clipper-image-method 'directory))
+     (unwind-protect
+         (progn
+           (make-symbolic-link outside (expand-file-name "attachments" dir))
+           (let ((r (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,(org-clipper-test--img-data dir)))))
+             (should (eq (plist-get r :ok) t))
+             (should (= 0 (plist-get (plist-get r :images) :saved)))
+             (should (string-match-p "outside the allowed roots" (car (plist-get (plist-get r :images) :reasons))))
+             (should-not (directory-files outside nil "\\.png\\'"))
+             (should (string-match-p "cdn.example.com/a.png" (org-clipper-test--read (expand-file-name "clips.org" dir))))))
+       (delete-directory outside t)))))
+
+(ert-deftest org-clipper-test-images-rollback-on-failed-capture ()
+  (org-clipper-test--with-env
+   (let ((org-clipper-image-method 'directory))
+     (cl-letf (((symbol-function 'org-capture)
+                (lambda (&rest _) (error "Simulated capture failure"))))
+       (let ((r (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,(org-clipper-test--img-data dir)))))
+         (should-not (eq (plist-get r :ok) t))
+         (should (string-match-p "Simulated" (plist-get r :error)))
+         (should-not (file-exists-p (expand-file-name "attachments" dir))))))))
+
+(ert-deftest org-clipper-test-images-option ()
+  (org-clipper-test--with-env
+   (should (eq (plist-get (org-clipper--template-options "wa") :save_images) :false))
+   (let ((org-clipper-save-images t))
+     (should (eq (plist-get (org-clipper--template-options "wa") :save_images) t)))
+   (let ((org-clipper-save-images 'auto))   ; full content only
+     (should (eq (plist-get (org-clipper--template-options "wa") :save_images) t))
+     (should (eq (plist-get (org-clipper--template-options "wb") :save_images) :false)))
+   (setf (alist-get "wb" org-clipper-templates nil nil #'equal)
+         (append (cdr (assoc "wb" org-clipper-templates)) '(:save-images t)))
+   (should (eq (plist-get (org-clipper--template-options "wb") :save_images) t))))

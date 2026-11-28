@@ -18,7 +18,7 @@ var OCL_Q = {
   INDEX: 'queue:index', ITEM: 'queue:item:', STATUS: 'queue:status', ALARM: 'ocl-queue',
   BACKOFF_MS: [5000, 15000, 60000, 300000, 900000],   // after the 1st, 2nd, ... failed attempt; the last repeats
   MAX_ITEMS: 50, MAX_MB: 6, QUOTA_BYTES: 10485760,     // storage.local is 10 MB in Chrome; keep room for highlights
-  SEND_TIMEOUT_MS: 45000, PROBE_TIMEOUT_MS: 5000,
+  SEND_TIMEOUT_MS: 75000, PROBE_TIMEOUT_MS: 5000,
 };
 var oclQueueClock = { now: () => Date.now() };
 var oclQueueHooks = { changed: null, delivered: null };
@@ -245,7 +245,7 @@ async function oclQueueRun({ force = false, only = null, liveId = null, until = 
       if (!res) {
         const clip = await oclQueueLoadClip(cand.id);
         if (!clip) { await oclQueueRemove(cand.id); continue; }   // orphan index entry
-        res = await oclSend('/clip', { method: 'POST', body: clip, timeoutMs: OCL_Q.SEND_TIMEOUT_MS });
+        res = await oclPostClip(oclSend, clip, OCL_Q.SEND_TIMEOUT_MS);
       }
       if (res.ok) {
         healthy = true;

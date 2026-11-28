@@ -72,8 +72,10 @@ function buildClip(page, { template, title, tags, note, options, destination, in
       include_colors: !!o.include_colors, color_as_tags: !!o.color_as_tags,
       highlight_style: o.highlight_style,
       reader_tag: typeof o.reader_tag === 'boolean' ? o.reader_tag : o.include_content === 'full',
+      save_images: o.save_images === 'auto' ? o.include_content === 'full' : !!o.save_images,
     },
   };
+  if (clip.options.save_images) clip.image_fallback = true;   // a 409 lets the browser fetch login-only images
   if (destination && (destination.type === 'file' || destination.type === 'directory')) clip.destination = destination;
   if (fields && typeof fields === 'object' && Object.keys(fields).length) clip.fields = { ...fields };   // template :fields answers
   if (o.include_content === 'full') clip.content_html = page.content_html;
@@ -138,7 +140,7 @@ async function templateInfo(key) {
 }
 
 async function clipDirect(body) {
-  const res = await oclFetch('/clip', { method: 'POST', body, timeoutMs: 45000 });
+  const res = await oclPostClip(oclFetch, body, 75000);
   if (res.ok) {
     await oclSaveSettings({ lastTemplate: body.template });
     if (body.notice) res.notice = body.notice;
@@ -183,7 +185,7 @@ if (typeof oclQueueHooks !== 'undefined') oclQueueHooks.delivered = async (items
     const tab = await activeTab();
     const first = items[0].res;
     const text = items.length === 1
-      ? `Queued clip filed → ${first.file || 'Emacs'}${first.heading ? ' · ' + first.heading : ''}`
+      ? `Queued clip filed → ${first.file || 'Emacs'}${first.heading ? ' · ' + first.heading : ''}${oclImagesText(first.images) ? ' · ' + oclImagesText(first.images) : ''}`
       : `${items.length} queued clips filed`;
     if (tab && tab.id) { await notifyTab(tab.id, text, 'ok'); }
   } catch (_) { /* no tab */ }
@@ -309,7 +311,8 @@ async function quickClip(tab, forcedMode, useActive, given) {
     const res = await clip(body);
     if (useActive && (res.ok || res.queued)) await clearTabFields(tab.id);
     if (!res.queued) setBadge(tab.id, res.ok);   // queued: the badge shows the queue count
-    await notifyTab(tab.id, res.ok ? `${res.notice ? res.notice + '. ' : ''}Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}${res.duplicate ? ' (already filed)' : ''}`
+    const imgs = oclImagesText(res.images);
+    await notifyTab(tab.id, res.ok ? `${res.notice ? res.notice + '. ' : ''}Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}${res.duplicate ? ' (already filed)' : ''}${imgs ? ' · ' + imgs : ''}`
       : res.queued ? res.text : `Clip failed: ${res.error}`, res.ok ? 'ok' : res.queued ? 'warn' : 'err');
     return res;
   } catch (e) {
@@ -415,6 +418,7 @@ async function leader(tab, action, arg) {
       const p = res.payload || {};
       const parts = [`#+template: ${tpl.label || key} (${key})`, `#+target: ${oclTemplateTarget(tpl) || '?'}`, `* ${p.title || page.title}`, p.url ? `  ${p.url}` : ''];
       if (body.notice) parts.push('# ' + body.notice);
+      if (body.options.save_images && (p.image_candidates || []).length) parts.push(`# images: ${p.image_candidates.length} will be saved locally when clipped`);
       if (oclFieldsOf(tpl).length) parts.push(`#+fields: ${oclFieldsLine(tpl, fv.values) || '(none)'}${fv.missing.length ? '   ← needs: ' + fv.missing.map(f => f.label).join(', ') : ''}`);
       if (p.selection) parts.push(p.selection);
       if (p.content) parts.push(p.content);

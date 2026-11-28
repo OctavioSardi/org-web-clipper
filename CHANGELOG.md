@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.7.0 (2026-11-28)
+
+Images saved locally.
+
+* Opt-in per template (`:save-images t|auto`), globally
+  (`org-clipper-save-images`, default nil) or per clip (popup *Save images*
+  toggle, marked when it differs from the template). `auto` saves only for
+  full-page clips.
+* The receiver downloads the images of the clipped HTML that pandoc turned into
+  Org image links, before taking the Emacs lock: `http`/`https` only, no
+  userinfo, at most 3 redirects; every resolved address must be public (loopback,
+  RFC 1918, link-local / cloud metadata, CGNAT, multicast, reserved, IPv4-mapped,
+  NAT64 and 6to4 forms refused, on every hop) and the socket connects to the
+  checked address (no DNS rebinding); magic-byte sniffing keeps JPEG, PNG, GIF,
+  WebP and AVIF (SVG keeps its web link); caps `--image-max-count` (20),
+  `--image-max-bytes` (5 MiB), `--image-max-total` (20 MiB), `--image-timeout`
+  (20 s for the whole clip); no token or cookies sent; files spooled mode 600
+  under hash names and removed after the Emacs call.
+* Emacs places them: `org-attach` for entries under a heading (an `:ID:` is
+  added, or `:DIR:` when the template set its own ID; links
+  `[[attachment:…]]`), or an `attachments/` folder beside standalone files and
+  for interactive / non-entry templates (relative `[[file:attachments/…]]`
+  links, fine for Syncthing and a VPS with another path).
+  `org-clipper-image-method` / `:image-method` (auto, attach, directory),
+  `org-clipper-image-dir` / `:image-dir`. The folder must be inside
+  `org-clipper-allowed-roots`. Same bytes = same file (SHA-256 names), reused
+  by later clips in the same folder. The `:IMAGE:` property is rewritten when
+  that image was saved. Files written for a capture that then fails are removed.
+* Never fails a clip: an image that is blocked, too large, not an image, slow
+  or missing keeps its remote link, and the result says why. Popup message and
+  toasts: *3 images saved locally (2 skipped: too large, not an image)*.
+  Preview notes how many images would be saved, without downloading.
+* Images behind a login: the receiver answers 401/403 images with
+  `409 {need_images}`; the extension fetches just those with the browser's
+  cookies (at most 10, 5 MiB each, 8 MiB total, real images only) and sends
+  the clip again with `image_data`. No new permission.
+* Offline queue: images are downloaded when the clip is delivered. Reader-view
+  clips save the images shown in the reader.
+* Clip requests wait up to 75 s (was 45 s), for slow image hosts.
+* `--image-allow-host HOST:PORT` (repeatable) opens one private host:port, for
+  tests or a LAN image server.
+* org-reader.el (companion change): `org-reader-inline-images` shows image
+  links inline while reading, capped at `org-reader-image-max-width`.
+
 ## 0.6.0 (2026-11-28)
 
 Template fields.

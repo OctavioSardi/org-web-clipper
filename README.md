@@ -71,6 +71,7 @@ file instead of on a command line.
 | Per-clip tags | ad-hoc tags on any clip, regardless of the template (including highlights-only): popup Tags field with autocomplete from your Org tags, leader `g` / `G`, phone *Tags* button. They merge with the template, colour and reader tags. See [Per-clip tags](#per-clip-tags) |
 | Template fields | a template can ask questions in the browser (`:fields`: text or a choice list, defaults, required or optional): a *Template fields* box in the popup, a one-field-at-a-time leader step-through, a full-width phone form; quick clips use the defaults and never ask. The answers reach the capture template as `%(org-clipper :var "id")`. See [Template fields](#template-fields) |
 | Offline queue | a clip that cannot be filed (receiver, VPS, Emacs or network down) is **kept and retried** in order, with a toolbar badge, a popup list (Retry / Discard), leader `q` / `Q` and a phone chip; the receiver and Emacs recognise the clip's id, so a retry after a lost answer never files it twice. See [Offline queue](#offline-queue) |
+| Local images | opt-in per template (`:save-images`) or per clip (popup *Save images*): the receiver downloads the article's images (public addresses only, real image bytes only, size / count / time caps) and Emacs stores them with `org-attach` or in an `attachments/` folder beside a standalone file, with relative links; images behind a login are fetched by the browser as a fallback; anything that fails keeps its web link. See [Local images](#local-images) |
 | Theme | gruvbox dark/light for popup, options, on-page toolbar, editor and toasts; follows the system or forced in Options / the popup's ◐ button |
 | Context menu | Clip page / Clip selection / Bookmark page / Highlight selection / Highlight with a note |
 | Preview | popup “Preview” shows the converted Org before filing |
@@ -79,7 +80,7 @@ file instead of on a command line.
 | Reader tag | `:reader-tag` per template (on by default for full-page clips): the clip gets the tag `reader` (a file tag in standalone files) so org-reader.el opens it in reading mode |
 | Phones | floating reader button and a touch toolbar (colours, note, clip; 44 px targets) for Firefox on Android, see [Firefox for Android](#firefox-for-android) |
 
-Planned work (images saved next to the note) is designed in [ROADMAP.md](ROADMAP.md). The offline queue shipped in 0.5.0, per-clip tags in 0.5.1 and template fields in 0.6.0; images are not implemented yet.
+Every feature designed in [ROADMAP.md](ROADMAP.md) has shipped: the offline queue in 0.5.0, per-clip tags in 0.5.1, template fields in 0.6.0 and local images in 0.7.0.
 
 ## Keyboard
 
@@ -344,6 +345,105 @@ phone toolbar *Clip* button, which did nothing in 0.5.1, works again.
 | Popup | Leader | Phone |
 |---|---|---|
 | ![popup template fields](docs/img/fields-popup.png) | ![leader field step-through](docs/img/fields-leader.png) | ![phone fields form](docs/img/fields-phone.png) |
+
+## Local images
+
+Since 0.7.0 a clip can keep the article's images next to the note, so it stays
+readable offline, after the CDN expires, and on every machine that syncs your
+Org directory. It is **off by default**; turn it on per template, globally, or
+per clip with the popup's *Save images* toggle.
+
+| Popup: *Save images*, result | The standalone clip in Doom (org-reader.el, inline images) |
+|---|---|
+| ![images popup](docs/img/images-popup.png) | ![images in org-reader](docs/img/images-org-reader.png) |
+
+```elisp
+(after! org-clipper
+  ;; one template that always saves images: they go to the heading's
+  ;; org-attach directory, links are [[attachment:<hash>.png]]
+  (org-clipper-add-template
+   "wi" "Article + local images"
+   '(entry (file+olp+datetree "~/org/clips.org")
+           "* %(org-clipper :title) %(org-clipper :tags)
+%(org-clipper :properties)
+%(org-clipper :note)
+%(org-clipper :section \"Content\" :body)")
+   :include-content 'full :tags '("clip")
+   :save-images t)              ; or `auto': only for full-page clips
+
+  ;; or for every template that does not say otherwise:
+  ;; (setq org-clipper-save-images 'auto)
+
+  ;; where the files go (per template: :image-method / :image-dir)
+  (setq org-clipper-image-method 'auto       ; attach | directory | auto
+        org-clipper-image-dir "attachments")) ; for `directory', beside the note
+```
+
+**Where the files go.**
+
+| Method | Used for (`auto`) | Files | Links |
+|---|---|---|---|
+| `attach` | entries under a heading in an existing note | the entry's `org-attach` folder (`org-attach-id-dir`, an `:ID:` is added; `:DIR:` when the template already set an ID) | `[[attachment:3f2a….png]]` |
+| `directory` | standalone files (a folder destination such as `wn`), interactive and non-`entry` templates | `<note's folder>/attachments/` | `[[file:attachments/3f2a….png]]` (relative) |
+
+File names are the first 16 hex digits of the SHA-256 of the bytes, so the same
+picture is stored once per folder (twice in one article = one file, a second clip
+in the same folder reuses it). The folder must be inside
+`org-clipper-allowed-roots` (symlinks resolved); otherwise nothing is written and
+the links stay remote. The `:IMAGE:` property is rewritten too when that image
+was saved. [org-reader.el](https://github.com/OctavioSardi/org-reader.el) shows
+the images inline while reading (`org-reader-inline-images`); anywhere else,
+`C-c C-x C-v` (`org-toggle-inline-images`).
+
+**Who downloads.** The **receiver** fetches the images, so they land on the
+machine where Emacs writes the note (your VPS, not the phone). Rules:
+
+* only `http`/`https`, no `user:pass@` URLs, at most 3 redirects;
+* every address the host resolves to must be public: loopback, private
+  (RFC 1918, `fc00::/7`), link-local (`169.254.0.0/16`, cloud metadata),
+  CGNAT, multicast and reserved ranges are refused, also for IPv4-mapped /
+  NAT64 forms and on every redirect hop; the connection goes to the address that
+  was checked, so a DNS answer cannot change in between;
+* the bytes must be a JPEG, PNG, GIF, WebP or AVIF (magic bytes, not the URL or
+  `Content-Type`); SVG keeps its web link in this version;
+* caps (receiver flags): `--image-max-count 20` per clip, `--image-max-bytes`
+  5 MiB per image, `--image-max-total` 20 MiB per clip, `--image-timeout 20`
+  seconds for all of a clip's images;
+* no token and no cookies are sent; logs show URLs without their query string.
+
+An image that fails any of these keeps its remote link; the clip never fails
+because of an image. The popup and the toasts say *3 images saved locally (2
+skipped: too large, not an image)*; Preview notes how many would be saved but
+downloads nothing.
+
+**Images behind a login.** When the receiver gets 401/403 for an image, it
+answers the extension with `409 {need_images: […]}` instead of filing; the
+extension fetches just those (at most 10, 5 MiB each, 8 MiB in all) with your
+browser cookies and sends the same clip again with their bytes, which go
+through the same type and size checks. No `cookies` permission is involved.
+
+**Offline queue and reader view.** Images are downloaded when the clip is
+*delivered*, so a queued clip gets them once the receiver is back. A clip from
+the reader view saves the images you see there.
+
+**VPS + Syncthing.** Keep the attachment folders in the same synced tree as the
+notes (both `org-attach-id-dir` and `attachments/` live under `~/org` by
+default), or the links will be dead on the other machine. `directory` links are
+relative, so a different absolute path on the VPS and the laptop does not
+matter. If you sync with git, commit the attachment folders too.
+
+**Testing on a LAN.** `--image-allow-host HOST:PORT` (repeatable) lets the
+receiver fetch from one private host and port, e.g. a local image server for
+tests; everything else private stays blocked.
+
+**Update steps for 0.7.0:** restart the receiver (it does the downloading; the
+new `--image-*` flags are optional), reload `org-clipper.el` in Emacs
+(`M-x load-file` or restart), and reload or update the add-on (Chrome zip /
+Firefox xpi). Nothing changes until you set `:save-images` on a template,
+`org-clipper-save-images`, or tick *Save images* in the popup. Inline display while
+reading needs an org-reader.el with `org-reader-inline-images`; any Org buffer
+shows them with `C-c C-x C-v`. Clips now wait up to 75 s for the
+receiver (was 45 s), so a slow image host cannot make a filed clip look failed.
 
 ## Offline queue
 
@@ -715,6 +815,14 @@ constant time; nothing else on the domain changes (Doom itself stays behind SSO)
   (default `org-directory`), non-`.org` note files, and directories as notes.
   The receiver also rejects empty paths, NULs/newlines and non-`.org` files.
 * Highlights stay in your browser profile (Options → Export JSON / delete).
+* Local images (0.7, opt-in): the receiver only fetches `http(s)` URLs whose every
+  resolved address is public (no loopback, private, link-local, CGNAT, multicast
+  or reserved ranges, also after redirects), connects to the address it checked,
+  keeps only real image bytes under count / size / time caps, sends no token or
+  cookies, and spools them mode 600. Emacs writes them only inside
+  `org-clipper-allowed-roots`, under hash names. The extension fetches an image
+  itself only when the receiver asks (401/403), and posts the bytes only to the
+  configured receiver.
 
 ## Development and tests
 
@@ -733,6 +841,8 @@ PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e51.mjs /tmp/sh
 python3 scripts/e2e51_firefox.py /tmp/shots                                          # Firefox: per-clip tags
 PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e6.mjs /tmp/shots  # Chromium: template fields (0.6)
 python3 scripts/e2e6_firefox.py /tmp/shots                                           # Firefox: template fields
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e7.mjs /tmp/shots  # Chromium: local images (0.7), isolated receiver + local image site
+python3 scripts/e2e7_firefox.py /tmp/shots                                           # Firefox: local images
 scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out of ~/org
 ```
 
@@ -779,6 +889,8 @@ scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out 
 * `scripts/e2e51.mjs` / `scripts/e2e51_firefox.py`: popup types a new tag (autocomplete from `GET /tags`), the heading contains it plus the template defaults; leader `g` then `H` files a highlights-only clip with the tab's tags; Chromium also checks the phone *Tags* button (≥ 44 px).
 * `server/tests` (0.6): field sanitising (id shape, NULs, caps, junk types, count cap), fields reach Emacs and `/convert`, a retried clip with fields files once. `emacs/test` (0.6): `/templates` lists `:fields`, `:var` and defaults (including `:site`), values are data (`%^{}`, Lisp-looking text, newlines), required missing fails before capture (nothing written), a bad choice is refused, a non-interactive `%^{}` template is refused clearly, definition errors (reserved or duplicate ids, bad defaults), an interactive template leaves a required field open. `extension-tests/fields.test.mjs`: normalising, defaults / skipped optionals / required validation, carrying answers across a template change, `buildClip`, quick clip defaults, the blocked quick clip's toast, the leader asking only when needed, leader `e`, interactive templates; `queue.test.mjs`: queued clips keep their fields.
 * `scripts/e2e6.mjs` / `scripts/e2e6_firefox.py`: popup fills a choice and a text field (the filed Org contains them, Preview shows them), a required field blocks Clip, answers carry across a template change; leader step-through with a required text field and leader `e` with a choice list; quick clip files the defaults and opens no form; a required field with no default blocks the quick clip with a visible toast. Chromium also: fields survive the offline queue (server down → queued → filed later with its answers), `%^{}` refused over HTTP with the clear message, and under phone emulation *Clip* opens the full-width form (44 px buttons, required check, typed value filed).
+* `server/tests/test_images.py` (0.7): the address check (loopback, private, link-local, CGNAT, IPv4-mapped, NAT64, 6to4, multicast), literal private hosts and numeric IP forms, `file:` / `data:` / `ftp:` / `javascript:` and userinfo URLs, a host whose DNS answer includes a private address (mocked `getaddrinfo`, never connects), the connection pinned to the checked address, magic-byte sniffing, candidates taken from the Org links; against a local image server: JPEG/PNG/GIF/WebP/AVIF saved mode 600 in a mode-700 spool, same bytes once, HTML served as `image/png`, SVG, too large with and without `Content-Length`, 404, 403, redirect loops, a redirect to a private host, count / total caps, a slow image that hits the time cap without stalling the rest, browser-provided bytes; `POST /clip`: off by default (nothing fetched), Emacs gets the files, the spool is cleaned, 401/403 → 409 `need_images` without calling Emacs, the retry with `image_data`, the receiver's own port blocked, `/convert` lists candidates without downloading. `emacs/test` (0.7): standalone `[[file:attachments/…]]` and `:IMAGE:`, linked images, hash reuse across clips, org-attach (ID added, `org-attach-dir` finds the files), method and folder settings, a bad folder or a symlink out of the roots keeps the remote links, rollback when the capture fails, the option's `auto`. `extension-tests/images.test.mjs`: the option and `auto`, `buildClip`, the 409 round with cookies (non-images and `file:` dropped), browser caps, status text.
+* `scripts/e2e7.mjs` / `scripts/e2e7_firefox.py`: a local image site (a PNG, a JPEG, a copy of the PNG, a 6 MiB image, HTML served as an image, an image on the receiver's own port, and a cookie-only image); a template with `:save-images t` files `[[attachment:…]]` links with the files in the entry's attach folder (the cookie-only one via the browser), the rest stay remote; the popup toggle on a standalone template writes `[[file:attachments/…]]` and a second clip reuses the files; a queued clip downloads its images at delivery; a reader-view clip keeps its images; the spool is empty afterwards.
 * `server/tests` (0.5): `clip_id` validation, the ledger (record, expiry, size
   cap, mode 600, survives a restart, corrupt file ignored), a repeat answered
   `duplicate` without Emacs, once under concurrency, interactive and failed
@@ -822,7 +934,9 @@ No `{{var|filter}}` pipeline (use Elisp in
 undo/redo for highlights, highlights on dynamic pages may not re-anchor if the
 text changes. See `docs/obsidian-clipper-study.md` for the study of the original.
 
-Upcoming work that is not in v0.4.1 — an offline clip queue, tags you add at
-clip time (with autocomplete from Org), template fields prompted in the
-extension rather than in Emacs, and saving article images next to the `.org`
-file — is specified in [ROADMAP.md](ROADMAP.md).
+Local images (0.7): SVG images keep their web link; image caps are receiver
+flags, not Emacs options; images are not deduplicated across folders (each
+attach folder has its own copy); an interactive clip that you abort in Emacs
+leaves its saved images behind. The roadmap's optional leader `I` (toggle
+images for one clip) is not implemented: use a template with `:save-images` or
+the popup toggle.

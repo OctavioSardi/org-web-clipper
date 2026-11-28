@@ -295,7 +295,7 @@ function oclValidRules(rules) {
 // --- clip options ----------------------------------------------------------
 const OCL_OPTION_DEFAULTS = {
   include_content: 'full', include_highlights: true, include_colors: true,
-  color_as_tags: false, highlight_style: 'quote', tags: [],
+  color_as_tags: false, highlight_style: 'quote', tags: [], save_images: false,
 };
 
 function oclTemplateOptions(tpl) {
@@ -305,7 +305,71 @@ function oclTemplateOptions(tpl) {
   }
   // Emacs before 0.4 does not send it: the same `auto' rule as org-clipper.el
   if (typeof o.reader_tag !== 'boolean') o.reader_tag = o.include_content === 'full';
+  if (typeof o.save_images !== 'boolean') o.save_images = o.save_images === 'auto' ? o.include_content === 'full' : !!o.save_images;
   return o;
+}
+
+// --- local images (0.7) ----------------------------------------------------
+// The receiver downloads a clip's images itself (no cookies).  Images that
+// need the browser's login (HTTP 401/403) come back as a 409 {need_images};
+// only then does the extension fetch those few with the user's cookies and
+// send the same clip again with their bytes.  Works for queued clips too.
+const OCL_IMG = { MAX_URLS: 10, MAX_BYTES: 5 * 1024 * 1024, MAX_TOTAL: 8 * 1024 * 1024, TIMEOUT_MS: 15000 };
+
+function oclBytesToBase64(u8) {
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function oclLooksLikeImage(u8) {
+  const b = (i) => u8[i];
+  const asc = (i, n) => String.fromCharCode(...u8.subarray(i, i + n));
+  return (b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff) || asc(0, 8) === '\x89PNG\r\n\x1a\n' ||
+    asc(0, 6) === 'GIF87a' || asc(0, 6) === 'GIF89a' || (asc(0, 4) === 'RIFF' && asc(8, 4) === 'WEBP') ||
+    (asc(4, 4) === 'ftyp' && ['avif', 'avis'].includes(asc(8, 4)));
+}
+
+async function oclFetchImagesForReceiver(urls, fetchFn = fetch) {
+  const out = {};
+  let total = 0;
+  for (const u of (urls || []).slice(0, OCL_IMG.MAX_URLS)) {
+    if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) continue;
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), OCL_IMG.TIMEOUT_MS);
+    try {
+      const r = await fetchFn(u, { credentials: 'include', signal: ctl.signal, headers: { Accept: 'image/*' } });
+      if (!r.ok) continue;
+      const len = Number(r.headers.get('content-length') || 0);
+      if (len > OCL_IMG.MAX_BYTES) continue;
+      const u8 = new Uint8Array(await r.arrayBuffer());
+      if (u8.length > OCL_IMG.MAX_BYTES || total + u8.length > OCL_IMG.MAX_TOTAL || !oclLooksLikeImage(u8)) continue;
+      total += u8.length;
+      out[u] = oclBytesToBase64(u8);
+    } catch (_) { /* keeps its remote link */ } finally { clearTimeout(t); }
+  }
+  return out;
+}
+
+// POST /clip through `send` (oclFetch-like), answering a 409 need_images once
+async function oclPostClip(send, body, timeoutMs, fetchFn) {
+  let res = await send('/clip', { method: 'POST', body, timeoutMs });
+  if (res && res.status === 409 && Array.isArray(res.need_images) && body.image_fallback) {
+    const image_data = await oclFetchImagesForReceiver(res.need_images, fetchFn);
+    res = await send('/clip', { method: 'POST', body: { ...body, image_fallback: false, image_data }, timeoutMs });
+  }
+  return res;
+}
+
+// "4 images saved" / "Saved 3 images (1 skipped: too large)" / ''
+function oclImagesText(im) {
+  if (!im || typeof im !== 'object') return '';
+  const n = (im.saved || 0) + (im.reused || 0);
+  const sk = im.skipped || 0;
+  if (!n && !sk) return '';
+  const why = Object.keys(im.reasons || {}).slice(0, 2).join(', ');
+  const head = n ? `${n} image${n > 1 ? 's' : ''} saved locally` : 'Images kept as remote links';
+  return head + (sk ? ` (${sk} skipped${why ? ': ' + why : ''})` : '');
 }
 
 // legacy `mode` from the content option, for templates that still use it

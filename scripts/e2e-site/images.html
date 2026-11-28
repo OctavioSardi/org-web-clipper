@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Local Images Field Notes</title>
+<meta name="author" content="Test Author"><meta name="description" content="A local page with images for the clipper's 0.7 e2e tests.">
+<meta property="og:image" content="img/diagram.png">
+<style>body{font:17px/1.6 Georgia,serif;max-width:720px;margin:40px auto;background:#fdf6e3;color:#222}img{max-width:100%}</style>
+</head><body>
+<article>
+<h1>Local Images Field Notes</h1>
+<p>Web pages move, CDNs expire and images vanish. A clip that keeps its pictures next to the text stays readable for years, offline, on any machine that syncs the notes.</p>
+<p>The receiver downloads each image once, checks that the bytes really are an image, and Emacs files it with the clip: in the heading's attachment folder, or in an attachments folder beside a standalone note.</p>
+<figure><img src="img/diagram.png" alt="Diagram"><figcaption>A diagram served by the test site</figcaption></figure>
+<p>Photos work the same way. The second picture below is a JPEG; its name in the notes is a hash of its bytes, so the same picture is never stored twice.</p>
+<p><img src="img/photo.jpg" alt="Photo"></p>
+<h2>What stays remote</h2>
+<p>Images that are too large, that are not images at all, or that live on a private address keep their web link. The clip itself never fails because of a picture.</p>
+<p><img src="img/huge.png" alt="Huge"></p>
+<p><img src="img/fake.png" alt="Fake"></p>
+<p><img src="RECEIVER_PROBE" alt="Receiver"></p>
+<h2>Behind a login</h2>
+<p>Some images need the reader's session. The receiver cannot see cookies, so the browser fetches just those few and hands them over.</p>
+<p><img src="img/secret.png" alt="Secret"></p>
+<p>The same diagram again, under another name, to show the hash dedupe: <img src="img/diagram-copy.png" alt="Diagram copy"></p>
+</article>
+</body></html>

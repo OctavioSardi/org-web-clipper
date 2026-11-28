@@ -2,8 +2,7 @@
 
 Designs for the next features, written against **v0.4.1** (`8aeda59`). This is
 not a schedule: nothing below is implemented until a version is started.
-**0.5.0 (offline queue), 0.5.1 (per-clip tags) and 0.6.0 (template fields) are done**, see [CHANGELOG.md](CHANGELOG.md); the other
-sections are still designs.
+**All four are done**: 0.5.0 (offline queue), 0.5.1 (per-clip tags), 0.6.0 (template fields) and 0.7.0 (images saved locally), see [CHANGELOG.md](CHANGELOG.md). The sections below are the original designs, each with a note on what changed when it was built.
 
 Today a clip is: the extension builds a JSON payload (template, title, tags,
 note, options, destination, HTML) → `POST /clip` on `org-clipper-server` →
@@ -22,7 +21,7 @@ was the blank-dropdown bug in 0.3).
 | **0.5.0** ✅ done | [Offline queue](#1-offline-queue-v050) | Unblocks clipping on a phone or when the VPS / Emacs is down; later features can retry on the same path | Medium |
 | **0.5.1** ✅ done | [Per-clip tags](#2-per-clip-tags-v051) | Small, useful immediately (especially leader / highlights-only clips). Can join 0.5.0 if the queue stays on track | Small–medium |
 | **0.6.0** ✅ done | [Template fields at clip time](#3-template-fields-at-clip-time-v060) | Reuses the prompt / input patterns from tags; a bigger UX surface | Medium–large |
-| **0.7.0** | [Images saved locally](#4-images-saved-locally-v070) | Largest and most security-sensitive (downloads, allowed roots, VPS, Syncthing). Benefits from a working queue | Large |
+| **0.7.0** ✅ done | [Images saved locally](#4-images-saved-locally-v070) | Largest and most security-sensitive (downloads, allowed roots, VPS, Syncthing). Benefits from a working queue | Large |
 
 0.5.1 is a follow-up, not a blocker: if tags are ready in the same window as
 the queue, they can ship in 0.5.0. Images stay last on purpose.
@@ -417,7 +416,22 @@ browsers. Do this after tags so the overlay prompt is already a pattern.
 
 ---
 
-## 4. Images saved locally (v0.7.0)
+## 4. Images saved locally (v0.7.0) — ✅ done
+
+> **Shipped in 0.7.0.** This section is the original design; what was built is in
+> README → *Local images*. Differences: the size / count / time caps are
+> **receiver flags** (`--image-max-count`, `--image-max-bytes`,
+> `--image-max-total`, `--image-timeout`), not Emacs defcustoms, because the
+> receiver is what downloads; `attach` does not call `org-attach-attach` but
+> pre-generates the entry's ID, copies the files into `org-attach-dir-from-id`
+> and writes `[[attachment:…]]` links before capture (the ID goes on the entry
+> right after it); names are the first 16 hex digits of the SHA-256; **SVG is
+> skipped** (remote link) in v1; the "needs cookies" fallback is a
+> `409 {need_images}` round trip from the receiver, which also works for queued
+> clips (the service worker fetches with `credentials: 'include'`, no `cookies`
+> permission); `--image-allow-host` was added for tests / LAN image servers.
+> The optional leader `I` toggle was not built (template option + popup toggle
+> instead). org-reader.el got `org-reader-inline-images`.
 
 ### Goal / user story
 

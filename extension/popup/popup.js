@@ -1,7 +1,7 @@
 // Org Web Clipper popup.
 const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg);
-const BOOL_OPTS = ['include_highlights', 'include_colors', 'color_as_tags', 'reader_tag'];
+const BOOL_OPTS = ['include_highlights', 'include_colors', 'color_as_tags', 'reader_tag', 'save_images'];
 let tabId = null, page = null, tpls = [], tplData = {}, settings = null, hlMode = false;
 let tplOpts = { ...OCL_OPTION_DEFAULTS }, draft = null, tagsDirty = false, destCache = null;
 let fieldTouched = {};   // template fields the user typed or picked (the rest follow the defaults)
@@ -400,7 +400,7 @@ async function doClip() {
       renderQueue();
     } else if (res.ok) {
       msg((res.notice ? res.notice + '. ' : '') + (res.interactive ? 'Opened in Emacs — finish with C-c C-c there.' :
-        `Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}${res.duplicate ? ' (already filed)' : ''}`), 'ok');
+        `Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}${res.duplicate ? ' (already filed)' : ''}${oclImagesText(res.images) ? '. ' + oclImagesText(res.images) : ''}`), 'ok');
       await chrome.storage.local.remove('draft:' + tabId);
       destCache = null;
     } else {
@@ -425,6 +425,7 @@ async function doPreview() {
   if (built.clip.notice) parts.push('# ' + built.clip.notice);
   if (built.clip.fields) parts.push('# fields\n' + oclFieldsOf(currentTpl()).map(f => `- ${f.label}: ${built.clip.fields[f.id] || '(empty)'}`).join('\n'));
   if (p.selection) parts.push('# selection\n' + p.selection);
+  if (built.clip.options.save_images && (p.image_candidates || []).length) parts.push(`# images: ${p.image_candidates.length} will be saved locally when clipped (failures keep the web link)`);
   if (p.content) parts.push('# content\n' + p.content);
   if (p.highlights.length) parts.push('# highlights\n' + p.highlights.map(h => `- [${label(h.color)}] ${h.org}${h.note ? '\n  - ' + h.note : ''}`).join('\n'));
   pre.textContent = (parts.join('\n\n') || '(no content or highlights with these options)').slice(0, 20000);
