@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.5.0 (2026-11-28)
+
+Offline queue.
+
+* A clip that cannot be filed (receiver, VPS, Emacs or network down) is kept in
+  `storage.local` and retried in order with backoff (5 s, 15 s, 1 min, 5 min,
+  then 15 min) instead of being lost. Every clip is written to the queue first
+  and sent from there (survives the worker dying); if it cannot be stored it
+  is sent directly as before.
+* No duplicates: each clip has a `clip_id`. The receiver keeps a ledger
+  (`clip-ids.json`, mode 600, 2000 ids, 30 days) and answers a repeat
+  `duplicate: true` without asking Emacs; Emacs keeps a ring of recent ids
+  (`org-clipper-clip-id-limit`, default 500). A lost HTTP answer never creates
+  a second heading. `:clip-id` is a template field.
+* UI: toolbar badge with the count (red when a clip was refused), popup box with
+  *Retry now* / *Review* and per-clip Retry / Discard, leader `q` (list: `j`/`k`,
+  Enter, `x` `x`) and `Q` (retry all), a phone *⏳ N* chip, Options → *Offline
+  queue* (on/off, limits, overflow policy, list).
+* Quota: 50 clips / 6 MB by default; when full the page body, then the
+  selection, are dropped from the new clip, then it is refused or (option) the
+  oldest queued clip is dropped.
+* Refused clips (400 / 401 / 403 / 404 / 413 / 422 / 500) are marked, do not
+  block the rest, and can be retried or discarded. Interactive templates are not
+  queued. New `alarms` permission (no install warning). `/health` reports
+  `idempotent_clips`; Options → Test connection warns about an old receiver.
+* Existing behaviour is unchanged when everything is up (same messages).
+* Tests: server 47, ERT 27, node 52 (26 new queue tests), Chromium and Firefox
+  e2e of the whole story, including the lost-answer duplicate case.
+* Update: restart the receiver, reload `org-clipper.el`, reload or update the add-on.
+
 ## 0.4.1 (2026-11-28)
 
 * Fix: in highlighter mode (and in the leader menu) the 1–6 keys did not

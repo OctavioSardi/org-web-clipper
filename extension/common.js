@@ -14,6 +14,10 @@ const OCL_DEFAULTS = {
   reader: {},             // overrides of OCL_READER_DEFAULTS
   readerKeymap: {},       // overrides of OCL_READER_KEYMAP_DEFAULTS
   popupReaderKey: 'v',    // popup key that opens the reader view
+  queue: true,            // 0.5: keep clips that cannot be filed now and retry them
+  queueMaxItems: 50,      // most clips waiting at once
+  queueMaxMB: 6,          // most megabytes of queued clips (storage.local holds 10 MB in all)
+  queueOverflow: 'refuse', // refuse | drop-oldest, when a new clip does not fit
 };
 
 // --- reader view (content/reader.js keeps a copy of both) ---------------------
@@ -37,7 +41,7 @@ const OCL_READER_KEY_LABELS = {
   font: 'serif / sans / mono', theme: 'dark / light', highlighter: 'highlighter on/off', clip: 'clip (active template)',
 };
 // popup keys that cannot open the reader view
-const OCL_POPUP_RESERVED = 'fslHtT/PrjkignhmcpoO?';
+const OCL_POPUP_RESERVED = 'fslHtT/PrjkignhmcpoO?qQ';
 
 function oclReaderSettings(settings) {
   const r = { ...OCL_READER_DEFAULTS, ...((settings && settings.reader) || {}) };
@@ -94,6 +98,7 @@ const OCL_KEYMAP_DEFAULTS = {
   clip_full: 'f', clip_selection: 's', clip_link: 'l', clip_highlights: 'H',
   next_template: 't', prev_template: 'T', pick_template: '/', pin_template: 'P',
   clip: 'c', preview: 'p', options: 'o', open_popup: 'O', toggle_reader: 'r',
+  queue: 'q', queue_retry: 'Q',
 };
 const OCL_ACTION_LABELS = {
   toggle_highlighter: 'highlighter on/off', highlight_selection: 'highlight selection',
@@ -102,6 +107,7 @@ const OCL_ACTION_LABELS = {
   clip_highlights: 'clip highlights only', next_template: 'next template', prev_template: 'previous template',
   pick_template: 'pick template…', pin_template: 'pin template to this site', clip: 'clip (template settings)',
   preview: 'preview Org', options: 'options', open_popup: 'open the popup', toggle_reader: 'reader view on/off',
+  queue: 'offline queue…', queue_retry: 'retry queued clips now',
 };
 // in highlighter mode these work without the leader
 const OCL_HL_ACTIONS = ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight'];
@@ -305,6 +311,16 @@ function oclModeFor(opts) {
   if (opts.include_content === 'full') return 'article';
   if (opts.include_content === 'selection') return 'selection';
   return opts.include_highlights ? 'highlights' : 'bookmark';
+}
+
+// one line about the result of a queue retry (popup, leader)
+function oclQueueText(r) {
+  if (!r || !r.ok) return (r && r.error) || 'Queue unavailable';
+  const bits = [];
+  if (r.delivered) bits.push(`${r.delivered} filed`);
+  if (r.refused) bits.push(`${r.refused} refused by the server`);
+  if (r.pending) bits.push(`${r.pending} still waiting${r.error ? ' (' + r.error + ')' : ''}`);
+  return bits.join(' · ') || 'Queue is empty';
 }
 
 // --- theme -----------------------------------------------------------------

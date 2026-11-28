@@ -11,6 +11,8 @@ Endpoints (all JSON):
   GET  /destinations bearer token, Org files/folders under the allowed roots
   POST /convert     bearer token, HTML -> Org conversion only (debug/preview)
   POST /clip        bearer token, convert and run org-capture in Emacs
+                    (a "clip_id" makes the call idempotent: a retry of a clip that was
+                    already filed answers with the first result and "duplicate": true)
 
 MIT License.
 """
@@ -36,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 HERE = Path(__file__).resolve().parent
 DEFAULT_ELISP = (HERE.parent / "emacs" / "org-clipper.el")
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "org-clipper"
@@ -44,6 +46,9 @@ STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "stat
 # Extension ID pinned by the "key" in extension/manifest.json.
 PINNED_EXTENSION_ID = "kjdbnlhlippbdnfaepnohaikmpdidgoj"
 MAX_BODY = 25 * 1024 * 1024
+CLIP_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+LEDGER_MAX = 2000
+LEDGER_TTL = 30 * 24 * 3600
 
 log = logging.getLogger("org-clipper")
 
@@ -414,6 +419,64 @@ def clean_destination(raw) -> dict | None:
     return out
 
 
+def clean_clip_id(v) -> str:
+    """The extension's idempotency key (a UUID); anything else means "no key"."""
+    return v if isinstance(v, str) and CLIP_ID_RE.match(v) else ""
+
+
+class ClipLedger:
+    """Clips already filed, by clip_id (a small JSON file next to the template cache,
+    mode 600).  A retry whose first attempt filed the clip but lost its HTTP response
+    is answered from here, without calling Emacs again, even if Emacs is down."""
+
+    KEEP = ("file", "heading", "line", "message", "template")
+
+    def __init__(self, path: Path | None, max_entries: int = LEDGER_MAX, ttl: float = LEDGER_TTL):
+        self.path, self.max_entries, self.ttl = path, max_entries, ttl
+        self.lock = threading.Lock()
+        self.entries: dict[str, dict] = {}
+        if path:
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    self.entries = {k: v for k, v in raw.items()
+                                    if isinstance(v, dict) and isinstance(v.get("result"), dict)}
+            except (OSError, ValueError):
+                pass
+
+    def get(self, clip_id: str) -> dict | None:
+        with self.lock:
+            e = self.entries.get(clip_id)
+            if e and time.time() - float(e.get("at", 0)) <= self.ttl:
+                return dict(e["result"])
+        return None
+
+    def put(self, clip_id: str, res: dict) -> None:
+        keep = {k: res[k] for k in self.KEEP if k in res}
+        with self.lock:
+            now = time.time()
+            self.entries[clip_id] = {"at": now, "result": keep}
+            for k in [k for k, v in self.entries.items() if now - float(v.get("at", 0)) > self.ttl]:
+                del self.entries[k]
+            if len(self.entries) > self.max_entries:
+                for k, _ in sorted(self.entries.items(), key=lambda kv: kv[1].get("at", 0))[:len(self.entries) - self.max_entries]:
+                    del self.entries[k]
+            self._save()
+
+    def _save(self) -> None:
+        if not self.path:
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            tmp = self.path.with_suffix(".tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(self.entries, f, ensure_ascii=False)
+            tmp.replace(self.path)
+        except OSError as e:
+            log.warning("could not write clip ledger: %s", e)
+
+
 def _s(v, limit=20000) -> str:
     if v is None:
         return ""
@@ -437,6 +500,7 @@ def build_payload(body: dict, cfg: "Config") -> dict:
     out["tags"] = [re.sub(r"[^\w@#%-]", "_", t.strip().lstrip("#"))
                    for t in tags if isinstance(t, str) and t.strip()][:50]
     out["template"] = _s(body.get("template"), 100)
+    out["clip_id"] = clean_clip_id(body.get("clip_id"))
     ih = body.get("inline_highlights")
     mark_as = "org" if ih == "org" else ("strong" if ih in (True, "bold", "strong") else "unwrap")
     opts = clean_options(body.get("options"))
@@ -578,6 +642,7 @@ class Config:
         self.base_path = "/" + a.base_path.strip("/") if a.base_path.strip("/") else ""
         self.lock = threading.Lock()  # one Emacs call at a time
         self.cache_file = self.spool.parent / "templates-cache.json"
+        self.ledger = ClipLedger(self.spool.parent / "clip-ids.json")
         self.clip_timeout = float(getattr(a, "clip_timeout", 30) or 30)
         self.templates_timeout = 3.0
         self.ping_timeout = 2.5
@@ -642,7 +707,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
         self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            log.info("client went away before the response was sent (status %s)", status)
 
     def _path(self) -> str:
         p = urlsplit(self.path).path
@@ -688,7 +756,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, {"ok": False, "error": "origin not allowed"})
         path = self._path()
         if path == "/health":
-            out = {"ok": True, "version": VERSION}
+            out = {"ok": True, "version": VERSION, "idempotent_clips": True}
             if "deep=1" in (urlsplit(self.path).query or "") and self._authed():
                 out["emacs_state"] = emacs_ping(self.cfg, self.cfg.ping_timeout)
                 if out["emacs_state"] == "busy":
@@ -709,6 +777,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.cfg.lock.release()
             return self._send(200 if res.get("ok") else 500, res, origin)
         return self._send(404, {"ok": False, "error": "not found"}, origin)
+
+    def _duplicate(self, hit: dict, clip_id: str, origin):
+        log.info("clip %s… already filed: answering the retry from the ledger", clip_id[:8])
+        return self._send(200, _duplicate_response(hit), origin)
 
     def _templates(self, origin):
         """Live list when Emacs answers quickly, else the last good list (never blocks long)."""
@@ -743,6 +815,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"ok": False, "error": "not found"}, origin)
         try:
             body = self._read_json()
+            cid = clean_clip_id(body.get("clip_id")) if path == "/clip" else ""
+            if cid:
+                hit = self.cfg.ledger.get(cid)
+                if hit:
+                    return self._duplicate(hit, cid, origin)
             payload = build_payload(body, self.cfg)
         except (ValueError, json.JSONDecodeError) as e:
             return self._send(400, {"ok": False, "error": f"bad request: {e}"}, origin)
@@ -756,17 +833,29 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(503, {"ok": False, "emacs_state": "busy",
                                     "error": "Emacs is still filing the previous clip. " + BUSY_HINT}, origin)
         try:  # one capture at a time; fail fast when Emacs is stuck instead of queueing
+            if payload["clip_id"]:  # the first attempt may have finished while we waited for the lock
+                hit = self.cfg.ledger.get(payload["clip_id"])
+                if hit:
+                    return self._duplicate(hit, payload["clip_id"], origin)
             state = emacs_ping(self.cfg, self.cfg.ping_timeout)
             if state != "ok":
                 msg = BUSY_HINT if state == "busy" else "Emacs server not reachable (is Emacs running with (server-start)?)"
                 return self._send(503, {"ok": False, "emacs_state": state, "error": msg}, origin)
             res = emacs_call(self.cfg, {"op": "clip", "template": payload["template"], "data": payload},
                              timeout=self.cfg.clip_timeout)
+            # remember it before answering: if the answer is lost, the retry finds it here
+            if payload["clip_id"] and res.get("ok") and not res.get("interactive"):
+                self.cfg.ledger.put(payload["clip_id"], res)
         except EmacsError as e:
             return self._send(503 if e.state == "busy" else 502, {"ok": False, "emacs_state": e.state, "error": str(e)}, origin)
         finally:
             self.cfg.lock.release()
         return self._send(200 if res.get("ok") else 422, res, origin)
+
+
+def _duplicate_response(hit: dict) -> dict:
+    return {**hit, "ok": True, "interactive": False, "duplicate": True,
+            "message": "Already filed (a retry of a clip that went through)"}
 
 
 def make_server(cfg: Config) -> ThreadingHTTPServer:

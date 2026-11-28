@@ -60,7 +60,16 @@ kbd { color: var(--dim); font-size: 11px; }
 .swatches button { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
 .swatches button.on { border-color: var(--fg); }
 .msg { margin: 8px 12px 0; padding: 7px 9px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg1); word-break: break-word; }
-.msg.ok { border-color: var(--green); } .msg.err { border-color: var(--red); }
+.msg.ok { border-color: var(--green); } .msg.err { border-color: var(--red); } .msg.warn { border-color: var(--accent); }
+.qbox { margin: 8px 12px 0; padding: 6px 9px; border-radius: 5px; border: 1px solid var(--accent); background: var(--bg1); font-size: 12px; }
+.qbox.bad { border-color: var(--red); }
+.qbox .row { margin: 0; gap: 8px; }
+#queueList { list-style: none; margin: 6px 0 0; padding: 0; max-height: 170px; overflow: auto; }
+#queueList li { padding: 4px 0; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+#queueList .ti { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#queueList .meta { color: var(--dim); font-size: 11px; flex-basis: 100%; word-break: break-word; }
+#queueList .meta.bad { color: var(--red); }
+#queueList button { padding: 0 6px; font-size: 11px; }
 pre { margin: 0; max-height: 220px; overflow: auto; background: var(--bg0); border: 1px solid var(--line); border-radius: 5px;
   padding: 8px; font: 11px/1.35 ui-monospace, "JetBrains Mono", monospace; white-space: pre-wrap; }
 .empty { color: var(--dim); font-style: italic; }

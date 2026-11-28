@@ -14,6 +14,12 @@
   <button id="openOptions" class="icon" title="Options">⚙</button>
 </header>
 <div id="msg" class="msg" hidden></div>
+<section id="queueBox" class="qbox" hidden aria-label="Clips waiting to be filed">
+  <div class="row"><span id="queueText"></span><span class="grow"></span>
+    <button id="queueRetry" class="link" title="Try to file them now">Retry now</button>
+    <button id="queueReview" class="link" title="q">Review</button></div>
+  <ul id="queueList" hidden></ul>
+</section>
 <main>
   <div class="field">
     <span class="lbl">Template</span>
@@ -85,7 +91,7 @@
       <span><kbd>f</kbd> full page</span><span><kbd>s</kbd> selection</span><span><kbd>l</kbd> link only</span><span><kbd>H</kbd> highlights only</span>
       <span><kbd>t</kbd>/<kbd>T</kbd> next/prev template</span><span><kbd>/</kbd> template list</span><span><kbd>P</kbd> pin to site</span><span><kbd>r</kbd> reload templates</span>
       <span><kbd>j</kbd>/<kbd>k</kbd> next/prev field</span><span><kbd>i</kbd> title · <kbd>g</kbd> tags · <kbd>n</kbd> note</span><span><kbd>h</kbd> highlighter</span><span><kbd id="readerKeyHelp">v</kbd> reader view</span><span><kbd>m</kbd> mark selection</span>
-      <span><kbd>Enter</kbd>/<kbd>c</kbd> clip</span><span><kbd>Ctrl+Enter</kbd> clip from anywhere</span><span><kbd>p</kbd> preview</span><span><kbd>o</kbd> options · <kbd>?</kbd> this help</span>
+      <span><kbd>q</kbd> clip queue</span><span><kbd>Enter</kbd>/<kbd>c</kbd> clip</span><span><kbd>Ctrl+Enter</kbd> clip from anywhere</span><span><kbd>p</kbd> preview</span><span><kbd>o</kbd> options · <kbd>?</kbd> this help</span>
     </div>
     <small>Esc leaves a field, then closes the popup. On the page: the leader key (default Alt+Shift+Space, or Alt+Shift+L) opens the key menu.</small>
   </section>

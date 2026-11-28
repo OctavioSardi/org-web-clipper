@@ -2,7 +2,7 @@
 
 ;; Copyright (C) 2026 Octavio
 ;; Author: Octavio
-;; Version: 0.4.0
+;; Version: 0.5.0
 ;; Package-Requires: ((emacs "29.1") (org "9.6"))
 ;; Keywords: outlines, hypermedia, convenience
 ;; SPDX-License-Identifier: MIT
@@ -87,6 +87,13 @@ under `org-clipper-allowed-roots':
   "Key of the template the extension preselects, or nil for the first."
   :type '(choice (const nil) string))
 
+(defcustom org-clipper-clip-id-limit 500
+  "How many recently filed clip ids Emacs remembers (0 turns the check off).
+The browser extension gives every clip an id and re-sends the same id when it
+retries (offline queue, lost response).  A clip whose id is remembered is not
+filed a second time; the first result is returned with :duplicate t."
+  :type 'integer)
+
 (defcustom org-clipper-save-buffers t
   "Non-nil means save the target buffer after a clip is filed."
   :type 'boolean)
@@ -166,6 +173,9 @@ A cons (KEY . DESCRIPTION) or nil."
 
 (defvar org-clipper-last-data nil
   "Plist of the last clip received, kept for debugging.")
+
+(defvar org-clipper--filed-ids nil
+  "Recently filed clips, newest first: a list of (CLIP-ID . RESULT-PLIST).")
 
 ;;;; Field access
 
@@ -366,6 +376,7 @@ See `org-clipper' for the list of fields."
      (string-trim (org-clipper--str (org-clipper-get
                                      (if (eq field :selection-text) :selection_text field)))))
     (:words (org-clipper--str (org-clipper-get :words)))
+    (:clip-id (org-clipper--str (org-clipper-get :clip_id)))
     (:content (if (equal (org-clipper-option :include-content) "none") ""
                 (org-clipper-shift-headings (org-clipper--str (org-clipper-get :content))
                                             (or (car args) org-clipper-content-level))))
@@ -425,6 +436,7 @@ See `org-clipper' for the list of fields."
 Fields:
   :title :url :site :domain :author :published :description :image :lang
   :note :mode :words :selection-text     plain metadata
+  :clip-id              the extension's id for this clip (UUID); handy as a property
   :link                 [[url][title]]
   :tags [EXTRA...]      \":a:b:\" from the popup (or the template's :tags),
                         EXTRA tag strings and (:color-as-tags) colour labels
@@ -862,9 +874,38 @@ bookmark template from the keyboard).  Nothing the user asked for is dropped."
 
 (defun org-clipper--nonempty (s) (and (stringp s) (not (string-blank-p s))))
 
+(defun org-clipper--clip-id (data)
+  (let ((id (plist-get data :clip_id)))
+    (and (stringp id) (not (string-empty-p id)) (> org-clipper-clip-id-limit 0) id)))
+
+(defun org-clipper--remember-clip (id res)
+  (when id
+    (push (cons id res) org-clipper--filed-ids)
+    (when (> (length org-clipper--filed-ids) org-clipper-clip-id-limit)
+      (setq org-clipper--filed-ids (seq-take org-clipper--filed-ids org-clipper-clip-id-limit)))))
+
 (defun org-clipper-capture (data key &optional interactive)
   "File clip DATA (a plist) with capture template KEY.
-Non-interactive templates finish immediately.  Return a result plist."
+Non-interactive templates finish immediately.  Return a result plist.
+A clip whose :clip_id was filed before (a retry from the browser's offline
+queue, or after a lost response) is not filed again: the first result comes
+back with :duplicate t."
+  (let* ((id (and (not interactive) (org-clipper--clip-id data)))
+         (seen (and id (cdr (assoc id org-clipper--filed-ids)))))
+    (if seen
+        (append (list :ok t :interactive :false :duplicate t
+                      :message "Already filed (a retry of a clip that went through)")
+                (org-clipper--result-location seen))
+      (let ((res (org-clipper--capture data key interactive)))
+        (when (and id (eq (plist-get res :ok) t))
+          (org-clipper--remember-clip id res))
+        res))))
+
+(defun org-clipper--result-location (res)
+  (list :file (plist-get res :file) :heading (plist-get res :heading) :line (plist-get res :line)))
+
+(defun org-clipper--capture (data key &optional interactive)
+  "Do the work of `org-clipper-capture'."
   (let* ((tpl (copy-tree (org-clipper--template-entry key))))
     ;; the template key decides which template options apply
     (setq data (plist-put (copy-sequence data) :template key))

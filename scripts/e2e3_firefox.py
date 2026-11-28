@@ -83,7 +83,7 @@ ext_call = base.ext_call
 
 
 def wait_msg(d, timeout=60):
-    WebDriverWait(d, timeout).until(lambda d: re.search(r"msg (ok|err)", d.find_element(By.ID, "msg").get_attribute("class")))
+    WebDriverWait(d, timeout).until(lambda d: re.search(r"msg (ok|err|warn)", d.find_element(By.ID, "msg").get_attribute("class")))
     return d.find_element(By.ID, "msg").text
 
 
@@ -149,6 +149,9 @@ def main():
             results["timings"]["clip_error_while_blocked_s"] = round(time.time() - t0, 2)
             expect("minibuffer" in text and results["timings"]["clip_error_while_blocked_s"] < 6,
                    f"clip fails fast ({results['timings']['clip_error_while_blocked_s']} s) and says why")
+            # 0.5: the clip is queued (warn) with the same reason; drop it so it is not filed later
+            n = ext_call(d, ext, "const all = await chrome.storage.local.get(null); const ks = Object.keys(all).filter(k => k.startsWith('queue:')); await chrome.storage.local.remove(ks); return (all['queue:index'] || []).length;")
+            expect(n == 1, "the blocked clip waited in the offline queue (0.5)")
         finally:
             subprocess.run(["node", str(DOOM_KEY), str(SHOTS / "clipper3-firefox-doom-cg.png"), "Control+g"], timeout=60,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

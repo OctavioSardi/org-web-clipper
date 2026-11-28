@@ -375,7 +375,7 @@
     .row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
     .grow { flex: 1; }
     .toast { left: 50%; transform: translateX(-50%); top: 16px; padding: 8px 14px; }
-    .toast.err { border-color: var(--red); } .toast.ok { border-color: var(--green); }
+    .toast.err { border-color: var(--red); } .toast.ok { border-color: var(--green); } .toast.warn { border-color: var(--accent); }
     .hidden { display: none !important; }
     .wk { left: 50%; bottom: 18px; transform: translateX(-50%); width: min(720px, calc(100vw - 32px)); padding: 10px 14px 8px;
       position: fixed; z-index: 2147483647; background: var(--bg); color: var(--fg); border: 1px solid var(--accent);
@@ -395,7 +395,19 @@
     .wk li.on { background: var(--bg1); outline: 1px solid var(--accent); }
     .wk pre { margin: 0; max-height: 55vh; overflow: auto; white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; background: var(--bg0);
       padding: 8px; border-radius: 5px; }
-    .wk .sw { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; }`;
+    .wk .sw { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; }
+    .wk li.q { align-items: center; flex-wrap: wrap; } .wk li.q .ti { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wk li.q .why { color: var(--dim); font-size: 11px; flex-basis: 100%; } .wk li.q .why.bad { color: var(--red); }
+    .wk li.q button { background: var(--bg1); color: var(--fg); border: 0; border-radius: 5px; padding: 3px 9px; cursor: pointer; }
+    .wk li.q button:hover { background: var(--accent); color: var(--on-accent); } .wk li.q button.x:hover { background: var(--red); color: var(--bg); }
+    .wk .hd button { background: var(--bg1); color: var(--fg); border: 0; border-radius: 5px; padding: 3px 9px; cursor: pointer; }
+    @media (pointer: coarse) {
+      .wk li.q button, .wk .hd button { min-height: 44px; min-width: 44px; } .wk li.q { padding: 6px 8px; }
+      .wk .hd { flex-wrap: wrap; } .wk .hd .st { display: none; } .wk .hd button { margin-left: auto; }
+      .wk ul { max-height: min(300px, 50vh); }
+      .wk li.q .ti { flex: 1 1 40%; order: 1; } .wk li.q button { order: 2; }
+      .wk li.q .tg { order: 3; flex-basis: 100%; max-width: 100%; margin-left: 0; } .wk li.q .why { order: 4; }
+    }`;
 
   function applyTheme(host) {
     const set = (t) => {
@@ -514,18 +526,20 @@
 
   const KM_DEFAULTS = { toggle_highlighter: 'h', highlight_selection: 'y', annotate: 'a', delete_highlight: 'd',
     clip_full: 'f', clip_selection: 's', clip_link: 'l', clip_highlights: 'H', next_template: 't', prev_template: 'T',
-    pick_template: '/', pin_template: 'P', clip: 'c', preview: 'p', options: 'o', open_popup: 'O', toggle_reader: 'r' };
+    pick_template: '/', pin_template: 'P', clip: 'c', preview: 'p', options: 'o', open_popup: 'O', toggle_reader: 'r',
+    queue: 'q', queue_retry: 'Q' };
   const KM_LABELS = { toggle_highlighter: 'highlighter on/off', highlight_selection: 'highlight selection',
     annotate: 'annotate last highlight', delete_highlight: 'delete hovered / last', clip_full: 'full page',
     clip_selection: 'selection', clip_link: 'link only', clip_highlights: 'highlights only', next_template: 'next template',
     prev_template: 'previous template', pick_template: 'pick template…', pin_template: 'pin to this site',
     clip: 'clip (template settings)', preview: 'preview Org', options: 'options', open_popup: 'popup',
-    toggle_reader: 'reader view on/off' };
+    toggle_reader: 'reader view on/off', queue: 'offline queue…', queue_retry: 'retry queued clips now' };
   const HL_ACTIONS = ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight'];
   const GROUPS = [['Highlight', ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight']],
     ['Clip as', ['clip_full', 'clip_selection', 'clip_link', 'clip_highlights', 'clip']],
     ['Template', ['next_template', 'prev_template', 'pick_template', 'pin_template']],
     ['Reader', ['toggle_reader']],
+    ['Queue', ['queue', 'queue_retry']],
     ['Other', ['preview', 'options', 'open_popup']]];
 
   function parseCombo(str) {
@@ -565,7 +579,9 @@
     keymap = { ...KM_DEFAULTS };
     for (const [a, k] of Object.entries(keySettings.keymap)) if (a in keymap && typeof k === 'string' && k.length === 1) keymap[a] = k;
     keyByChar = {};
-    for (const [a, k] of Object.entries(keymap)) keyByChar[k] = a;
+    const mine = Object.keys(keySettings.keymap).filter(a => a in keymap);
+    for (const a of mine) keyByChar[keymap[a]] = a;
+    for (const [a, k] of Object.entries(keymap)) if (!(k in keyByChar)) keyByChar[k] = a;   // defaults never steal a chosen key
   }
   applyKeySettings();
   try {
@@ -584,9 +600,12 @@
 
   function stateLine() {
     const st = wkState.state;
-    if (st === 'busy') return ['busy', 'Emacs busy (a prompt is open?) · cached list'];
-    if (st === 'offline') return ['busy', 'server offline · cached list'];
-    if (st === 'error') return ['busy', 'server error · cached list'];
+    const q = wkState.queue;
+    if (q && q.total && st !== 'busy' && st !== 'offline' && st !== 'error') return [q.failed ? 'busy' : '', `⏳ ${q.total} queued (${keymap.queue})`];
+    const qn = q && q.total ? ` · ⏳ ${q.total} queued (${keymap.queue})` : '';
+    if (st === 'busy') return ['busy', 'Emacs busy (a prompt is open?) · cached list' + qn];
+    if (st === 'offline') return ['busy', 'server offline · cached list' + qn];
+    if (st === 'error') return ['busy', 'server error · cached list' + qn];
     return ['', ''];
   }
 
@@ -676,6 +695,76 @@
     toast(r.ok ? r.text : r.error, r.ok ? '' : 'err');
   }
 
+  // ---- offline queue overlay (leader q): j/k move, Enter retry, R retry all, x x discard, Esc close
+  let qItems = [], qSel = 0, qArmed = '';
+  function ago(ms) {
+    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    return s < 90 ? s + 's' : s < 5400 ? Math.round(s / 60) + 'min' : Math.round(s / 3600) + 'h';
+  }
+  function renderQueue() {
+    const wk = ensureUI().wk; wk.replaceChildren();
+    const pend = qItems.filter(x => x.state !== 'failed').length;
+    const hd = el('div', 'hd'); hd.append(el('b', '', 'Offline queue'), el('span', 'tp', qItems.length ? `${pend} waiting${qItems.length > pend ? ', ' + (qItems.length - pend) + ' refused' : ''}` : 'nothing waiting'));
+    hd.append(el('span', 'st', 'j/k move · Enter retry · R retry all · x x discard · Esc close'));
+    const closeB = el('button', '', '✕'); closeB.title = 'Close'; closeB.addEventListener('click', () => closeLeader()); hd.append(closeB);
+    wk.append(hd);
+    const ul = el('ul');
+    qItems.forEach((it, i) => {
+      const li = el('li', 'q' + (i === qSel ? ' on' : ''));
+      li.dataset.id = it.id;
+      li.append(el('span', 'key', it.state === 'failed' ? '✗' : '⏳'), el('span', 'ti', it.title || it.url),
+        el('span', 'tg', `${it.kind} · ${it.domain || ''} · ${ago(it.createdAt)} ago`));
+      const rb = el('button', '', 'Retry'); rb.addEventListener('click', (e) => { e.stopPropagation(); queueRetry(it.id); });
+      const xb = el('button', 'x', qArmed === it.id ? 'Discard?' : 'Discard'); xb.addEventListener('click', (e) => { e.stopPropagation(); queueDiscard(it.id); });
+      li.append(rb, xb);
+      const why = it.lastError ? `${it.attempts} attempt${it.attempts === 1 ? '' : 's'}: ${it.lastError}` : '';
+      if (why || it.slimmed) li.append(el('span', 'why' + (it.state === 'failed' ? ' bad' : ''), (why || '') + (it.slimmed ? `${why ? ' · ' : ''}${it.slimmed} dropped (too big)` : '')));
+      li.addEventListener('click', () => { qSel = i; qArmed = ''; renderQueue(); });
+      ul.append(li);
+    });
+    if (!qItems.length) ul.append(el('li', '', 'Nothing waiting: every clip was filed.'));
+    wk.append(ul);
+  }
+  async function refreshQueue() {
+    const r = await bg('queue_state');
+    if (wkMode !== 'queue') return;
+    qItems = (r && r.items) || [];
+    qSel = Math.max(0, Math.min(qSel, qItems.length - 1));
+    renderQueue();
+  }
+  async function openQueue() {
+    const u = ensureUI();
+    wkMode = 'queue'; qSel = 0; qArmed = '';
+    u.wk.classList.remove('hidden');
+    qItems = []; renderQueue();
+    bg('queue', { action: 'kick' });   // retry what is due, same as opening the popup
+    await refreshQueue();
+  }
+  async function queueRetry(id) {
+    toast('Retrying…');
+    const r = id ? await bg('queue_retry_item', id) : await bg('queue_retry');
+    toast(r.text || r.error || 'Done', r.ok && !r.pending ? 'ok' : r.ok ? 'warn' : 'err');
+    qArmed = ''; if (wkMode === 'queue') await refreshQueue();
+  }
+  async function queueDiscard(id) {
+    if (qArmed !== id) { qArmed = id; qSel = Math.max(0, qItems.findIndex(x => x.id === id)); renderQueue(); return; }
+    qArmed = '';
+    await bg('queue_discard', id);
+    toast('Discarded from the queue');
+    if (wkMode === 'queue') await refreshQueue();
+  }
+  function onQueueKey(e) {
+    const k = e.key;
+    const cur = qItems[qSel];
+    if (k === 'j' || k === 'ArrowDown') { qSel = Math.min(qItems.length - 1, qSel + 1); qArmed = ''; renderQueue(); }
+    else if (k === 'k' || k === 'ArrowUp') { qSel = Math.max(0, qSel - 1); qArmed = ''; renderQueue(); }
+    else if ((k === 'Enter' || k === 'r') && cur) queueRetry(cur.id);
+    else if (k === 'R') queueRetry(null);
+    else if (k === 'x' && cur) queueDiscard(cur.id);
+    else if (k === keymap.queue) closeLeader();
+    else qArmed = '';
+  }
+
   async function openLeader() {
     const u = ensureUI();
     wkMode = 'menu';
@@ -683,7 +772,7 @@
     renderMenu();
     const r = await bg('state');
     if (wkMode !== 'menu') return;
-    if (r && r.ok) wkState = { templates: r.templates || [], active: r.active, text: r.text, state: r.state };
+    if (r && r.ok) wkState = { templates: r.templates || [], active: r.active, text: r.text, state: r.state, queue: r.queue };
     else wkState = { ...wkState, text: (r && r.error) || 'no answer', state: 'offline' };
     renderMenu();
   }
@@ -726,6 +815,7 @@
       case 'pick_template': wkMode = 'pick'; pickSel = 0; ensureUI().wk.replaceChildren(); renderPick('');
         if (!wkState.templates.length) { const r = await bg('state'); if (r.ok) { wkState = { templates: r.templates, active: r.active, text: r.text, state: r.state }; renderPick(''); } }
         return;
+      case 'queue': return openQueue();
       case 'preview': {
         wkMode = 'preview';
         const wk = ensureUI().wk; wk.classList.remove('hidden'); wk.replaceChildren(el('div', 'hd', 'Preview… (Esc closes)'));
@@ -752,12 +842,13 @@
     e.preventDefault(); e.stopImmediatePropagation();
     if (k === 'Escape' || (e.ctrlKey && k === 'g')) { closeLeader(); return; }
     if (wkMode === 'preview') { if (k === keymap.clip) { closeLeader(); runAction('clip'); } else closeLeader(); return; }
+    if (wkMode === 'queue') { onQueueKey(e); return; }
     const ni = oclColorIndexFromEvent(e);
     if (ni) { color = COLORS[ni - 1]; renderBar(); renderMenu(); toast('Colour: ' + color); return; }
     const a = !e.ctrlKey && !e.altKey && !e.metaKey && keyByChar[k];
     if (!a) { toast(`${k === ' ' ? 'Space' : k} is not bound (Esc closes)`, 'err'); return; }
     if (STAY_OPEN.has(a)) { runAction(a).then(() => { if (wkMode === 'menu') renderMenu(); }); return; }
-    if (a !== 'pick_template' && a !== 'preview') closeLeader();
+    if (a !== 'pick_template' && a !== 'preview' && a !== 'queue') closeLeader();
     runAction(a);
   }
 
@@ -810,6 +901,10 @@
     if (e.key === 'Escape' && ui && !ui.pop.classList.contains('hidden')) closeEditor();
   });
 
+  try {
+    chrome.storage.onChanged.addListener(ch => { if ((ch['queue:index'] || ch['queue:status']) && wkMode === 'queue') refreshQueue(); });
+  } catch (_) { /* extension reloaded */ }
+
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     switch (msg && msg.type) {
       case 'ocl:toggle': setMode(msg.on === undefined ? !mode : !!msg.on); reply({ mode }); break;
@@ -823,7 +918,8 @@
       case 'ocl:edit': openEditor(msg.id); reply({ ok: true }); break;
       case 'ocl:toast': toast(msg.text, msg.kind || ''); reply({ ok: true }); break;
       case 'ocl:leader': if (wkMode) closeLeader(); else openLeader(); reply({ ok: true }); break;
-      case 'ocl:keystate': reply({ wkMode, mode, color, leader: keySettings.leader }); break;
+      case 'ocl:keystate': reply({ wkMode, mode, color, leader: keySettings.leader, queueItems: wkMode === 'queue' ? qItems.length : 0,
+        toast: (ui && !ui.tst.classList.contains('hidden')) ? ui.tst.textContent : '' }); break;
       default: return false;
     }
     return false;
@@ -831,8 +927,13 @@
 
   window.__orgClipperHL = { exportHighlights, highlightSelection, setMode, toast, count: () => highlights.length, pageKey,
     setRoot, isOn: () => mode, colors: COLORS, color: () => color, setColor: (c) => { if (COLORS.includes(c)) { color = c; renderBar(); } },
-    openEditor, editorOpen: () => !!ui && !ui.pop.classList.contains('hidden'),
-    keys: () => ({ wkMode, mode, color, active: wkState.active, text: wkState.text }) };
+    openEditor, editorOpen: () => !!ui && !ui.pop.classList.contains('hidden'), openQueue,
+    keys: () => ({ wkMode, mode, color, active: wkState.active, text: wkState.text }),
+    // test hook: the key-menu panel lives in a closed shadow root
+    _panel: () => (ui && !ui.wk.classList.contains('hidden')) ? { text: ui.wk.textContent,
+      buttons: [...ui.wk.querySelectorAll('button')].map(b => ({ text: b.textContent, rect: b.getBoundingClientRect().toJSON() })),
+      items: [...ui.wk.querySelectorAll('li.q')].map(l => l.querySelector('.ti').textContent) } : null,
+    _toast: () => (ui && !ui.tst.classList.contains('hidden')) ? { text: ui.tst.textContent, kind: ui.tst.className } : null };
 
   load().then(() => {
     // late-rendering pages: try again for highlights that were not found yet

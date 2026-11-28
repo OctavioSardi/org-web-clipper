@@ -329,3 +329,67 @@
     (insert "A [[hl:green][marked]] word")
     (goto-char 5)
     (should (equal (org-element-property :type (org-element-context)) "hl"))))
+
+;;;; 0.5: clip ids (offline queue retries, lost responses)
+
+(defun org-clipper-test--count (re file)
+  (with-temp-buffer (insert-file-contents file)
+                    (let ((n 0)) (while (re-search-forward re nil t) (cl-incf n)) n)))
+
+(ert-deftest org-clipper-test-clip-id-files-once ()
+  (org-clipper-test--with-env
+   (let* ((org-clipper--filed-ids nil)
+          (data (plist-put (copy-sequence org-clipper-test--data) :clip_id "0b6f3a52-7c3e-4d1c-9a41-5e8a1f0c2b77"))
+          (file (expand-file-name "clips.org" dir))
+          (first (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,data)))
+          (again (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,data))))
+     (should (eq (plist-get first :ok) t))
+     (should-not (plist-get first :duplicate))
+     (should (eq (plist-get again :ok) t))
+     (should (eq (plist-get again :duplicate) t))
+     (should (equal (plist-get again :heading) (plist-get first :heading)))
+     (should (equal (plist-get again :file) (plist-get first :file)))
+     (should (equal (plist-get again :line) (plist-get first :line)))
+     (should (= 1 (org-clipper-test--count "A \\[test\\] post" file))))))
+
+(ert-deftest org-clipper-test-clip-id-new-id-or-no-id-files-again ()
+  (org-clipper-test--with-env
+   (let* ((org-clipper--filed-ids nil)
+          (file (expand-file-name "clips.org" dir))
+          (with-id (lambda (id) (plist-put (copy-sequence org-clipper-test--data) :clip_id id))))
+     (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,(funcall with-id "aaaaaaaa-1")))
+     (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,(funcall with-id "bbbbbbbb-2")))
+     (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,org-clipper-test--data))
+     (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,org-clipper-test--data))
+     (should (= 4 (org-clipper-test--count "A \\[test\\] post" file))))))
+
+(ert-deftest org-clipper-test-clip-id-failed-clip-is-not-remembered ()
+  (org-clipper-test--with-env
+   (let* ((org-clipper--filed-ids nil)
+          (data (plist-put (copy-sequence org-clipper-test--data) :clip_id "cccccccc-3"))
+          (r (org-clipper-test--req dir `(:op "clip" :template "zz" :data ,data))))
+     (should-not (plist-get r :ok))
+     (should-not org-clipper--filed-ids)
+     ;; the same id with a template that works is filed
+     (let ((ok (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,data))))
+       (should (eq (plist-get ok :ok) t))
+       (should-not (plist-get ok :duplicate))))))
+
+(ert-deftest org-clipper-test-clip-id-ring-is-bounded-and-can-be-off ()
+  (org-clipper-test--with-env
+   (let ((org-clipper--filed-ids nil) (org-clipper-clip-id-limit 2)
+         (mk (lambda (id) (plist-put (copy-sequence org-clipper-test--data) :clip_id id))))
+     (dolist (id '("dddddddd-1" "dddddddd-2" "dddddddd-3"))
+       (org-clipper-test--req dir `(:op "clip" :template "wb" :data ,(funcall mk id))))
+     (should (equal (mapcar #'car org-clipper--filed-ids) '("dddddddd-3" "dddddddd-2")))
+     (let ((org-clipper-clip-id-limit 0) (org-clipper--filed-ids nil)
+           (data (funcall mk "eeeeeeee-1")))
+       (org-clipper-test--req dir `(:op "clip" :template "wb" :data ,data))
+       (should-not org-clipper--filed-ids)
+       (should-not (plist-get (org-clipper-test--req dir `(:op "clip" :template "wb" :data ,data)) :duplicate))))))
+
+(ert-deftest org-clipper-test-clip-id-field ()
+  (let ((org-clipper-data '(:clip_id "0b6f3a52-7c3e")))
+    (should (equal (org-clipper-field :clip-id) "0b6f3a52-7c3e")))
+  (let ((org-clipper-data '(:title "x")))
+    (should (equal (org-clipper-field :clip-id) ""))))

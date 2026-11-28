@@ -364,7 +364,7 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
   }
   async function clip(selection) {
     const r = await bg(selection ? 'clip_selection' : 'clip');
-    if (r && !r.ok && r.error && !/Clip failed/.test(r.error)) toastMsg(r.error, 'err');
+    if (r && !r.ok && !r.queued && r.error && !/Clip failed/.test(r.error)) toastMsg(r.error, 'err');   // queued: already toasted
   }
 
   // ------------------------------------------------------------- page styles
@@ -490,7 +490,8 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
 
   // ------------------------------------------------------------- touch UI
   // floating reader button + a bottom toolbar while text is selected
-  let fabHost = null, fab = null, tb = null, readerable = null;
+  let fabHost = null, fab = null, tb = null, qchip = null, readerable = null;
+  let queueInfo = { total: 0, failed: 0 };
 
   const TOUCH_CSS = `
     :host { all: initial; }
@@ -498,7 +499,11 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
     .fab { position: fixed; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 2147483646; width: 56px; height: 56px;
       border-radius: 50%; border: 0; background: #fabd2f; color: #282828; font-size: 24px; box-shadow: 0 6px 18px rgba(0,0,0,.4);
       display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
-    .fab[hidden], .tb[hidden] { display: none; }
+    .fab[hidden], .tb[hidden], .qchip[hidden] { display: none; }
+    .qchip { position: fixed; right: 16px; bottom: calc(18px + 56px + 10px + env(safe-area-inset-bottom, 0px)); z-index: 2147483646;
+      min-width: 44px; min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid #fabd2f; background: #282828; color: #fabd2f;
+      font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.4); cursor: pointer; touch-action: manipulation; }
+    .qchip.bad { border-color: #fb4934; color: #fb4934; }
     .fab.on { background: #3c3836; color: #fabd2f; }
     .tb { position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 2147483647;
       display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; padding: 8px;
@@ -518,6 +523,9 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
     fab = document.createElement('button'); fab.className = 'fab'; fab.hidden = true; fab.textContent = '📖';
     fab.title = 'Reader view'; fab.setAttribute('aria-label', 'Reader view');
     fab.addEventListener('click', (e) => { e.preventDefault(); toggle(); });
+    qchip = document.createElement('button'); qchip.className = 'qchip'; qchip.hidden = true;
+    qchip.setAttribute('aria-label', 'Clips waiting to be filed');
+    qchip.addEventListener('click', (e) => { e.preventDefault(); if (HL() && HL().openQueue) HL().openQueue(); });
     tb = document.createElement('div'); tb.className = 'tb'; tb.hidden = true; tb.setAttribute('role', 'toolbar');
     tb.setAttribute('aria-label', 'Highlight selection');
     for (const c of COLORS) {
@@ -537,7 +545,7 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
       else if (b.dataset.a === 'close') { const s = window.getSelection(); if (s) s.removeAllRanges(); hideToolbar(); }
     });
     tb.addEventListener('click', e => e.preventDefault());
-    root.append(fab, tb);
+    root.append(fab, qchip, tb);
     (document.body || document.documentElement).appendChild(fabHost);
   }
 
@@ -563,6 +571,36 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
     fab.setAttribute('aria-label', fab.title);
   }
 
+  // offline queue (0.5): a "⏳ N" chip above the floating button while clips wait; it opens the
+  // queue list (retry / discard) in the key-menu panel. Touch screens only (or when the buttons are forced on).
+  function updateQueueChip() {
+    const touchish = touch() || settings.fab === 'on' || settings.toolbar === 'on';
+    if (!document.body || !(touchish && queueInfo.total > 0) && !qchip) return;
+    ensureTouchUI();
+    const show = touchish && queueInfo.total > 0 && (!tb || tb.hidden);
+    qchip.hidden = !show;
+    qchip.classList.toggle('bad', queueInfo.failed > 0);
+    qchip.textContent = `⏳ ${queueInfo.total}`;
+    qchip.title = `${queueInfo.total} clip${queueInfo.total === 1 ? '' : 's'} waiting to be filed: tap to retry or discard`;
+  }
+  async function readQueue() {
+    try {
+      const g = await chrome.storage.local.get('queue:index');
+      const idx = Array.isArray(g['queue:index']) ? g['queue:index'] : [];
+      queueInfo = { total: idx.length, failed: idx.filter(x => x.state === 'failed').length };
+      updateQueueChip();
+    } catch (_) { /* extension reloaded */ }
+  }
+  try { chrome.storage.onChanged.addListener(ch => { if (ch['queue:index']) readQueue(); }); } catch (_) { /* reloaded */ }
+  let lastKick = 0;
+  document.addEventListener('visibilitychange', () => {
+    // phones: the background page may have been unloaded; coming back to a tab retries what is due
+    if (document.visibilityState !== 'visible' || !touch() || Date.now() - lastKick < 30000) return;
+    lastKick = Date.now();
+    try { chrome.runtime.sendMessage({ type: 'queue', action: 'kick' }, () => void chrome.runtime.lastError); } catch (_) { /* reloaded */ }
+    readQueue();
+  });
+
   function toolbarWanted() {
     if (settings.toolbar === 'off') return false;
     return settings.toolbar === 'on' || touch();
@@ -572,9 +610,9 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
     ensureTouchUI();
     const hl = HL();
     tb.querySelectorAll('.sw').forEach(b => b.classList.toggle('on', hl && b.dataset.c === hl.color()));
-    tb.hidden = false; fab.hidden = true;
+    tb.hidden = false; fab.hidden = true; if (qchip) qchip.hidden = true;
   }
-  function hideToolbar() { if (tb) { tb.hidden = true; updateFab(); } }
+  function hideToolbar() { if (tb) { tb.hidden = true; updateFab(); updateQueueChip(); } }
 
   let selTimer = 0;
   document.addEventListener('selectionchange', () => {
@@ -596,11 +634,12 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
     keyHelp: () => `in reader view: ${keys.bigger}/${keys.smaller} size · ${keys.wider}/${keys.narrower} width · ${keys.focus} focus · ` +
       `${keys.next_block}/${keys.prev_block} paragraph · ${keys.font} font · ${keys.theme} theme · ${keys.clip} clip · ${keys.close}/Esc close`,
     state: () => ({ on, settings: { ...settings }, keys: { ...keys }, blocks: blocks.length, current: cur,
-      fab: !!(fab && !fab.hidden), toolbar: !!(tb && !tb.hidden) }),
+      fab: !!(fab && !fab.hidden), toolbar: !!(tb && !tb.hidden), queueChip: !!(qchip && !qchip.hidden) }),
     _sanitize: (html) => sanitize(html).innerHTML,
     // test hook: where the touch controls are (they live in a closed shadow root)
     _touchRects: () => ({
       fab: fab && !fab.hidden ? fab.getBoundingClientRect().toJSON() : null,
+      queueChip: qchip && !qchip.hidden ? { ...qchip.getBoundingClientRect().toJSON(), text: qchip.textContent } : null,
       toolbar: tb && !tb.hidden ? [...tb.querySelectorAll('button')].map(b => ({ id: b.dataset.c || b.dataset.a, rect: b.getBoundingClientRect().toJSON() })) : [],
     }),
   };
@@ -616,6 +655,6 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
     return false;
   });
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(updateFab, 300));
-  else setTimeout(updateFab, 300);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(() => { updateFab(); readQueue(); }, 300));
+  else setTimeout(() => { updateFab(); readQueue(); }, 300);
 })();

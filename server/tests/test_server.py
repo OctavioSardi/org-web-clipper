@@ -307,5 +307,183 @@ class HlMarkTests(unittest.TestCase):
         self.assertEqual(s.build_payload({**body, "inline_highlights": "bold"}, cfg)["content"], "*hi* there")
         self.assertEqual(s.build_payload(body, cfg)["content"], "hi there")
 
+
+class ClipIdTests(unittest.TestCase):
+    """0.5: clip_id makes POST /clip idempotent (offline queue retries, lost responses)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        cls.calls = os.path.join(cls.tmp, "calls.log")      # one line per clip that reached "Emacs"
+        cls.down = os.path.join(cls.tmp, "down")            # exists -> fake Emacs server not running
+        cls.slow = os.path.join(cls.tmp, "slow")            # exists -> each clip takes 0.6 s
+        fake = os.path.join(cls.tmp, "fake-emacsclient")
+        with open(fake, "w") as f:
+            f.write("#!/usr/bin/env python3\nimport sys,json,re,os,time\nform=sys.argv[-1]\n"
+                    f"if os.path.exists({cls.down!r}): sys.exit(1)\n"
+                    "if form=='(progn t)': print('t'); sys.exit(0)\n"
+                    "req,resp=re.findall(r'\"([^\"]+\\.json)\"',form)[-2:]\n"
+                    "r=json.load(open(req))\n"
+                    "if r['op']!='clip':\n json.dump({'ok':True,'templates':[]},open(resp,'w')); sys.exit(0)\n"
+                    f"if os.path.exists({cls.slow!r}): time.sleep(0.6)\n"
+                    f"open({cls.calls!r},'a').write(r['data']['title']+' '+r['data']['clip_id']+'\\n')\n"
+                    "ok = r['data']['title'] != 'fail'\n"
+                    "out={'ok':ok,'interactive':r['data']['title']=='interactive','file':'~/org/clips.org','heading':r['data']['title'],'line':7,'message':'Clipped'}\n"
+                    "if not ok: out['error']='template refused'\n"
+                    "json.dump(out,open(resp,'w'))\n")
+        os.chmod(fake, 0o755)
+        cfg = s.Config(FakeArgs(cls.tmp, 0, fake))
+        cfg.clip_timeout = 5
+        cfg.ping_timeout = 1.5
+        cls.cfg = cfg
+        cls.srv = s.make_server(cfg)
+        cls.port = cls.srv.server_address[1]
+        cls.token = cfg.token
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+
+    def setUp(self):
+        for p in (self.calls, self.down, self.slow):
+            if os.path.exists(p):
+                os.unlink(p)
+        self.cfg.ledger.entries.clear()
+
+    def post(self, body, path="/clip/clip"):
+        r = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=json.dumps(body).encode(),
+                                   headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.token})
+        try:
+            with urllib.request.urlopen(r, timeout=10) as resp:
+                return resp.status, json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+
+    def n_calls(self):
+        if not os.path.exists(self.calls):
+            return 0
+        with open(self.calls) as f:
+            return len(f.read().splitlines())
+
+    CID = "0b6f3a52-7c3e-4d1c-9a41-5e8a1f0c2b77"
+
+    def clip(self, title="T", cid=CID, **kw):
+        return self.post(dict({"template": "wa", "title": title, "url": "https://e.org/a", "clip_id": cid}, **kw))
+
+    def test_clip_id_is_validated(self):
+        self.assertEqual(s.clean_clip_id(self.CID), self.CID)
+        for bad in (None, "", 5, "short", "has space in it", "x" * 65, "../../etc/passwd", "a;b;c;d;e;f;g;h"):
+            self.assertEqual(s.clean_clip_id(bad), "", bad)
+        cfg = s.Config(FakeArgs(tempfile.mkdtemp(), 0, "emacsclient"))
+        self.assertEqual(s.build_payload({"url": "http://e.x/", "clip_id": self.CID}, cfg)["clip_id"], self.CID)
+        self.assertEqual(s.build_payload({"url": "http://e.x/", "clip_id": "bad id"}, cfg)["clip_id"], "")
+
+    def test_retry_with_the_same_id_files_once(self):
+        code, first = self.clip()
+        self.assertEqual((code, first["ok"], first.get("duplicate")), (200, True, None))
+        code, second = self.clip()
+        self.assertEqual((code, second["ok"], second["duplicate"]), (200, True, True))
+        self.assertEqual((second["file"], second["heading"], second["line"]), (first["file"], first["heading"], first["line"]))
+        self.assertEqual(self.n_calls(), 1)
+        # a different id (a second, deliberate clip of the same page) is filed again
+        self.assertNotIn("duplicate", self.clip(cid="1b6f3a52-7c3e-4d1c-9a41-5e8a1f0c2b77")[1])
+        self.assertEqual(self.n_calls(), 2)
+
+    def test_no_id_means_no_dedupe(self):
+        self.post({"template": "wa", "title": "A", "url": "https://e.org/"})
+        self.post({"template": "wa", "title": "A", "url": "https://e.org/"})
+        self.assertEqual(self.n_calls(), 2)
+
+    def test_duplicate_answer_needs_no_emacs(self):
+        self.assertEqual(self.clip()[0], 200)
+        open(self.down, "w").close()  # Emacs went away after filing; the retry still gets its answer
+        code, body = self.clip()
+        self.assertEqual((code, body["ok"], body["duplicate"]), (200, True, True))
+        # but a new clip really needs Emacs
+        self.assertEqual(self.clip(cid="2b6f3a52-7c3e-4d1c-9a41-5e8a1f0c2b77")[0], 503)
+
+    def test_lost_response_then_retry_is_a_duplicate(self):
+        # the client sends the clip and hangs up without reading the answer
+        import socket
+        body = json.dumps({"template": "wa", "title": "Lost", "url": "https://e.org/l", "clip_id": self.CID}).encode()
+        open(self.slow, "w").close()
+        c = socket.create_connection(("127.0.0.1", self.port))
+        c.sendall((f"POST /clip/clip HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                   f"Authorization: Bearer {self.token}\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body)
+        time.sleep(0.15)
+        c.close()
+        deadline = time.time() + 5
+        while self.n_calls() < 1 and time.time() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(self.n_calls(), 1)  # Emacs filed it although nobody listened
+        code, again = self.clip(title="Lost")
+        self.assertEqual((code, again["duplicate"], again["heading"]), (200, True, "Lost"))
+        self.assertEqual(self.n_calls(), 1)
+
+    def test_same_id_at_the_same_time_files_once(self):
+        open(self.slow, "w").close()
+        out = []
+        ts = [threading.Thread(target=lambda: out.append(self.clip(title="Race"))) for _ in range(2)]
+        for t in ts: t.start()
+        for t in ts: t.join()
+        self.assertEqual(self.n_calls(), 1)
+        # one of them may have been told "busy" (503) while the other filed; a retry settles it
+        code, body = self.clip(title="Race")
+        self.assertEqual((code, body["ok"]), (200, True))
+        self.assertEqual(self.n_calls(), 1)
+        self.assertTrue(any(c == 200 and b.get("ok") for c, b in out))
+
+    def test_failed_clips_are_not_remembered(self):
+        code, body = self.clip(title="fail")
+        self.assertEqual((code, body["ok"]), (422, False))
+        self.assertEqual(self.clip(title="fail")[0], 422)   # tried again, not "duplicate"
+        self.assertEqual(self.n_calls(), 2)
+        self.assertEqual(self.cfg.ledger.entries, {})
+
+    def test_interactive_results_are_not_remembered(self):
+        # "opened in Emacs" files nothing yet: a retry must open it again, not claim it was filed
+        self.assertTrue(self.clip(title="interactive")[1]["interactive"])
+        self.assertNotIn("duplicate", self.clip(title="interactive")[1])
+        self.assertEqual(self.n_calls(), 2)
+        self.assertEqual(self.cfg.ledger.entries, {})
+
+    def test_health_advertises_idempotent_clips(self):
+        r = urllib.request.urlopen(f"http://127.0.0.1:{self.port}/clip/health")
+        body = json.loads(r.read())
+        self.assertEqual((body["version"], body["idempotent_clips"]), (s.VERSION, True))
+
+
+class LedgerTests(unittest.TestCase):
+    def test_persisted_mode_600_and_reloaded(self):
+        path = Path(tempfile.mkdtemp()) / "state" / "clip-ids.json"
+        a = s.ClipLedger(path)
+        a.put("a" * 12, {"ok": True, "file": "f.org", "heading": "H", "line": 3, "secret": "never stored"})
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        b = s.ClipLedger(path)
+        self.assertEqual(b.get("a" * 12), {"file": "f.org", "heading": "H", "line": 3})
+        self.assertIsNone(b.get("b" * 12))
+
+    def test_ttl_and_size_limits(self):
+        path = Path(tempfile.mkdtemp()) / "ids.json"
+        led = s.ClipLedger(path, max_entries=3, ttl=100)
+        for i in range(5):
+            led.put(f"id{i}" + "x" * 8, {"file": str(i)})
+            time.sleep(0.01)
+        self.assertEqual(sorted(led.entries), ["id2xxxxxxxx", "id3xxxxxxxx", "id4xxxxxxxx"])
+        led.entries["id2xxxxxxxx"]["at"] = time.time() - 1000
+        self.assertIsNone(led.get("id2xxxxxxxx"))   # expired
+        led.put("newxxxxxxxx", {"file": "n"})
+        self.assertNotIn("id2xxxxxxxx", led.entries)  # pruned on the next write
+
+    def test_corrupt_or_missing_file_starts_empty(self):
+        d = Path(tempfile.mkdtemp())
+        (d / "ids.json").write_text("{not json")
+        self.assertEqual(s.ClipLedger(d / "ids.json").entries, {})
+        self.assertEqual(s.ClipLedger(d / "nope.json").entries, {})
+        (d / "ids.json").write_text('["a list"]')
+        self.assertEqual(s.ClipLedger(d / "ids.json").entries, {})
+
+
 if __name__ == "__main__":
     unittest.main()

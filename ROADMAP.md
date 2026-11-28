@@ -1,8 +1,9 @@
 # Roadmap
 
 Designs for the next features, written against **v0.4.1** (`8aeda59`). This is
-not a schedule and not work in progress: nothing here is implemented until a
-version is started.
+not a schedule: nothing below is implemented until a version is started.
+**0.5.0 (offline queue) is done**, see [CHANGELOG.md](CHANGELOG.md); the other
+sections are still designs.
 
 Today a clip is: the extension builds a JSON payload (template, title, tags,
 note, options, destination, HTML) → `POST /clip` on `org-clipper-server` →
@@ -18,7 +19,7 @@ was the blank-dropdown bug in 0.3).
 
 | Version | Feature | Why this order | Size |
 |---|---|---|---|
-| **0.5.0** | [Offline queue](#1-offline-queue-v050) | Unblocks clipping on a phone or when the VPS / Emacs is down; later features can retry on the same path | Medium |
+| **0.5.0** ✅ done | [Offline queue](#1-offline-queue-v050) | Unblocks clipping on a phone or when the VPS / Emacs is down; later features can retry on the same path | Medium |
 | **0.5.1** | [Per-clip tags](#2-per-clip-tags-v051) | Small, useful immediately (especially leader / highlights-only clips). Can join 0.5.0 if the queue stays on track | Small–medium |
 | **0.6.0** | [Template fields at clip time](#3-template-fields-at-clip-time-v060) | Reuses the prompt / input patterns from tags; a bigger UX surface | Medium–large |
 | **0.7.0** | [Images saved locally](#4-images-saved-locally-v070) | Largest and most security-sensitive (downloads, allowed roots, VPS, Syncthing). Benefits from a working queue | Large |
@@ -28,7 +29,12 @@ the queue, they can ship in 0.5.0. Images stay last on purpose.
 
 ---
 
-## 1. Offline queue (v0.5.0)
+## 1. Offline queue (v0.5.0) — ✅ done
+
+> **Shipped in 0.5.0.** This section is the original design; what was built is in
+> README → *Offline queue*. Differences: every clip is written to the queue first
+> (write-ahead) rather than only on failure; the receiver ledger and an Emacs
+> id ring both dedupe; `Q` retries all; interactive templates are not queued.
 
 ### Goal / user story
 

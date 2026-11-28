@@ -89,6 +89,23 @@
       <option value="bold">Bold (*text*)</option><option value="off">None (plain text; highlights only in their own section)</option></select></label>
   <p class="hint">Templates, their clip options and destinations live in Emacs (<code>org-clipper-add-template</code>, see README). Shortcuts: <code>chrome://extensions/shortcuts</code> or Firefox's <code>about:addons</code> → ⚙ → Manage shortcuts.</p>
 </section>
+<section id="queue">
+  <h2>Offline queue</h2>
+  <p class="hint">A clip that cannot be filed right now (server, Emacs or the VPS unreachable, Emacs busy) waits here and is retried in order
+    (5 s, 15 s, 1 min, 5 min, then every 15 min; also when you open the popup or the key menu, when the browser comes back online and, on phones, when you return to a tab).
+    Every clip carries an id, so a retry after a lost answer is filed once.</p>
+  <label class="chk"><input type="checkbox" id="queueOn"> Keep clips that cannot be filed and retry them</label>
+  <div class="row">
+    <label class="sel">At most <input id="queueMaxItems" type="number" min="1" max="500" step="1"> clips</label>
+    <label class="sel">and <input id="queueMaxMB" type="number" min="0.5" max="8" step="0.5"> MB (the browser stores 10 MB in all, highlights included)</label>
+    <label class="sel">When it is full <select id="queueOverflow"><option value="refuse">Refuse the new clip (nothing is lost silently)</option><option value="drop-oldest">Drop the oldest queued clip</option></select></label>
+  </div>
+  <p class="hint">A clip too big to keep is queued without its page body (title, link, note, highlights stay); you are told when that happens.</p>
+  <div class="row"><button id="saveQueue" class="primary">Save</button><span id="queueResult"></span></div>
+  <p id="queueSummary" class="hint"></p>
+  <div class="row"><button id="queueRetryAll">Retry all now</button><button id="queueDiscardAll" class="danger">Discard all queued clips</button></div>
+  <ul id="queueItems"></ul>
+</section>
 <section>
   <h2>Stored highlights</h2>
   <p id="hlSummary" class="hint"></p>

@@ -33,7 +33,7 @@ def files():
 def firefox_manifest(m: dict) -> dict:
     ff = dict(m)
     ff.pop("key", None)
-    ff["background"] = {"scripts": ["common.js", "background.js"]}
+    ff["background"] = {"scripts": ["common.js", "queue.js", "background.js"]}
     ff["browser_specific_settings"] = {"gecko": {
         "id": GECKO_ID,
         "strict_min_version": "140.0",

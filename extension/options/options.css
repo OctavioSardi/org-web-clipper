@@ -27,3 +27,8 @@ details ul { margin: 6px 0 0; padding-left: 18px; }
 #reader .row { flex-wrap: wrap; gap: 12px; }
 #reader input[type=number] { width: 5em; }
 #readerResult.ok, #keysResult.ok { color: var(--green); } #readerResult.err, #keysResult.err { color: var(--red); }
+#queue .row { flex-wrap: wrap; gap: 12px; }
+#queue input[type=number] { width: 5em; }
+#queueResult.ok { color: var(--green); } #queueResult.err { color: var(--red); }
+#queueItems { list-style: none; padding: 0; margin: 0; max-height: 220px; overflow: auto; }
+#queueItems li { padding: 3px 0; border-bottom: 1px dashed var(--line); word-break: break-word; }

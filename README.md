@@ -68,6 +68,7 @@ file instead of on a command line.
 | Conversion | pandoc HTML→Org; drops div/span/attribute noise, absolute links/images, lazy images, code-block languages, tables, `#+begin_example` comma-escaping, heading levels rebased into your template |
 | Keyboard | browser shortcuts (Alt+Shift+O popup, Alt+Shift+K quick clip, Alt+Shift+H highlighter, Alt+Shift+L key menu), an in-page **leader key** (Alt+Shift+Space) with a which-key style menu, template rotation with a toast naming the target, fuzzy template picker, highlighter keys, popup mnemonics; all configurable, see [Keyboard](#keyboard) |
 | Resilience | the template list is never blank: last good list shown at once, status line (connected / Emacs busy / offline) with Retry and automatic retries; a blocked Emacs makes clips fail in seconds with the reason, see [Troubleshooting](#troubleshooting-emacs-busy--empty-template-list) |
+| Offline queue | a clip that cannot be filed (receiver, VPS, Emacs or network down) is **kept and retried** in order, with a toolbar badge, a popup list (Retry / Discard), leader `q` / `Q` and a phone chip; the receiver and Emacs recognise the clip's id, so a retry after a lost answer never files it twice. See [Offline queue](#offline-queue) |
 | Theme | gruvbox dark/light for popup, options, on-page toolbar, editor and toasts; follows the system or forced in Options / the popup's ◐ button |
 | Context menu | Clip page / Clip selection / Bookmark page / Highlight selection / Highlight with a note |
 | Preview | popup “Preview” shows the converted Org before filing |
@@ -76,7 +77,7 @@ file instead of on a command line.
 | Reader tag | `:reader-tag` per template (on by default for full-page clips): the clip gets the tag `reader` (a file tag in standalone files) so org-reader.el opens it in reading mode |
 | Phones | floating reader button and a touch toolbar (colours, note, clip; 44 px targets) for Firefox on Android, see [Firefox for Android](#firefox-for-android) |
 
-Planned work (offline queue, per-clip tags, template fields you fill in at clip time, images saved next to the note) is designed in [ROADMAP.md](ROADMAP.md). Nothing there is implemented yet.
+Planned work (per-clip tags, template fields you fill in at clip time, images saved next to the note) is designed in [ROADMAP.md](ROADMAP.md). The offline queue shipped in 0.5.0; the rest is not implemented yet.
 
 ## Keyboard
 
@@ -107,7 +108,8 @@ mode), never while focus is in a text field, so page shortcuts keep working.
 | `t` / `T` | next / previous template (menu stays open, toast: *Template: Reading notes (wr) → ~/org/reading.org*) | | `p` | preview the Org on the page (`c` clips from there) |
 | `/` | fuzzy template picker (↑↓ or C-n/C-p, Enter) | | `o` | options |
 | `P` | pin the active template to this site (site rule) | | `O` | open the popup (where the browser allows it) |
-| `r` | **reader view** on/off | | | |
+| `r` | **reader view** on/off | | `q` | **offline queue** list (`j`/`k`, `Enter` retry, `x` `x` discard, `R` retry all) |
+| `Q` | retry the whole queue now | | | |
 | `Esc` / `C-g` | close | | | |
 
 The active template is per tab (rotation, the picker and the popup all share
@@ -122,7 +124,7 @@ annotate, `d` delete, `Esc` leaves the mode.
 **Popup** (when focus is not in a field; Alt+key works inside fields too):
 `f` / `s` / `l` content, `H` highlights only, `t` / `T` template, `/` template
 list, `P` pin, `r` reload templates, `j` / `k` (or ↓ ↑) move between fields,
-`i` title, `g` tags, `n` note, `h` highlighter, `m` mark selection, `Enter` or
+`i` title, `g` tags, `n` note, `h` highlighter, `m` mark selection, `q` show / hide the queue list, `Enter` or
 `c` clip, `Ctrl+Enter` clip from anywhere, `p` preview, `o` options, `v`
 reader view, `?` key help, `Esc` leaves a field and then closes the popup.
 
@@ -220,6 +222,73 @@ What it needs:
 3. **The phone's extension origin allowed.** Each Firefox install has its own
    `moz-extension://UUID`; the options page shows it under *This extension's
    origin*. Add it with `--allow-origin` (or use `--allow-any-extension-origin`).
+
+## Offline queue
+
+Since 0.5.0 a clip is never lost because something was down. Every clip is
+first written to the extension's `storage.local` (the *write-ahead queue*) and
+then sent from there, so there is one code path and the clip survives the
+browser or the service worker dying mid-send.
+
+* **When it files at once** nothing changes: *Clipped → file · heading*.
+* **When it cannot** (no network, VPS down, receiver stopped, Emacs busy or
+  gone: connection errors, timeouts, HTTP 408 / 425 / 429 / 502 / 503 / 504)
+  the clip stays queued and the message says so (*Saved to the queue (N
+  waiting), it will be filed when Emacs is reachable. Cause…*). The toolbar
+  badge shows the number (yellow, red if the server refused one), the leader
+  toast says *Queued (N waiting)*, the popup has a *⏳ N clips waiting* box
+  (*Retry now*, *Review*: per clip *Retry* / *Discard*), and on phones a
+  *⏳ N* chip sits above the reader button and opens the same list with 44 px
+  buttons.
+* **Order.** Strictly first in, first out: a transient failure stops the run
+  (later clips would fail too and must not overtake it). A clip the server
+  *refuses* for good (400 / 401 / 403 / 404 / 413 / 422 / 500, no server URL set)
+  is marked *refused* with the reason; it does not block the others, and you
+  can retry or discard it. A new clip made while others wait goes to the back
+  and the older ones are sent first.
+* **Retries.** Backoff after the n-th failure: 5 s, 15 s, 1 min, 5 min, then every
+  15 min, from a timer, a `chrome.alarms` alarm, worker start, browser start, the
+  browser coming online, opening the popup or the leader menu, and (phones) the
+  tab becoming visible. Before re-sending a stored clip the extension asks
+  `GET /health?deep=1`, so no large upload goes to a down or busy Emacs.
+  Auth errors (401 / 403) stop the run until you fix the token.
+* **No duplicates, end to end.** Each clip carries a `clip_id` (a UUID made when
+  you clip, the same on every attempt). The receiver keeps a ledger
+  (`clip-ids.json` next to `templates-cache.json`: mode 600, 2000 ids, 30 days)
+  and answers a repeat with `200 {"duplicate": true, file, heading…}` *without*
+  asking Emacs, even when Emacs is down. Emacs itself remembers the last
+  `org-clipper-clip-id-limit` (500) ids and refuses a second filing with the
+  same id (`:duplicate t`), which covers a receiver restart with an empty
+  ledger. So the case "the server filed it but the answer never reached the
+  browser" ends as *Clipped … (already filed)*, not as a second heading.
+  Interactive and failed clips are not recorded. `:clip-id` is also a template
+  field (`%(org-clipper-field :clip-id)` style, see the docstring).
+* **Quota.** Defaults 50 clips and 6 MB (browsers give `storage.local` 10 MB
+  in all, and highlights live there too); change them in Options → *Offline
+  queue*. When full: first the page body is dropped from the new clip (title,
+  link, note, highlights and the selection stay; the message says so), then the
+  selection, and then the clip is **refused** (default) or the **oldest queued
+  clip is dropped** (`drop-oldest`). A storage error leaves no half-saved
+  clip; if a clip cannot be stored at all it is sent directly as before (the
+  error then adds *not queued: reason*).
+* **Not queued:** interactive templates (they open Emacs and need you there)
+  and everything when Options → *Offline queue* is switched off.
+* **Phones / Fennec and the VPS.** The Firefox for Android MV3 background may be
+  unloaded at any time, so the queue lives in `storage.local` and is kicked
+  whenever you open a page, the popup or the menu; alarms are never the only
+  trigger (their minimum is about 30 s). `127.0.0.1` on the phone is the phone:
+  use the VPS URL. If the VPS answers 502/503/504 behind Caddy or the tunnel is
+  down, those are retried like a down receiver.
+
+| Popup | Leader `q` | Phone |
+|---|---|---|
+| ![popup queue box](docs/img/queue-popup.png) | ![leader queue list](docs/img/queue-leader.png) | ![phone queue list](docs/img/queue-phone.png) |
+
+**Update steps for 0.5.0:** restart the receiver (so it has the ledger; an old
+receiver would let a retry after a lost answer duplicate), reload `org-clipper.el`
+in Emacs (`M-x load-file` or restart), reload or update the add-on (it adds the
+`alarms` permission, which shows no install warning). Options → *Test connection*
+warns when the receiver is too old.
 
 ## Troubleshooting: Emacs busy / empty template list
 
@@ -536,6 +605,8 @@ python3 scripts/e2e_firefox.py /tmp/shots                                       
 python3 scripts/e2e3_firefox.py /tmp/shots                                           # Firefox: Emacs-busy fix + keyboard
 PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e4.mjs /tmp/shots  # Chromium: reader view, hl: marks, phone UI (0.4)
 python3 scripts/e2e4_firefox.py /tmp/shots                                           # Firefox: reader view + clip with hl: marks
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e5.mjs /tmp/shots  # Chromium: offline queue (0.5), isolated receiver + scripts/lossy_proxy.py
+python3 scripts/e2e5_firefox.py /tmp/shots                                           # Firefox: offline queue
 scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out of ~/org
 ```
 
@@ -578,6 +649,25 @@ scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out 
   → the new highlights are on the page, popup `v`, Options → Reader view
   (clash refused, key saved), and under phone emulation the floating button
   and touch toolbar (all targets ≥ 44 px, tap a colour to highlight).
+* `server/tests` (0.5): `clip_id` validation, the ledger (record, expiry, size
+  cap, mode 600, survives a restart, corrupt file ignored), a repeat answered
+  `duplicate` without Emacs, once under concurrency, interactive and failed
+  clips not recorded. `emacs/test` (0.5): the clip-id ring (duplicate returns
+  the first location, limit, ids per template, no id = no dedupe).
+  `extension-tests/queue.test.mjs` (26): a fake receiver and a fake `chrome`:
+  write-ahead, FIFO, retryable vs refused, auth stop, backoff schedule, health
+  probe, lost answer, restart persistence, quota (slimming, refuse,
+  drop-oldest, storage errors), badge, interactive and `queue:false` direct.
+* `scripts/e2e5.mjs` / `scripts/e2e5_firefox.py`: an isolated receiver (own
+  port, token and state) behind `scripts/lossy_proxy.py`, real Emacs. Receiver
+  stopped → selection, full page and link clips from the popup, a link clip with
+  the leader key (and, in Chromium under touch emulation, a selection clip from
+  the phone toolbar) are queued; badge, popup box, leader `q` list and the phone
+  chip show them; Retry / Discard; receiver started → each filed **exactly once,
+  in order**; then the **lost answer** (proxy forwards the clip and drops the
+  response): the retry is answered *duplicate*, one heading; and once more with
+  the receiver ledger deleted (Emacs' own id memory). Chromium also checks the
+  Options page and the 44 px phone targets.
 * `scripts/e2e.mjs` (Chromium, `dist/chrome`): options-page site rules and
   rule tester, gruvbox dark/light screenshots, mouse-drag highlighting,
   annotations, reload persistence, `:sites` preselection with the reason

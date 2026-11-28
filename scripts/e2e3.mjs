@@ -70,7 +70,7 @@ async function openPopup(tabId) {
   await pop.goto(`chrome-extension://${extId}/popup/popup.html?tab=${tabId}`);
   return pop;
 }
-const waitMsg = (pop, timeout = 60000) => pop.waitForFunction(() => /msg (ok|err)/.test(document.getElementById('msg').className), null, { timeout })
+const waitMsg = (pop, timeout = 60000) => pop.waitForFunction(() => /msg (ok|err|warn)/.test(document.getElementById('msg').className), null, { timeout })
   .then(() => pop.textContent('#msg'));
 const activeKey = (tabId) => sw.evaluate(async (id) => (await (chrome.storage.session || chrome.storage.local).get('active:' + id))['active:' + id] || '', tabId);
 
@@ -146,6 +146,9 @@ results.timings.clip_error_while_blocked_ms = Date.now() - t0;
 await pop.screenshot({ path: shot('popup-clip-while-busy') });
 expect(/minibuffer/.test(text), `clip while blocked fails fast (${results.timings.clip_error_while_blocked_ms} ms) with the reason: ${text}`);
 expect(results.timings.clip_error_while_blocked_ms < 6000, 'clip error within 6 s');
+// 0.5: a clip that fails because Emacs is busy is now queued (warn) with the same reason; drop it so it is not filed later
+expect((await sw.evaluate(async () => ((await chrome.storage.local.get('queue:index'))['queue:index'] || []).length)) === 1, 'the blocked clip waits in the offline queue (0.5)');
+await sw.evaluate(() => oclQueueClear());
 // answer the prompt in Doom the way a user would (C-g), through the xpra HTML5 client
 log('pressing C-g in Doom…');
 const unblockAt = Date.now();

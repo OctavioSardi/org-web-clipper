@@ -1,6 +1,7 @@
 // Org Web Clipper service worker: server calls, commands, context menus.
 // Chrome loads common.js here; Firefox lists it before this file in background.scripts.
 if (typeof OCL_DEFAULTS === 'undefined' && typeof importScripts === 'function') importScripts('common.js');
+if (typeof oclQueueBoot === 'undefined' && typeof importScripts === 'function') importScripts('queue.js');
 
 const RESTRICTED = /^(chrome|edge|about|chrome-extension|moz-extension|view-source|devtools):/;
 
@@ -123,14 +124,69 @@ async function templates(force, timeoutMs = 6000) {
   return { ...data, ok: false, state };
 }
 
-async function clip(clipBody) {
-  const res = await oclFetch('/clip', { method: 'POST', body: clipBody, timeoutMs: 45000 });
+// Every clip is written to the offline queue first and sent from there (queue.js), in order:
+// if the server, Emacs or the network is down, the clip simply stays queued and is retried;
+// if the worker dies mid-send the clip is still there.  Same clip_id on every attempt, so the
+// receiver files it once.  Interactive templates (they open Emacs) and "queue off" go direct.
+//   -> {ok:true, file, heading, ...}            filed
+//   -> {ok:false, queued:true, count, text, error}   waiting in the queue
+//   -> {ok:false, error, status}                refused / not queued
+async function templateInfo(key) {
+  const c = (await chrome.storage.local.get('templates')).templates;
+  return ((c && c.data && c.data.templates) || []).find(t => t.key === key) || null;
+}
+
+async function clipDirect(body) {
+  const res = await oclFetch('/clip', { method: 'POST', body, timeoutMs: 45000 });
   if (res.ok) {
-    await oclSaveSettings({ lastTemplate: clipBody.template });
-    if (clipBody.notice) res.notice = clipBody.notice;
+    await oclSaveSettings({ lastTemplate: body.template });
+    if (body.notice) res.notice = body.notice;
   }
   return res;
 }
+
+async function clip(clipBody) {
+  const s = await oclSettings();
+  const body = { ...clipBody, clip_id: clipBody.clip_id || oclNewClipId() };
+  const tpl = await templateInfo(body.template);
+  if (s.queue === false || (tpl && tpl.interactive)) return clipDirect(body);
+  const added = await oclQueueAdd(body, { settings: s, label: tpl && tpl.label });
+  if (!added.ok) {            // cannot be stored: behave as before 0.5, and say why it was not queued
+    const res = await clipDirect(body);
+    if (!res.ok && oclRetryable(res)) res.error += ` (not queued: ${added.error})`;
+    return res;
+  }
+  const run = await oclQueueProcess({ force: true, liveId: body.clip_id, until: body.clip_id });
+  let res = run.results[body.clip_id] || oclQueueRecent.get(body.clip_id);
+  if (res && res.ok) {
+    await oclSaveSettings({ lastTemplate: body.template });
+    if (body.notice) res = { ...res, notice: body.notice };
+    return res;
+  }
+  if (res && !res.queued) return res;                // refused for good (not stored)
+  const idx = await oclQueueIndex();
+  const mine = idx.find(x => x.id === body.clip_id);
+  if (!mine) return { ok: true, message: 'Filed by the queue' };   // a concurrent run sent it
+  const why = (res && res.error) || mine.lastError || 'the server is not reachable';
+  const n = oclQueueSummary(idx).pending;
+  const note = [added.slimmed ? `the ${added.slimmed} was too big to keep: only title, link, note and highlights are queued` : '',
+                added.dropped.length ? `${added.dropped.length} oldest queued clip${added.dropped.length > 1 ? 's were' : ' was'} dropped to make room` : ''].filter(Boolean).join('; ');
+  return { ok: false, queued: true, id: body.clip_id, count: n, lastError: why, slimmed: added.slimmed, dropped: added.dropped.length,
+    text: `Queued (${n} waiting): will retry when Emacs is reachable.${note ? ' Note: ' + note + '.' : ''}`,
+    error: `Saved to the queue (${n} waiting), it will be filed when Emacs is reachable. ${why}${note ? ' (' + note + ')' : ''}` };
+}
+
+// clips the queue filed later, with nobody waiting for the answer
+if (typeof oclQueueHooks !== 'undefined') oclQueueHooks.delivered = async (items) => {
+  try {
+    const tab = await activeTab();
+    const first = items[0].res;
+    const text = items.length === 1
+      ? `Queued clip filed → ${first.file || 'Emacs'}${first.heading ? ' · ' + first.heading : ''}`
+      : `${items.length} queued clips filed`;
+    if (tab && tab.id) { await notifyTab(tab.id, text, 'ok'); }
+  } catch (_) { /* no tab */ }
+};
 
 // ---- active template per tab (leader rotation, popup choice) -------------------
 const sessionArea = (chrome.storage.session && chrome.storage.session.get) ? chrome.storage.session : chrome.storage.local;
@@ -158,7 +214,7 @@ async function notifyTab(tabId, text, kind) {
 function setBadge(tabId, ok) {
   chrome.action.setBadgeBackgroundColor({ tabId, color: ok ? '#98971a' : '#cc241d' });
   chrome.action.setBadgeText({ tabId, text: ok ? '✓' : '!' });
-  setTimeout(() => chrome.action.setBadgeText({ tabId, text: '' }), 4000);
+  setTimeout(() => chrome.action.setBadgeText({ tabId, text: null }), 4000);   // null: back to the global text (queue count)
 }
 
 // Template for a quick clip: forced mode > site rule > quick template > Emacs default
@@ -171,7 +227,7 @@ async function pickTemplate(list, def, url, forcedMode) {
   }
   const m = oclMatchTemplate(url, s.siteRules, list);
   if (m) return m.key;
-  return s.quickTemplate || def || (list[0] && list[0].key);
+  return s.quickTemplate || def || (list[0] && list[0].key) || s.lastTemplate;   // offline with no cached list: the last one used
 }
 
 // forcedMode: article | selection | bookmark | highlights (overrides the content option)
@@ -194,9 +250,9 @@ async function quickClip(tab, forcedMode, useActive) {
     const body = buildClip(page, { template: key, tags: options.tags, options, highlightMarks: marks });
     await notifyTab(tab.id, `Clipping to Org with ${tpl.label || key}…`);
     const res = await clip(body);
-    setBadge(tab.id, res.ok);
-    await notifyTab(tab.id, res.ok ? `${res.notice ? res.notice + '. ' : ''}Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}`
-      : `Clip failed: ${res.error}`, res.ok ? 'ok' : 'err');
+    if (!res.queued) setBadge(tab.id, res.ok);   // queued: the badge shows the queue count
+    await notifyTab(tab.id, res.ok ? `${res.notice ? res.notice + '. ' : ''}Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}${res.duplicate ? ' (already filed)' : ''}`
+      : res.queued ? res.text : `Clip failed: ${res.error}`, res.ok ? 'ok' : res.queued ? 'warn' : 'err');
     return res;
   } catch (e) {
     setBadge(tab.id, false);
@@ -213,7 +269,9 @@ async function leader(tab, action, arg) {
   switch (action) {
     case 'state': {
       const key = await activeTemplate(tab, t);
-      return { ok: true, templates: list, active: key, state: t.state, error: t.error, text: oclTemplateToast(find(key)) };
+      oclQueueProcess().catch(() => {});   // opening the menu is a good moment to retry what is due
+      const q = oclQueueSummary(await oclQueueIndex());
+      return { ok: true, templates: list, active: key, state: t.state, error: t.error, text: oclTemplateToast(find(key)), queue: q };
     }
     case 'next_template': case 'prev_template': case 'set_template': {
       if (!list.length) return { ok: false, error: t.error || 'No templates from Emacs' };
@@ -234,6 +292,10 @@ async function leader(tab, action, arg) {
       await oclSaveSettings({ siteRules: rules });
       return { ok: true, text: `Pinned ${find(key) ? find(key).label : key} to ${h}` };
     }
+    case 'queue_state': return oclQueueAction({ action: 'state' });
+    case 'queue_retry_item': { const r = await oclQueueAction({ action: 'retry', id: arg }); return { ...r, text: oclQueueText(r) }; }
+    case 'queue_retry': { const r = await oclQueueAction({ action: 'retry_all' }); return { ...r, text: oclQueueText(r) }; }
+    case 'queue_discard': return oclQueueAction({ action: 'discard', id: arg });
     case 'clip_full': return quickClip(tab, 'article', true);
     case 'clip_selection': return quickClip(tab, 'selection', true);
     case 'clip_link': return quickClip(tab, 'bookmark', true);
@@ -328,6 +390,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'setActive': await setActive(msg.tabId, msg.key); return { ok: true };
       case 'extract': return { ok: true, page: await extract(msg.tabId, msg.opts || {}) };
       case 'clip': return clip(msg.clip);
+      case 'queue': return oclQueueAction(msg);
       case 'convert': return oclFetch('/convert', { method: 'POST', body: msg.clip });
       case 'build': return { ok: true, clip: buildClip(msg.page, msg.opts) }; // throws -> {ok:false, error}
       case 'destinations': return oclFetch('/destinations', { timeoutMs: 20000 });
@@ -337,3 +400,5 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   })().then(reply, e => reply({ ok: false, error: e.message }));
   return true;
 });
+
+if (typeof oclQueueBoot === 'function') oclQueueBoot();   // badge, alarms, and send what is due (every worker start)

@@ -267,6 +267,46 @@ async function refreshPage() {
   renderHighlights();
 }
 
+// ---- offline queue (0.5) ----------------------------------------------------------
+let queueItems = [];
+function ago(ms) {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  return s < 90 ? s + 's' : s < 5400 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h';
+}
+async function renderQueue() {
+  const g = await chrome.storage.local.get('queue:index');
+  queueItems = Array.isArray(g['queue:index']) ? g['queue:index'] : [];
+  const failed = queueItems.filter(x => x.state === 'failed').length, pend = queueItems.length - failed;
+  $('queueBox').hidden = !queueItems.length;
+  $('queueBox').classList.toggle('bad', failed > 0);
+  $('queueText').textContent = !queueItems.length ? '' :
+    `⏳ ${pend} clip${pend === 1 ? '' : 's'} waiting to be filed${failed ? `, ${failed} refused` : ''}`;
+  const ul = $('queueList'); ul.replaceChildren();
+  for (const it of queueItems) {
+    const li = document.createElement('li');
+    const ti = document.createElement('span'); ti.className = 'ti'; ti.textContent = (it.state === 'failed' ? '✗ ' : '') + (it.title || it.url); ti.title = it.url || '';
+    const r = document.createElement('button'); r.textContent = 'Retry'; r.onclick = () => queueDo({ action: 'retry', id: it.id });
+    const d = document.createElement('button'); d.textContent = 'Discard'; d.title = 'Remove it from the queue (it will not be filed)';
+    d.onclick = () => queueDo({ action: 'discard', id: it.id });
+    const meta = document.createElement('span'); meta.className = 'meta' + (it.state === 'failed' ? ' bad' : '');
+    meta.textContent = [it.label || it.template, it.kind, it.domain, ago(it.createdAt) + ' ago',
+      it.attempts ? `${it.attempts} attempt${it.attempts === 1 ? '' : 's'}: ${it.lastError}` : '',
+      it.slimmed ? `${it.slimmed} dropped (too big)` : ''].filter(Boolean).join(' · ');
+    li.append(ti, r, d, meta);
+    ul.appendChild(li);
+  }
+  if (!queueItems.length) ul.hidden = true;
+}
+async function queueDo(m) {
+  const r = await send({ type: 'queue', ...m });
+  if (r && r.ok && (m.action === 'retry' || m.action === 'retry_all')) msg(oclQueueText(r), r.pending ? 'warn' : 'ok');
+  renderQueue();
+}
+$('queueRetry').onclick = () => queueDo({ action: 'retry_all' });
+$('queueReview').onclick = toggleQueueList;
+function toggleQueueList() { if (!queueItems.length) return; $('queueList').hidden = !$('queueList').hidden; }
+chrome.storage.onChanged.addListener((ch) => { if (ch['queue:index']) renderQueue(); });
+
 // ---- clip -------------------------------------------------------------------
 function currentClip() {
   return {
@@ -290,9 +330,13 @@ async function doClip() {
     const built = await send({ type: 'build', page, opts: currentClip() });
     if (!built || !built.ok) { msg((built && built.error) || 'Could not build the clip', 'err'); return; }
     const res = await send({ type: 'clip', clip: built.clip });
-    if (res.ok) {
+    if (res.queued) {   // saved for later: the draft is done with, the queue row shows it
+      msg(res.error, 'warn');
+      await chrome.storage.local.remove('draft:' + tabId);
+      renderQueue();
+    } else if (res.ok) {
       msg((res.notice ? res.notice + '. ' : '') + (res.interactive ? 'Opened in Emacs — finish with C-c C-c there.' :
-        `Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}`), 'ok');
+        `Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}${res.duplicate ? ' (already filed)' : ''}`), 'ok');
       await chrome.storage.local.remove('draft:' + tabId);
       destCache = null;
     } else {
@@ -390,6 +434,8 @@ async function init() {
   await loadTemplates(true);       // then ask Emacs (short timeout, retries with backoff)
   draft = null;
   hlState();
+  renderQueue();
+  send({ type: 'queue', action: 'kick' });   // opening the popup retries what is due
 }
 
 $('template').addEventListener('change', () => onTemplate(false));
@@ -453,6 +499,7 @@ const POPUP_KEYS = {
   j: () => moveFocus(1), k: () => moveFocus(-1), ArrowDown: () => moveFocus(1), ArrowUp: () => moveFocus(-1),
   i: () => $('title').focus(), g: () => $('tags').focus(), n: () => $('note').focus(),
   h: () => $('hlToggle').click(), m: () => $('hlSel').click(), v: () => toggleReader(),
+  q: () => toggleQueueList(),
   c: () => doClip(), Enter: () => doClip(), p: () => doPreview(), o: () => chrome.runtime.openOptionsPage(),
   '?': () => { $('keyHelp').hidden = !$('keyHelp').hidden; },
 };

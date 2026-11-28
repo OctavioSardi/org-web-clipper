@@ -110,7 +110,11 @@ async function test() {
   if (!h.ok) { $('result').className = 'err'; $('result').textContent = h.error; return; }
   const s = await oclSettings();
   const data = await fillTemplates(s.quickTemplate);
-  if (data && data.ok) { $('result').className = 'ok'; $('result').textContent = `OK · ${data.templates.length} template(s) · Emacs ${data.emacs}`; }
+  if (data && data.ok) {
+    $('result').className = 'ok';
+    $('result').textContent = `OK · ${data.templates.length} template(s) · Emacs ${data.emacs}` +
+      (h.idempotent_clips ? '' : ' · receiver older than 0.5: restart it from the new files, or a queued retry after a lost answer can file a clip twice');
+  }
   else { $('result').className = 'err'; $('result').textContent = (data && data.error) || 'Template request failed'; }
 }
 
@@ -127,7 +131,48 @@ async function init() {
   renderRules(s.siteRules || []);
   if (s.token) fillTemplates(s.quickTemplate).catch(() => {});
   renderHighlights();
+  renderQueueSettings(s);
+  renderQueueList();
 }
+
+// ---- offline queue ------------------------------------------------------------------
+function renderQueueSettings(s) {
+  $('queueOn').checked = s.queue !== false;
+  $('queueMaxItems').value = s.queueMaxItems;
+  $('queueMaxMB').value = s.queueMaxMB;
+  $('queueOverflow').value = s.queueOverflow === 'drop-oldest' ? 'drop-oldest' : 'refuse';
+}
+async function renderQueueList() {
+  const g = await chrome.storage.local.get('queue:index');
+  const idx = Array.isArray(g['queue:index']) ? g['queue:index'] : [];
+  const failed = idx.filter(x => x.state === 'failed').length;
+  const mb = idx.reduce((a, x) => a + (x.size || 0), 0) / 1048576;
+  $('queueSummary').textContent = idx.length ? `${idx.length - failed} waiting${failed ? `, ${failed} refused by the server` : ''} · ${mb.toFixed(2)} MB used` : 'Nothing is waiting.';
+  const ul = $('queueItems'); ul.replaceChildren();
+  for (const it of idx) {
+    const li = document.createElement('li');
+    li.textContent = `${it.state === 'failed' ? '✗ ' : '⏳ '}${it.title || it.url} · ${it.kind} · ${it.domain || ''} · ${it.attempts} attempt(s)${it.lastError ? ' · ' + it.lastError : ''}`;
+    ul.appendChild(li);
+  }
+}
+$('saveQueue').onclick = async () => {
+  const items = Math.max(1, Math.min(500, Math.round(+$('queueMaxItems').value) || OCL_DEFAULTS.queueMaxItems));
+  const mb = Math.max(0.5, Math.min(8, +$('queueMaxMB').value || OCL_DEFAULTS.queueMaxMB));
+  const s = await oclSaveSettings({ queue: $('queueOn').checked, queueMaxItems: items, queueMaxMB: mb, queueOverflow: $('queueOverflow').value });
+  renderQueueSettings(s);
+  $('queueResult').className = 'ok'; $('queueResult').textContent = '✓ Saved';
+};
+$('queueRetryAll').onclick = async () => {
+  const r = await chrome.runtime.sendMessage({ type: 'queue', action: 'retry_all' });
+  $('queueResult').className = r && r.ok && !r.pending ? 'ok' : 'err'; $('queueResult').textContent = oclQueueText(r);
+  renderQueueList();
+};
+$('queueDiscardAll').onclick = async () => {
+  if (!confirm('Discard every queued clip? They will not be filed.')) return;
+  await chrome.runtime.sendMessage({ type: 'queue', action: 'discard_all' });
+  renderQueueList();
+};
+chrome.storage.onChanged.addListener((ch) => { if (ch['queue:index']) renderQueueList(); });
 
 $('save').onclick = async () => {
   await oclSaveSettings({ serverUrl: $('serverUrl').value.trim().replace(/\/+$/, ''), token: $('token').value.trim() });
