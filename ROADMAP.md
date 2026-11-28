@@ -2,7 +2,7 @@
 
 Designs for the next features, written against **v0.4.1** (`8aeda59`). This is
 not a schedule: nothing below is implemented until a version is started.
-**All four are done**: 0.5.0 (offline queue), 0.5.1 (per-clip tags), 0.6.0 (template fields) and 0.7.0 (images saved locally), see [CHANGELOG.md](CHANGELOG.md). The sections below are the original designs, each with a note on what changed when it was built.
+**All four are done**: 0.5.0 (offline queue), 0.5.1 (per-clip tags), 0.6.0 (template fields) and 0.7.0 (images saved locally), see [CHANGELOG.md](CHANGELOG.md). A fifth, unplanned item came after: **0.8.0 deep theme customization** (see the note at the end of this file). The sections below are the original designs, each with a note on what changed when it was built.
 
 Today a clip is: the extension builds a JSON payload (template, title, tags,
 note, options, destination, HTML) → `POST /clip` on `org-clipper-server` →
@@ -657,3 +657,14 @@ should jump the queue without a new decision.
 If a later idea starts to look like “the main work,” it gets its own
 section in this file and a version, rather than slipping into 0.5–0.7
 unannounced.
+
+---
+
+## 5. Theme customization (v0.8.0) — ✅ done (not in the original plan)
+
+Asked for after 0.7.0: do not be stuck with Gruvbox; theme the menus and the highlights; ship a few popular themes and let
+a power user customize everything visually. Built as one theme system (`extension/theme.js`) that turns a plain-data theme
+into CSS custom properties for every surface; Options → Appearance has the picker, live preview, per-surface overrides and a
+custom theme editor with a WCAG contrast checker, sanitized CSS and JSON import / export. What was built, the format and the
+rules are in the README ("Themes and appearance"). Ideas not done: theme the reader's article font, share themes through a
+URL, follow the time of day, an Emacs-side live sync of faces.

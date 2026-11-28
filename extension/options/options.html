@@ -5,6 +5,7 @@
 <title>Org Web Clipper · Options</title>
 <link rel="stylesheet" href="../theme.css">
 <link rel="stylesheet" href="../popup/popup.css">
+<link rel="stylesheet" href="../content/highlighter.css">
 <link rel="stylesheet" href="options.css">
 </head>
 <body class="opts">
@@ -20,10 +21,72 @@
     Chrome: the server accepts the pinned ID by default. Firefox gives every install its own UUID: start the
     server with <code>--allow-origin <span id="extOrigin2"></span></code> or <code>--allow-any-extension-origin</code>.</p>
 </section>
-<section>
+<section id="appearance">
   <h2>Appearance</h2>
-  <label class="field"><span class="lbl">Theme (gruvbox)</span>
-    <select id="theme"><option value="auto">Follow the system (dark / light)</option><option value="dark">Gruvbox dark</option><option value="light">Gruvbox light</option></select></label>
+  <p class="hint">One theme paints the popup, this page, the on-page highlighter, leader menu and toasts, the reader view, the touch toolbar and
+    the six highlight colours. Highlight names (<code>yellow</code>, <code>orange</code>, …) never change, so the Org output is the same in every theme.
+    Gruvbox is the default.</p>
+  <div class="row wrap">
+    <label class="sel">Mode <select id="theme"><option value="auto">Follow the system (dark / light)</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
+    <span class="grow"></span>
+    <label class="sel">Preview <select id="pvMode"><option value="dark">dark</option><option value="light">light</option></select></label>
+  </div>
+  <div id="themeCards" class="cards" role="radiogroup" aria-label="Theme"></div>
+  <div class="row wrap">
+    <button id="thDup" title="Copy the selected theme into your own editable theme">Duplicate selected as a custom theme</button>
+    <button id="thExport">Export selected (JSON)</button>
+    <label class="filebtn"><input id="thImport" type="file" accept="application/json,.json" hidden><span>Import theme (JSON)</span></label>
+    <span class="grow"></span>
+    <button id="thReset" class="danger" title="Back to Gruvbox, follow the system, no per-surface overrides (your custom themes stay)">Reset to Gruvbox</button>
+  </div>
+  <div id="thMsg" class="hint" role="status"></div>
+  <div id="pv" class="pv" aria-label="Theme preview">
+    <div class="pv-col pv-popup"><div class="pv-h"><span class="logo">✎</span><b>Org Web Clipper</b><span class="dot ok"></span></div>
+      <div class="pv-b"><span class="pv-l">Template</span><div class="pv-in">Web page [w]</div>
+        <div class="pv-seg"><span class="on">Page</span><span>Selection</span><span>Link</span></div>
+        <div class="pv-r"><button class="pv-btn pv-primary" tabindex="-1">Clip</button><button class="pv-btn" tabindex="-1">Preview</button><a class="pv-a">options</a></div>
+        <div class="pv-sws"><i class="c-yellow"></i><i class="c-orange"></i><i class="c-green"></i><i class="c-aqua"></i><i class="c-blue"></i><i class="c-purple"></i></div>
+        <small class="pv-dim">Clipped: 3 highlights · <span class="pv-err">1 failed</span> · <span class="pv-ok">saved</span></small></div></div>
+    <div class="pv-col pv-reader"><h4>A reader view heading</h4>
+      <p>Some <mark class="org-clipper-hl" data-ocl-color="yellow">yellow</mark>, <mark class="org-clipper-hl" data-ocl-color="orange">orange</mark> and <mark class="org-clipper-hl" data-ocl-color="green">green</mark> text, then
+        <mark class="org-clipper-hl" data-ocl-color="aqua">aqua</mark>, <mark class="org-clipper-hl" data-ocl-color="blue">blue</mark> and <mark class="org-clipper-hl" data-ocl-color="purple">purple</mark>; a <a class="pv-a">link</a>, a visited <a class="pv-av">link</a> and <code>code</code>.</p>
+      <blockquote>A quotation in the soft text colour.</blockquote></div>
+    <div class="pv-col pv-page"><div class="pv-bar"><b>Highlighter</b><i class="c-yellow"></i><i class="c-orange"></i><i class="c-green"></i><i class="c-aqua"></i><i class="c-blue"></i><i class="c-purple"></i><span class="pv-t">+ Note</span><span class="pv-t">Done</span></div>
+      <div class="pv-wk"><div class="pv-wkt">Leader <kbd>SPC</kbd></div><div><kbd>c</kbd> clip page</div><div><kbd>h</kbd> highlighter</div><div><kbd>r</kbd> reader</div></div>
+      <div class="pv-toast">Clipped to Org ✓</div></div>
+  </div>
+  <div id="contrast" class="contrast"></div>
+  <div id="editor" class="editor" hidden>
+    <h3>Custom theme editor <small id="edBuiltin" class="hint"></small></h3>
+    <div class="row wrap"><label class="sel">Name <input id="edName" type="text" maxlength="60"></label>
+      <label class="sel">Edit colours of <select id="edMode"><option value="dark">dark variant</option><option value="light">light variant</option></select></label>
+      <button id="edDelete" class="danger">Delete this theme</button></div>
+    <div id="edTokens"></div>
+    <h4>Shape and type</h4>
+    <div class="row wrap">
+      <label class="sel">Corner radius <input id="edRadius" type="range" min="0" max="24" step="1"> <output id="edRadiusV"></output> px</label>
+      <label class="sel">Spacing <input id="edSpace" type="range" min="0.6" max="1.6" step="0.05"> <output id="edSpaceV"></output>×</label>
+    </div>
+    <div class="row wrap">
+      <label class="sel grow">Interface font <input id="edFontUi" type="text" spellcheck="false" placeholder="system-ui, Inter, sans-serif"></label>
+      <label class="sel grow">Monospace font <input id="edFontMono" type="text" spellcheck="false" placeholder="JetBrains Mono, monospace"></label>
+    </div>
+    <h4>Highlights</h4>
+    <div class="row wrap">
+      <label class="sel">Style <select id="edHlStyle"><option value="background">Background</option><option value="underline">Underline</option><option value="both">Both</option></select></label>
+      <label class="sel">Fill opacity <input id="edHlOpacity" type="range" min="0.1" max="0.9" step="0.02"> <output id="edHlOpacityV"></output></label>
+      <label class="sel">Underline width <input id="edHlLine" type="range" min="1" max="6" step="1"> <output id="edHlLineV"></output> px</label>
+    </div>
+    <h4>Custom CSS</h4>
+    <p class="hint">Plain rules, <code>@media</code>, <code>@supports</code> and <code>@keyframes</code> only. <code>url()</code>, <code>@import</code>, <code>@font-face</code>
+      and anything that could load a remote resource is removed. The snippet applies to the clipper's own surfaces (popup, this page, on-page menus, reader);
+      <code>:host</code>, <code>:root</code>, <code>html</code> and <code>body</code> mean each surface's root. It never touches the web page itself.</p>
+    <textarea id="edCss" rows="7" spellcheck="false" placeholder=".bar { box-shadow: none; }&#10;.wk { font-size: 14px; }"></textarea>
+    <div id="edCssNotes" class="hint"></div>
+  </div>
+  <details id="surfaces"><summary>Per-surface overrides (theme and mode for one surface)</summary>
+    <table id="surfaceTable"><thead><tr><th>Surface</th><th>Theme</th><th>Mode</th></tr></thead><tbody></tbody></table>
+  </details>
 </section>
 <section>
   <h2>Site rules</h2>
@@ -55,7 +118,7 @@
     <label class="sel">Line height <input id="r_lineHeight" type="number" min="1.1" max="2.4" step="0.05"></label>
   </div>
   <div class="row">
-    <label class="sel">Theme <select id="r_theme"><option value="auto">Like the extension</option><option value="dark">Gruvbox dark</option><option value="light">Gruvbox light</option></select></label>
+    <label class="sel">Theme <select id="r_theme"><option value="auto">Like the extension</option><option value="dark">Dark variant</option><option value="light">Light variant</option></select></label>
     <label class="chk"><input type="checkbox" id="r_focus"> Focus dimming (dim all but the paragraph you read)</label>
   </div>
   <div class="row">
@@ -112,7 +175,9 @@
   <div class="row"><button id="export">Export JSON</button><button id="clear" class="danger">Delete all highlights</button></div>
   <ul id="pages"></ul>
 </section>
+<script src="../theme.js"></script>
 <script src="../common.js"></script>
 <script src="options.js"></script>
+<script src="appearance.js"></script>
 </body>
 </html>

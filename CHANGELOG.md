@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.8.0 (2026-11-28)
+
+Deep theme customization. One theme system paints every surface; Gruvbox stays the default.
+
+* **Theme engine** (`extension/theme.js`, dependency-free, shared by the popup, options page, content scripts and the
+  node tests): a theme is plain data (27 colour tokens per dark / light variant, shape, highlight settings, CSS snippet)
+  turned into CSS custom properties. Precedence: per-surface override > global theme and mode; the reader's own
+  dark / light key still wins in the reader. A theme without one variant falls back to the other.
+* **Everything is themed**: popup, options page, on-page highlighter bar, annotation editor, leader menu, toasts,
+  queue list, template-field forms, reader view (page, panels, marks, selection), phone toolbar, floating button and
+  queue chip, and the six highlight colours (page marks, reader marks, swatches everywhere). The hard-coded Gruvbox
+  colours in `theme.css`, `highlighter.css`, the highlighter's shadow UI and the reader are now `var(--token, gruvbox)`,
+  so nothing renders unstyled before the script runs; a test pins the fallbacks to the Gruvbox built-in.
+* **Bundled themes**: Gruvbox (default), Catppuccin (Mocha / Latte), Nord, Dracula (with an Alucard-style light), Solarized
+  (dark / light) and Tokyo Night (Night / Day). All have both variants; text colours that fell below WCAG AA were nudged
+  (documented per theme); highlight fill opacity is per theme.
+* **Options → Appearance**: theme cards with a live preview (popup, reader with all six colours, on-page UI), mode
+  (system / dark / light), per-surface overrides, *Reset to Gruvbox*.
+* **Custom themes**: duplicate any theme, edit every token with a colour picker and hex field (both variants), corner
+  radius, spacing, interface and monospace fonts, highlight style (background / underline / both), opacity and underline
+  width; changes are live in every open page and tab. Export / import JSON (`org-web-clipper-theme`, validated: bad
+  colours, unknown tokens, silly fonts and out-of-range numbers are repaired, ids never overwrite, a file can never claim a
+  built-in id); delete (two clicks).
+* **Custom CSS** per theme, sanitized on typing, on import and again when applied: no `url()`, `image-set()`, `@import`,
+  `@font-face`, `expression()`, escapes or other resource loaders; selectors are re-scoped so it only reaches the
+  clipper's own surfaces (shadow roots, the reader element, extension pages), never the page.
+* **WCAG contrast checker**: 15 text / surface pairings (4.5:1 text, 3:1 hints and accent hues) plus body text over each
+  highlight fill (advisory), warnings next to the offending tokens and in a list.
+* **Page marks and CSP**: marks are coloured through `--ocl-hl-*` properties set on the page's `<html>` with the CSS object
+  model, only once the page has a highlight, so strict page CSPs cannot block it and untouched pages stay untouched.
+* **org-reader.el**: `scripts/theme-to-elisp.mjs` turns a theme (built-in id or exported file) into a `custom-set-faces`
+  form for `org-reader-hl-*`; ready-made files for the six themes in `docs/org-reader-themes/`.
+* Highlight names stay semantic (`[[hl:green][…]]`, colour tags, labels): the Org output does not change with the theme.
+* Settings: `themeId`, `surfaces`, `customThemes` (the old `theme` setting remains the mode); the reader's theme
+  selector is now "like the extension / dark variant / light variant".
+* Tests: `extension-tests/theme.test.mjs` (15), `scripts/e2e8.mjs` (Chromium, 125 checks), `scripts/e2e8_firefox.py`
+  (Firefox, 54 checks), screenshots of every theme in the popup and the reader in `docs/img/`.
+* Known gaps: see README (reader article font is still its own setting; Gruvbox light keeps its original colours and does
+  not reach AA for dim text and accent).
+
 ## 0.7.0 (2026-11-28)
 
 Images saved locally.

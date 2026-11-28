@@ -16,7 +16,7 @@ async function ensureHighlighter(tabId) {
     if (r && r.result) return;
   } catch (_) { /* fall through */ }
   await chrome.scripting.insertCSS({ target: { tabId }, files: ['content/highlighter.css'] }).catch(() => {});
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['content/highlighter.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['theme.js', 'content/highlighter.js'] });
 }
 
 // reader view: content/reader.js is a content script; pages opened before the
@@ -27,7 +27,7 @@ async function ensureReader(tabId) {
     const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => !!window.__orgClipperReader });
     if (r && r.result) return;
   } catch (_) { /* fall through */ }
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['lib/Readability-readerable.js', 'content/reader.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['theme.js', 'lib/Readability-readerable.js', 'content/reader.js'] });
 }
 
 async function toggleReader(tab, on) {

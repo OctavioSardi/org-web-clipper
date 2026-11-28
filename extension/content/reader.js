@@ -17,12 +17,11 @@
     mono: '"JetBrains Mono", "Iosevka", "Fira Code", ui-monospace, Menlo, Consolas, monospace',
   };
   const COLORS = ['yellow', 'orange', 'green', 'aqua', 'blue', 'purple'];
-  const SW = { yellow: '#fabd2f', orange: '#fe8019', green: '#b8bb26', aqua: '#8ec07c', blue: '#83a598', purple: '#d3869b' };
   const BLOCK_SEL = 'p, li, blockquote, pre, h1, h2, h3, h4, h5, h6, figure, table, dt, dd';
   const DROP = 'script, style, link, meta, base, iframe, frame, frameset, object, embed, applet, form, input, button, select, ' +
     'textarea, noscript, template, dialog, portal, foreignObject, org-clipper-ui, org-clipper-reader';
 
-  let settings = { ...DEFAULTS }, keys = { ...KEYS_DEFAULTS }, extTheme = 'auto';
+  let settings = { ...DEFAULTS }, keys = { ...KEYS_DEFAULTS }, raw = {};
   let on = false, host = null, bodyEl = null, styleEl = null, saved = null, info = null;
   let blocks = [], cur = -1, scrollRaf = 0, sheetObserver = null;
   const touch = () => (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
@@ -39,8 +38,8 @@
     settings = r;
     keys = { ...KEYS_DEFAULTS };
     for (const [a, k] of Object.entries(st.readerKeymap || {})) if (a in keys && typeof k === 'string' && k.length === 1) keys[a] = k;
-    extTheme = st.theme || 'auto';
-    if (on) paintSettings();
+    raw = st;
+    if (on) paintSettings(); else paintTouch();
     updateFab();
   }
   function save(patch) {
@@ -58,11 +57,12 @@
     chrome.storage.onChanged.addListener(ch => { if (ch.settings) applySettings(ch.settings.newValue); });
   } catch (_) { /* extension reloaded */ }
 
-  function themeName() {
-    const t = settings.theme !== 'auto' ? settings.theme : extTheme;
-    if (t === 'dark' || t === 'light') return t;
-    return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-  }
+  // the reader surface's theme and variant (theme.js): Options -> Appearance; the reader's own dark/light
+  // setting (key b) wins over the extension's mode
+  const prefersLight = () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches;
+  const resolved = () => OclTheme.resolve({ ...raw, reader: { ...(raw.reader || {}), theme: settings.theme } }, 'reader', prefersLight());
+  const themeName = () => resolved().mode;
+  const SHADOW_CSS = (res) => OclTheme.sanitizeCss(res.css, 'shadow').css;
 
   // ------------------------------------------------------------- styles
   const R = 'org-clipper-reader';
@@ -73,40 +73,38 @@ html.ocl-reader-on { background: var(--ocl-r-bg) !important; color-scheme: var(-
 html.ocl-reader-on body { background: var(--ocl-r-bg) !important; display: block !important; }
 html.ocl-reader-on body > :not(${R}):not(org-clipper-ui) { display: none !important; }
 html.ocl-reader-on { --ocl-r-bg: #282828; --ocl-r-scheme: dark; }
-html.ocl-reader-on[data-ocl-theme=light] { --ocl-r-bg: #fbf1c7; --ocl-r-scheme: light; }
 ${R}, ${R} * { all: revert; box-sizing: border-box; }
 ${R} { display: block !important; position: relative; z-index: 2147483000; min-height: 100vh; margin: 0; padding: 0 0 30vh;
   --bg: #282828; --bg0: #1d2021; --bg1: #3c3836; --bg2: #504945; --fg: #ebdbb2; --fg2: #d5c4a1; --dim: #a89984;
   --yellow: #fabd2f; --orange: #fe8019; --blue: #83a598; --aqua: #8ec07c; --green: #b8bb26; --red: #fb4934; --purple: #d3869b;
+  --accent: #fabd2f; --on-accent: #282828;
   background: var(--bg); color: var(--fg); font-family: var(--ocl-font); font-size: var(--ocl-size); line-height: var(--ocl-lh);
   -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-${R}[data-theme=light] { --bg: #fbf1c7; --bg0: #f9f5d7; --bg1: #ebdbb2; --bg2: #d5c4a1; --fg: #3c3836; --fg2: #504945; --dim: #7c6f64;
-  --yellow: #b57614; --orange: #af3a03; --blue: #076678; --aqua: #427b58; --green: #79740e; --red: #9d0006; --purple: #8f3f71; }
 ${R} .ocl-r-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 6px 10px;
-  background: var(--bg); border-bottom: 1px solid var(--bg1); font: 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg); border-bottom: 1px solid var(--bg1); font: 14px/1.2 var(--ocl-font-ui, system-ui, sans-serif);
   transition: transform .2s; }
 ${R} .ocl-r-top.ocl-hide { transform: translateY(-110%); }
 ${R} .ocl-r-top .ocl-r-site { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-${R} button.ocl-b { all: unset; box-sizing: border-box; cursor: pointer; color: var(--fg); background: transparent; border-radius: 6px;
+${R} button.ocl-b { all: unset; box-sizing: border-box; cursor: pointer; color: var(--fg); background: transparent; border-radius: var(--ocl-radius-sm, 6px);
   min-width: 34px; height: 34px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center;
-  font: 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: nowrap; }
+  font: 14px/1 var(--ocl-font-ui, system-ui, sans-serif); white-space: nowrap; }
 ${R} button.ocl-b:hover, ${R} button.ocl-b:focus-visible { background: var(--bg1); }
-${R} button.ocl-b.ocl-on { color: var(--yellow); }
-${R} button.ocl-b.ocl-accent { background: var(--yellow); color: var(--bg); font-weight: 600; }
+${R} button.ocl-b.ocl-on { color: var(--accent); }
+${R} button.ocl-b.ocl-accent { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 ${R} .ocl-r-panel { position: absolute; right: 10px; top: 48px; z-index: 3; width: min(320px, calc(100vw - 20px)); padding: 12px;
-  background: var(--bg0); color: var(--fg); border: 1px solid var(--bg2); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.35);
-  font: 14px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  background: var(--bg0); color: var(--fg); border: 1px solid var(--bg2); border-radius: var(--ocl-radius-lg, 10px); box-shadow: 0 8px 28px rgba(0,0,0,.35);
+  font: 14px/1.3 var(--ocl-font-ui, system-ui, sans-serif); }
 ${R} .ocl-r-panel[hidden] { display: none; }
 ${R} .ocl-r-panel .ocl-row { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
 ${R} .ocl-r-panel .ocl-row > span:first-child { width: 86px; color: var(--dim); }
 ${R} .ocl-r-panel .ocl-val { min-width: 44px; text-align: center; }
 ${R} .ocl-r-panel button.ocl-b { background: var(--bg1); }
-${R} .ocl-r-panel button.ocl-b.ocl-on { background: var(--yellow); color: var(--bg); }
+${R} .ocl-r-panel button.ocl-b.ocl-on { background: var(--accent); color: var(--on-accent); }
 ${R} .ocl-r-panel .ocl-keys { color: var(--dim); font-size: 12px; margin-top: 8px; line-height: 1.5; }
-${R} .ocl-r-panel kbd { color: var(--yellow); font: 600 12px ui-monospace, monospace; }
+${R} .ocl-r-panel kbd { color: var(--accent); font: 600 12px var(--ocl-font-mono, ui-monospace, monospace); }
 ${R} article.ocl-r-article { display: block; margin: 0 auto; padding: 28px 20px 0; max-width: calc(var(--ocl-width) * 1ch + 40px); }
 ${R} .ocl-r-head { margin: 0 0 1.6em; padding-bottom: 1em; border-bottom: 1px solid var(--bg1); }
-${R} .ocl-r-head .ocl-r-kicker { color: var(--dim); font: 13px/1.4 system-ui, -apple-system, sans-serif; text-transform: uppercase; letter-spacing: .05em; }
+${R} .ocl-r-head .ocl-r-kicker { color: var(--dim); font: 13px/1.4 var(--ocl-font-ui, system-ui, sans-serif); text-transform: uppercase; letter-spacing: .05em; }
 ${R} .ocl-r-head h1 { font-size: 1.9em; line-height: 1.2; margin: .3em 0 .25em; color: var(--yellow); font-weight: 700; }
 ${R} .ocl-r-head .ocl-r-byline { color: var(--dim); font-size: .85em; }
 ${R} .ocl-r-body { display: block; overflow-wrap: break-word; hyphens: auto; }
@@ -119,12 +117,12 @@ ${R} .ocl-r-body h1 { font-size: 1.5em; } ${R} .ocl-r-body h2 { font-size: 1.32e
 ${R} .ocl-r-body h4, ${R} .ocl-r-body h5, ${R} .ocl-r-body h6 { font-size: 1em; color: var(--aqua); }
 ${R} .ocl-r-body a { color: var(--blue); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 ${R} .ocl-r-body a:visited { color: var(--purple); }
-${R} .ocl-r-body img, ${R} .ocl-r-body video, ${R} .ocl-r-body svg { height: auto; display: block; margin: .4em auto; border-radius: 4px; }
+${R} .ocl-r-body img, ${R} .ocl-r-body video, ${R} .ocl-r-body svg { height: auto; display: block; margin: .4em auto; border-radius: var(--ocl-radius-sm, 4px); }
 ${R} .ocl-r-body figcaption { color: var(--dim); font-size: .85em; text-align: center; }
 ${R} .ocl-r-body blockquote { border-left: 3px solid var(--bg2); padding: .1em 0 .1em 1em; color: var(--fg2); font-style: italic; margin-left: 0; }
-${R} .ocl-r-body pre, ${R} .ocl-r-body code, ${R} .ocl-r-body kbd, ${R} .ocl-r-body samp { font-family: ${FONTS.mono}; font-size: .86em; }
-${R} .ocl-r-body pre { background: var(--bg0); padding: .8em 1em; border-radius: 6px; overflow-x: auto; white-space: pre; line-height: 1.45; }
-${R} .ocl-r-body :not(pre) > code { background: var(--bg1); padding: .08em .3em; border-radius: 4px; }
+${R} .ocl-r-body pre, ${R} .ocl-r-body code, ${R} .ocl-r-body kbd, ${R} .ocl-r-body samp { font-family: var(--ocl-font-mono, ${FONTS.mono}); font-size: .86em; }
+${R} .ocl-r-body pre { background: var(--bg0); padding: .8em 1em; border-radius: var(--ocl-radius-sm, 6px); overflow-x: auto; white-space: pre; line-height: 1.45; }
+${R} .ocl-r-body :not(pre) > code { background: var(--bg1); padding: .08em .3em; border-radius: var(--ocl-radius-sm, 4px); }
 ${R} .ocl-r-body table { border-collapse: collapse; display: block; overflow-x: auto; font-size: .9em; }
 ${R} .ocl-r-body th, ${R} .ocl-r-body td { border: 1px solid var(--bg2); padding: .3em .6em; }
 ${R} .ocl-r-body hr { border: 0; border-top: 1px solid var(--bg2); margin: 2em 0; }
@@ -135,19 +133,21 @@ ${R} .ocl-r-body [data-ocl-blk] { transition: opacity .25s; }
 ${R} .ocl-r-body.ocl-focus [data-ocl-blk]:not(.ocl-cur) { opacity: .4; }
 ${R} .ocl-r-body.ocl-focus .ocl-cur { opacity: 1; }
 ${R} .ocl-r-foot { margin: 3em 0 0; padding-top: 1em; border-top: 1px solid var(--bg1); color: var(--dim);
-  font: 13px/1.5 system-ui, -apple-system, sans-serif; }
+  font: 13px/1.5 var(--ocl-font-ui, system-ui, sans-serif); }
 ${R} .ocl-r-foot a { color: var(--blue); }
-${R} mark.org-clipper-hl { color: inherit; border-radius: 2px; padding: 0 1px; cursor: pointer; font: inherit;
-  box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-${R} mark.org-clipper-hl[data-ocl-color=yellow] { background: rgba(250,189,47,.42); }
-${R} mark.org-clipper-hl[data-ocl-color=orange] { background: rgba(254,128,25,.38); }
-${R} mark.org-clipper-hl[data-ocl-color=green] { background: rgba(184,187,38,.40); }
-${R} mark.org-clipper-hl[data-ocl-color=aqua] { background: rgba(142,192,124,.40); }
-${R} mark.org-clipper-hl[data-ocl-color=blue] { background: rgba(131,165,152,.45); }
-${R} mark.org-clipper-hl[data-ocl-color=purple], ${R} mark.org-clipper-hl[data-ocl-color=pink] { background: rgba(211,134,155,.42); }
-${R} mark.org-clipper-hl[data-ocl-color=red] { background: rgba(251,73,52,.35); }
+${R} mark.org-clipper-hl { --c: var(--ocl-hl-yellow, #fabd2f); --f: var(--ocl-hl-yellow-bg, rgba(250,189,47,.42));
+  color: inherit; background: var(--f); border-radius: 2px; padding: 0 1px; cursor: pointer; font: inherit;
+  text-decoration-line: var(--ocl-hl-line, none); text-decoration-color: var(--c); text-decoration-thickness: var(--ocl-hl-line-w, 2px);
+  text-underline-offset: 3px; text-decoration-skip-ink: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+${R} mark.org-clipper-hl[data-ocl-color=yellow] { --c: var(--ocl-hl-yellow, #fabd2f); --f: var(--ocl-hl-yellow-bg, rgba(250,189,47,.42)); }
+${R} mark.org-clipper-hl[data-ocl-color=orange] { --c: var(--ocl-hl-orange, #fe8019); --f: var(--ocl-hl-orange-bg, rgba(254,128,25,.42)); }
+${R} mark.org-clipper-hl[data-ocl-color=green] { --c: var(--ocl-hl-green, #b8bb26); --f: var(--ocl-hl-green-bg, rgba(184,187,38,.42)); }
+${R} mark.org-clipper-hl[data-ocl-color=aqua] { --c: var(--ocl-hl-aqua, #8ec07c); --f: var(--ocl-hl-aqua-bg, rgba(142,192,124,.42)); }
+${R} mark.org-clipper-hl[data-ocl-color=blue] { --c: var(--ocl-hl-blue, #83a598); --f: var(--ocl-hl-blue-bg, rgba(131,165,152,.42)); }
+${R} mark.org-clipper-hl[data-ocl-color=purple], ${R} mark.org-clipper-hl[data-ocl-color=pink] { --c: var(--ocl-hl-purple, #d3869b); --f: var(--ocl-hl-purple-bg, rgba(211,134,155,.42)); }
+${R} mark.org-clipper-hl[data-ocl-color=red] { --c: var(--ocl-hl-red, #fb4934); --f: var(--ocl-hl-red-bg, rgba(251,73,52,.42)); }
 ${R} mark.org-clipper-hl[title]:not([title=""]) { border-bottom: 2px dotted var(--dim); }
-${R} ::selection { background: rgba(131,165,152,.45); }
+${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
 @media (max-width: 600px) {
   ${R} article.ocl-r-article { padding: 18px 16px 0; }
   ${R} .ocl-r-top .ocl-wide { display: none; }
@@ -278,9 +278,12 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
     host.style.setProperty('--ocl-size', settings.size + 'px');
     host.style.setProperty('--ocl-width', String(settings.width));
     host.style.setProperty('--ocl-lh', String(settings.lineHeight));
-    const t = themeName();
-    host.dataset.theme = t;
-    document.documentElement.dataset.oclTheme = t;
+    const res = resolved();
+    OclTheme.apply(host, res);     // custom properties of the reader's theme (colours, marks, shape)
+    const de = document.documentElement;
+    de.style.setProperty('--ocl-r-bg', res.vars['--bg']); de.style.setProperty('--ocl-r-scheme', res.mode);
+    if (styleEl) styleEl.textContent = CSS + OclTheme.sanitizeCss(res.css, 'reader').css;
+    paintTouch();
     host.querySelectorAll('[data-v]').forEach(v => { v.textContent = v.dataset.v === 'lineHeight' ? settings.lineHeight.toFixed(2) : String(settings[v.dataset.v]); });
     host.querySelectorAll('[data-choice]').forEach(b => b.classList.toggle('ocl-on', String(settings[b.dataset.choice]) === b.dataset.value));
     const fb = host.querySelector('[data-k=focus]'); if (fb) fb.classList.toggle('ocl-on', settings.focus);
@@ -443,7 +446,8 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
     if (styleEl) styleEl.remove();
     styleEl = null;
     document.documentElement.classList.remove('ocl-reader-on');
-    delete document.documentElement.dataset.oclTheme;
+    document.documentElement.style.removeProperty('--ocl-r-bg'); document.documentElement.style.removeProperty('--ocl-r-scheme');
+    paintTouch();
     window.scrollTo(saved.x, saved.y);
     hideToolbar();
     updateFab();
@@ -496,33 +500,48 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
   let fabHost = null, fab = null, tb = null, qchip = null, readerable = null;
   let queueInfo = { total: 0, failed: 0 };
 
+  // custom properties come from OclTheme (paintTouch); the fallbacks are Gruvbox
   const TOUCH_CSS = `
     :host { all: initial; }
-    * { box-sizing: border-box; font: 15px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+    * { box-sizing: border-box; font: 15px/1.2 var(--ocl-font-ui, system-ui, sans-serif); -webkit-tap-highlight-color: transparent; }
     .fab { position: fixed; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 2147483646; width: 56px; height: 56px;
-      border-radius: 50%; border: 0; background: #fabd2f; color: #282828; font-size: 24px; box-shadow: 0 6px 18px rgba(0,0,0,.4);
+      border-radius: 50%; border: 0; background: var(--accent, #fabd2f); color: var(--on-accent, #282828); font-size: 24px; box-shadow: 0 6px 18px rgba(0,0,0,.4);
       display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
     .fab[hidden], .tb[hidden], .qchip[hidden] { display: none; }
     .qchip { position: fixed; right: 16px; bottom: calc(18px + 56px + 10px + env(safe-area-inset-bottom, 0px)); z-index: 2147483646;
-      min-width: 44px; min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid #fabd2f; background: #282828; color: #fabd2f;
+      min-width: 44px; min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--accent, #fabd2f); background: var(--bg, #282828); color: var(--accent, #fabd2f);
       font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.4); cursor: pointer; touch-action: manipulation; }
-    .qchip.bad { border-color: #fb4934; color: #fb4934; }
-    .fab.on { background: #3c3836; color: #fabd2f; }
+    .qchip.bad { border-color: var(--red, #fb4934); color: var(--red, #fb4934); }
+    .fab.on { background: var(--bg1, #3c3836); color: var(--accent, #fabd2f); }
     .tb { position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 2147483647;
-      display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; padding: 8px;
-      background: #282828; color: #ebdbb2; border: 1px solid #fabd2f; border-radius: 14px; box-shadow: 0 8px 26px rgba(0,0,0,.45); }
-    .tb button { min-width: 44px; min-height: 44px; border-radius: 10px; border: 0; background: #3c3836; color: #ebdbb2; padding: 0 12px;
+      display: flex; flex-wrap: wrap; gap: calc(6px * var(--ocl-space, 1)); align-items: center; justify-content: center; padding: calc(8px * var(--ocl-space, 1));
+      background: var(--bg, #282828); color: var(--fg, #ebdbb2); border: 1px solid var(--accent, #fabd2f); border-radius: var(--ocl-radius-lg, 14px); box-shadow: 0 8px 26px rgba(0,0,0,.45); }
+    .tb button { min-width: 44px; min-height: 44px; border-radius: var(--ocl-radius, 10px); border: 0; background: var(--bg1, #3c3836); color: var(--fg, #ebdbb2); padding: 0 12px;
       cursor: pointer; touch-action: manipulation; }
     .tb button.sw { width: 44px; padding: 0; border-radius: 50%; border: 3px solid transparent; }
-    .tb button.sw.on { border-color: #ebdbb2; }
-    .tb button.go { background: #fabd2f; color: #282828; font-weight: 600; }`;
+    .tb button.sw.on { border-color: var(--fg, #ebdbb2); }
+    .tb button.sw[data-c=yellow] { background: var(--ocl-hl-yellow, #fabd2f); } .tb button.sw[data-c=orange] { background: var(--ocl-hl-orange, #fe8019); }
+    .tb button.sw[data-c=green] { background: var(--ocl-hl-green, #b8bb26); } .tb button.sw[data-c=aqua] { background: var(--ocl-hl-aqua, #8ec07c); }
+    .tb button.sw[data-c=blue] { background: var(--ocl-hl-blue, #83a598); } .tb button.sw[data-c=purple] { background: var(--ocl-hl-purple, #d3869b); }
+    .tb button.go { background: var(--accent, #fabd2f); color: var(--on-accent, #282828); font-weight: 600; }`;
+
+  // the touch UI follows the reader's theme while reading, the page theme otherwise
+  let touchCustom = null;
+  function paintTouch() {
+    if (!fabHost || typeof OclTheme === 'undefined') return;
+    const res = OclTheme.resolve(on ? { ...raw, reader: { ...(raw.reader || {}), theme: settings.theme } } : raw, on ? 'reader' : 'page', prefersLight());
+    OclTheme.apply(fabHost, res);
+    if (touchCustom) touchCustom.textContent = OclTheme.sanitizeCss(res.css, 'shadow').css;
+  }
+  try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { paintTouch(); if (on) paintSettings(); }); } catch (_) { /* old browser */ }
 
   function ensureTouchUI() {
     if (fabHost) return;
     fabHost = document.createElement('org-clipper-ui');
     fabHost.dataset.part = 'touch';
     const root = fabHost.attachShadow({ mode: 'closed' });
-    const st = document.createElement('style'); st.textContent = TOUCH_CSS; root.append(st);
+    const st = document.createElement('style'); st.textContent = TOUCH_CSS; touchCustom = document.createElement('style'); root.append(st, touchCustom);
+    paintTouch();
     fab = document.createElement('button'); fab.className = 'fab'; fab.hidden = true; fab.textContent = '📖';
     fab.title = 'Reader view'; fab.setAttribute('aria-label', 'Reader view');
     fab.addEventListener('click', (e) => { e.preventDefault(); toggle(); });
@@ -532,7 +551,7 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
     tb = document.createElement('div'); tb.className = 'tb'; tb.hidden = true; tb.setAttribute('role', 'toolbar');
     tb.setAttribute('aria-label', 'Highlight selection');
     for (const c of COLORS) {
-      const b = document.createElement('button'); b.className = 'sw'; b.dataset.c = c; b.style.background = SW[c];
+      const b = document.createElement('button'); b.className = 'sw'; b.dataset.c = c;
       b.title = 'Highlight ' + c; b.setAttribute('aria-label', 'Highlight ' + c); tb.append(b);
     }
     const mkb = (a, label, cls) => { const b = document.createElement('button'); b.dataset.a = a; b.textContent = label; if (cls) b.className = cls; tb.append(b); return b; };
@@ -641,6 +660,14 @@ ${R} ::selection { background: rgba(131,165,152,.45); }
       fab: !!(fab && !fab.hidden), toolbar: !!(tb && !tb.hidden), queueChip: !!(qchip && !qchip.hidden) }),
     _sanitize: (html) => sanitize(html).innerHTML,
     // test hook: where the touch controls are (they live in a closed shadow root)
+    _theme: () => {
+      const cs = (e) => getComputedStyle(e);
+      const mk = host && host.querySelector('mark.org-clipper-hl');
+      return { reader: host ? { id: host.dataset.oclThemeId, mode: host.dataset.theme, bg: cs(host).backgroundColor, fg: cs(host).color, page: cs(document.documentElement).backgroundColor,
+          h: (host.querySelector('h1') ? cs(host.querySelector('h1')).color : ''), css: styleEl ? styleEl.textContent.length : 0 } : null,
+        mark: mk ? { bg: cs(mk).backgroundColor, line: cs(mk).textDecorationLine } : null,
+        touch: fabHost ? { id: fabHost.dataset.oclThemeId, mode: fabHost.dataset.theme, fab: fab ? cs(fab).backgroundColor : '', tb: tb ? cs(tb).backgroundColor : '', radius: tb ? cs(tb).borderTopLeftRadius : '' } : null };
+    },
     _touchRects: () => ({
       fab: fab && !fab.hidden ? fab.getBoundingClientRect().toJSON() : null,
       queueChip: qchip && !qchip.hidden ? { ...qchip.getBoundingClientRect().toJSON(), text: qchip.textContent } : null,

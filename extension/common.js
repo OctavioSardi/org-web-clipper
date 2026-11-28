@@ -7,7 +7,10 @@ const OCL_DEFAULTS = {
   inlineHighlights: false, // legacy (0.3): true = bold marks; see highlightMarks
   highlightMarks: '',     // org | bold | off; '' = from inlineHighlights (org unless it was on)
   lastTemplate: '',
-  theme: 'auto',          // auto | dark | light (gruvbox)
+  theme: 'auto',          // auto | dark | light: the mode of the theme (0.8: any theme, see theme.js)
+  themeId: 'gruvbox',     // a built-in theme id or a key of customThemes
+  surfaces: {},           // per-surface overrides: { popup|options|page|reader: { themeId, mode } }
+  customThemes: {},       // id -> theme (Options -> Appearance)
   siteRules: [],          // [{pattern, template}] checked before the templates' :sites
   leader: 'Alt+Shift+Space', // in-page leader key (the manifest command Alt+Shift+L opens it too)
   keymap: {},             // overrides of OCL_KEYMAP_DEFAULTS
@@ -499,14 +502,30 @@ function oclFieldsLine(tpl, values) {
 }
 
 // --- theme -----------------------------------------------------------------
-function oclResolveTheme(theme) {
-  if (theme === 'dark' || theme === 'light') return theme;
-  return (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+// Paints this extension page (popup or options) with its surface's theme: custom properties on <html> plus the
+// theme's CSS snippet (sanitized, document scope). `settings` is the whole settings object (or nothing: read them).
+function oclResolveTheme(settings, surface) {
+  const light = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches;
+  return OclTheme.resolve(settings, surface || 'popup', light);
 }
 
-async function oclApplyTheme(theme) {
-  if (theme === undefined) theme = (await oclSettings()).theme;
-  document.documentElement.dataset.theme = oclResolveTheme(theme);
+async function oclApplyTheme(settings, surface) {
+  if (!settings || typeof settings !== 'object') settings = await oclSettings();
+  surface = surface || 'popup';
+  const res = oclResolveTheme(settings, surface);
+  OclTheme.apply(document.documentElement, res);
+  let st = document.getElementById('ocl-theme-css');
+  if (!st) { st = document.createElement('style'); st.id = 'ocl-theme-css'; document.head.appendChild(st); }
+  st.textContent = OclTheme.sanitizeCss(res.css, 'doc').css;
+  // keep following storage and the system scheme while the page is open
+  if (!oclApplyTheme.bound) {
+    oclApplyTheme.bound = true;
+    try {
+      chrome.storage.onChanged.addListener(ch => { if (ch.settings) oclApplyTheme({ ...OCL_DEFAULTS, ...(ch.settings.newValue || {}) }, surface); });
+      matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => oclApplyTheme(undefined, surface));
+    } catch (_) { /* no storage or no matchMedia */ }
+  }
+  return res;
 }
 
 async function oclSettings() {

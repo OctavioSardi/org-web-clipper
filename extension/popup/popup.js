@@ -460,17 +460,20 @@ async function pinSite() {
 }
 
 async function cycleTheme() {
+  // cycles auto / dark / light for the popup (its own override if Options -> Appearance set one, else the global mode)
   const order = ['auto', 'dark', 'light'];
-  const next = order[(order.indexOf(settings.theme || 'auto') + 1) % order.length];
-  settings = await oclSaveSettings({ theme: next });
-  await oclApplyTheme(next);
-  $('themeBtn').title = 'Theme: ' + next;
+  const ov = (settings.surfaces && settings.surfaces.popup) || {};
+  const cur = ov.mode || settings.theme || 'auto';
+  const next = order[(order.indexOf(cur) + 1) % order.length];
+  settings = await oclSaveSettings(ov.mode ? { surfaces: { ...settings.surfaces, popup: { ...ov, mode: next } } } : { theme: next });
+  await oclApplyTheme(settings, 'popup');
+  $('themeBtn').title = 'Mode: ' + next + ' (' + OclTheme.find(settings, (ov.themeId || settings.themeId)).name + ')';
 }
 
 async function init() {
   settings = await oclSettings();
-  await oclApplyTheme(settings.theme);
-  $('themeBtn').title = 'Theme: ' + (settings.theme || 'auto');
+  await oclApplyTheme(settings, 'popup');
+  $('themeBtn').title = 'Mode: ' + ((settings.surfaces && settings.surfaces.popup && settings.surfaces.popup.mode) || settings.theme || 'auto') + ' (' + OclTheme.find(settings, (settings.surfaces && settings.surfaces.popup && settings.surfaces.popup.themeId) || settings.themeId).name + ')';
   $('hlMarks').value = oclHighlightMarks(settings);
   const rk = settings.popupReaderKey;
   if (!oclPopupReaderKeyError(rk) && rk !== 'v') { POPUP_KEYS[rk] = POPUP_KEYS.v; delete POPUP_KEYS.v; }

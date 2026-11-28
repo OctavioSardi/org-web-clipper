@@ -99,7 +99,7 @@ test('clips carry the mark mode and the reader tag', () => {
 
 test('manifest: reader script loads after the highlighter; reader command has no default key', () => {
   const m = JSON.parse(read('manifest.json'));
-  assert.deepEqual(m.content_scripts[0].js, ['content/color-key.js', 'content/highlighter.js', 'lib/Readability-readerable.js', 'content/reader.js']);
+  assert.deepEqual(m.content_scripts[0].js, ['theme.js', 'content/color-key.js', 'content/highlighter.js', 'lib/Readability-readerable.js', 'content/reader.js']);
   assert.ok(m.commands.toggle_reader && !m.commands.toggle_reader.suggested_key);
   assert.ok(Object.values(m.commands).filter(c => c.suggested_key).length <= 4);
 });

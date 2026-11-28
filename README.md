@@ -4,7 +4,7 @@ Clip web pages, selections, **persistent highlights** and **per-highlight
 annotations** from the browser straight into Emacs Org mode, through your own
 `org-capture-templates`. An Org-first take on the idea behind Obsidian Web
 Clipper (reimplemented, MIT). No `org-protocol`, no AI key, no cloud.
-Chrome/Chromium and Firefox builds, gruvbox UI (dark and light).
+Chrome/Chromium and Firefox builds; Gruvbox by default and a full [theme system](#themes-and-appearance) (Catppuccin, Nord, Dracula, Solarized, Tokyo Night, or your own).
 
 Repository: <https://github.com/OctavioSardi/org-web-clipper>
 
@@ -20,7 +20,7 @@ Repository: <https://github.com/OctavioSardi/org-web-clipper>
 |---|---|---|
 | ![leader](docs/img/leader-menu.png) | ![picker](docs/img/leader-template-picker.png) | ![busy](docs/img/popup-emacs-busy.png) |
 
-| Reader view (gruvbox dark) | Focus dimming | On a phone: touch toolbar | The clip in Emacs (org-reader.el) |
+| Reader view (gruvbox dark, the default theme) | Focus dimming | On a phone: touch toolbar | The clip in Emacs (org-reader.el) |
 |---|---|---|---|
 | ![reader](docs/img/reader-chromium-dark.png) | ![focus](docs/img/reader-chromium-focus.png) | ![mobile](docs/img/reader-mobile-toolbar.png) | ![org-reader](docs/img/reader-clip-in-org-reader.png) |
 
@@ -60,7 +60,7 @@ file instead of on a command line.
 | Destinations | per template (`:destination`) or picked in the popup: an existing or new note (optionally under a heading or in a date tree), or a folder where each clip becomes a standalone `.org` file with `#+title`/`#+filetags`/`ROAM_REFS`; paths from the browser are confined to `org-clipper-allowed-roots` |
 | Site rules | pick the template by site: your rules in the options page (domain, host+path, glob, regex; JSON export/import) and `:sites` on templates in Elisp; the popup says why it picked one and you can still choose any; "pin to site" in the popup |
 | Metadata | title, author, published, site, description, image, language, domain, favicon, canonical URL (meta, OpenGraph, JSON-LD) |
-| Highlighter | 6 gruvbox colours (yellow, orange, green, aqua, blue, purple) with optional labels from `org-clipper-color-labels`, persists per URL in `chrome.storage.local`, re-anchored on reload by text quote (text + prefix/suffix), works across links/inline markup and paragraphs |
+| Highlighter | 6 colours (yellow, orange, green, aqua, blue, purple) with optional labels from `org-clipper-color-labels`, persists per URL in `chrome.storage.local`, re-anchored on reload by text quote (text + prefix/suffix), works across links/inline markup and paragraphs |
 | Annotations | a note per highlight (on-page editor; Ctrl+Enter saves), shown on hover, exported with the clip |
 | Back-links | each highlight gets a `#:~:text=` link that jumps back to it in the browser |
 | Templates | any `org-capture-templates` entry you list in `org-clipper-templates`; the popup lists them live from Emacs |
@@ -72,15 +72,15 @@ file instead of on a command line.
 | Template fields | a template can ask questions in the browser (`:fields`: text or a choice list, defaults, required or optional): a *Template fields* box in the popup, a one-field-at-a-time leader step-through, a full-width phone form; quick clips use the defaults and never ask. The answers reach the capture template as `%(org-clipper :var "id")`. See [Template fields](#template-fields) |
 | Offline queue | a clip that cannot be filed (receiver, VPS, Emacs or network down) is **kept and retried** in order, with a toolbar badge, a popup list (Retry / Discard), leader `q` / `Q` and a phone chip; the receiver and Emacs recognise the clip's id, so a retry after a lost answer never files it twice. See [Offline queue](#offline-queue) |
 | Local images | opt-in per template (`:save-images`) or per clip (popup *Save images*): the receiver downloads the article's images (public addresses only, real image bytes only, size / count / time caps) and Emacs stores them with `org-attach` or in an `attachments/` folder beside a standalone file, with relative links; images behind a login are fetched by the browser as a fallback; anything that fails keeps its web link. See [Local images](#local-images) |
-| Theme | gruvbox dark/light for popup, options, on-page toolbar, editor and toasts; follows the system or forced in Options / the popup's ◐ button |
+| Themes | one theme paints everything (popup, options, on-page bar / editor / leader menu / toasts, reader, phone toolbar, queue, the six highlight colours): Gruvbox (default), Catppuccin, Nord, Dracula, Solarized and Tokyo Night, each dark and light; per-surface overrides; a custom theme editor (every colour, radius, spacing, fonts, highlight style / opacity, sanitized CSS), WCAG contrast warnings, JSON import / export, org-reader.el face generator. See [Themes and appearance](#themes-and-appearance) |
 | Context menu | Clip page / Clip selection / Bookmark page / Highlight selection / Highlight with a note |
 | Preview | popup “Preview” shows the converted Org before filing |
-| Reader view | a clean gruvbox reading view of the article (Readability on a copy of the page): serif / sans / mono, size, width, line height, dark / light, optional **focus dimming**; highlights and notes work in it and show up on the page; clipping from it clips what you see. See [Reader view](#reader-view) |
+| Reader view | a clean reading view (in your theme) of the article (Readability on a copy of the page): serif / sans / mono, size, width, line height, dark / light, optional **focus dimming**; highlights and notes work in it and show up on the page; clipping from it clips what you see. See [Reader view](#reader-view) |
 | Highlights in the page text | highlights are marked inside the clipped content as `[[hl:green][text]][fn:: note]`, which [org-reader.el](https://github.com/OctavioSardi/org-reader.el) paints in their colour (or bold, or none: Options / popup) |
 | Reader tag | `:reader-tag` per template (on by default for full-page clips): the clip gets the tag `reader` (a file tag in standalone files) so org-reader.el opens it in reading mode |
 | Phones | floating reader button and a touch toolbar (colours, note, clip; 44 px targets) for Firefox on Android, see [Firefox for Android](#firefox-for-android) |
 
-Every feature designed in [ROADMAP.md](ROADMAP.md) has shipped: the offline queue in 0.5.0, per-clip tags in 0.5.1, template fields in 0.6.0 and local images in 0.7.0.
+Every feature designed in [ROADMAP.md](ROADMAP.md) has shipped: the offline queue in 0.5.0, per-clip tags in 0.5.1, template fields in 0.6.0 and local images in 0.7.0; themes followed in 0.8.0.
 
 ## Keyboard
 
@@ -512,6 +512,165 @@ in Emacs (`M-x load-file` or restart), reload or update the add-on (it adds the
 `alarms` permission, which shows no install warning). Options → *Test connection*
 warns when the receiver is too old.
 
+## Themes and appearance
+
+Since 0.8 the whole extension is painted from **one theme**: the popup, the options page, the on-page
+highlighter bar, annotation editor, leader (which-key) menu and toasts, the reader view, the phone toolbar and
+floating button, the offline-queue list, and the six highlight colours (the marks on the page, in the reader, and
+the swatches). **Gruvbox is the default** and looks as before; pick another theme, or make your own, in
+*Options → Appearance*. Theming only changes how things look: highlights keep their semantic names
+(`yellow`, `orange`, `green`, `aqua`, `blue`, `purple`; `red` for old clips), so the Org output
+(`[[hl:green][…]]`, colour tags, labels) is identical in every theme.
+
+![Options → Appearance with the custom theme editor](docs/img/themes-options-appearance.png)
+
+### Bundled themes
+
+| Theme | Variants | Why it is here |
+|---|---|---|
+| **Gruvbox** (default) | dark, light | What the clipper always looked like; warm, low-contrast, Doom-friendly |
+| **Catppuccin** | Mocha, Latte | The most popular pastel theme today; very well known in Emacs (`catppuccin-theme`) |
+| **Nord** | dark, light | The classic cool, muted theme; has no official light theme, so the light variant is built from the Snow Storm colours (documented in its card) |
+| **Dracula** | dark, Alucard-style light | The most installed dark theme anywhere (`dracula-theme` in Emacs); the light variant approximates Dracula Pro's Alucard |
+| **Solarized** | dark, light | The reference for scientifically chosen contrast pairs; both variants are official |
+| **Tokyo Night** | Night, Day | Popular modern theme with both variants; crisp blues and purples |
+
+Six themes, not four: the first four are the most widely used in editors; Solarized is the one people with
+readability needs ask for; Tokyo Night rounds out the "modern" end. Every one has a dark and a light variant, and each
+card says where a variant was adapted. Where an official text colour fell below WCAG AA (4.5:1) on its
+background, the text colour was darkened or lightened a little (the highlight fill colours keep the canonical hues);
+the one exception is Gruvbox light, kept exactly as it has always been, whose dim text, accent and accent-button text
+are 4.3:1, 3.3:1 and 3.3:1 (the contrast panel says so; duplicate it and darken the accent if that matters to you).
+
+### Picking a theme
+
+* **Mode**: follow the system (dark / light), or force dark or light. The popup's ◐ button still cycles
+  auto / dark / light (for the popup only if you gave it its own mode below).
+* **Cards**: click one; everything repaints at once, also open pages (no reload). The preview strip shows the popup,
+  the reader (with all six highlight colours), and the on-page bar, leader menu and a toast. *Preview* flips it
+  between dark and light.
+* **Per-surface overrides** (*Per-surface overrides*): give the popup, the options page, the on-page UI and highlights, or the
+  reader view their own theme and/or mode, for example Catppuccin Latte in the reader and Gruvbox everywhere else.
+  The reader view's own `b` key (dark / light) still wins for the reader.
+* **Reset to Gruvbox** puts back Gruvbox, follow the system and no overrides (your custom themes are kept).
+
+### Making your own
+
+Select any theme and press **Duplicate selected as a custom theme** (built-in themes are read-only).
+The editor changes the copy live, in every open page, and saves as you type:
+
+* every colour token (below) with a colour picker and a hex field, for the dark and the light variant separately;
+* **corner radius** (0 to 24 px), **spacing** (0.6× to 1.6×), **interface font** and **monospace font**;
+* **highlights**: *background* fill, *underline*, or *both*; fill opacity; underline width;
+* a **custom CSS** box (rules below);
+* a **contrast checker**: text pairings are measured with the WCAG 2.x formula (4.5:1 for text, 3:1 for hints and
+  accent colours) and shown with ⚠ next to the token and in a list; body text over each highlight fill is checked
+  too (advisory, orange: lower the opacity or use the underline style);
+* **Export selected** writes a `.json` file, **Import theme** reads one (also from a friend), **Delete** removes a
+  custom theme (two clicks).
+
+The colour tokens:
+
+| Token | Name in the editor | Used for |
+|---|---|---|
+| **Surfaces** | | |
+| `bg0` | Deepest surface | header, footer, panels, code blocks |
+| `bg` | Background | popup, page overlays, reader page |
+| `bg1` | Raised surface | inputs, buttons, chips |
+| `bg2` | Border / hover | borders of overlays, quotes |
+| `bg3` | Strong border | rarely used |
+| `line` | Divider line | separators in the popup and options |
+| **Text and accent** | | |
+| `fg` | Text | main text |
+| `fg2` | Text (soft) | quotes, secondary text |
+| `dim` | Text (dim) | labels, hints, bylines |
+| `gray` | Muted | status dot when idle |
+| `accent` | Accent | logo, primary button, active states |
+| `on-accent` | Text on accent | text on the accent colour |
+| `focus` | Focus ring | focused input border |
+| **Colours** | | |
+| `red` | Red | errors |
+| `green` | Green | success |
+| `yellow` | Yellow | headings, warnings |
+| `blue` | Blue | links, focus |
+| `purple` | Purple | visited links |
+| `aqua` | Aqua | hints, h4-h6, code |
+| `orange` | Orange | reader headings |
+| **Highlight colours** | | |
+| `hl-yellow` | Highlight: yellow | marks, swatches |
+| `hl-orange` | Highlight: orange | marks, swatches |
+| `hl-green` | Highlight: green | marks, swatches |
+| `hl-aqua` | Highlight: aqua | marks, swatches |
+| `hl-blue` | Highlight: blue | marks, swatches |
+| `hl-purple` | Highlight: purple | marks, swatches (also "pink") |
+| `hl-red` | Highlight: red | marks of older clips |
+
+(The `hl-*` tokens are the highlight colours themselves; `yellow`, `blue`, … are the UI's accent hues. They are
+separate so that text colours can be adjusted for contrast without changing the hue of your highlights.)
+
+**Theme file format** (`org-web-clipper-theme`, version 1). Missing tokens come from the theme it is based on;
+unknown ones, bad colours and out-of-range numbers are ignored with a note, so a hand-written file cannot break the UI:
+
+```json
+{
+  "format": "org-web-clipper-theme", "version": 1,
+  "name": "Midnight", "basedOn": "gruvbox",
+  "dark":  { "bg": "#101820", "fg": "#e8eef5", "accent": "#ff3366", "on-accent": "#101820", "hl-yellow": "#00ff88" },
+  "light": { "bg": "#fbf7ee" },
+  "shape": { "radius": 6, "space": 1.1, "fontUi": "Inter, sans-serif", "fontMono": "\"Fira Code\", monospace" },
+  "highlight": { "opacity": 0.4, "style": "background", "lineWidth": 2 },
+  "css": ".bar { border-width: 2px; }"
+}
+```
+
+**Custom CSS.** Plain style rules, `@media`, `@supports` and `@keyframes`, nothing else. Everything that could load a
+resource or run code is removed when you type and again when it is applied: `url()`, `image-set()`, `@import`,
+`@font-face`, `expression()`, `behavior`, `-moz-binding`, backslash escapes, `javascript:` and `data:` values; the box
+tells you what it dropped. So a theme file can never fetch anything from the network. The snippet applies only to the
+clipper's own surfaces and never to the web page: `:host`, `:root`, `html` and `body` mean each surface's root, and
+the selectors that matter are the on-page UI's `.bar`, `.pop`, `.toast`, `.wk` (leader menu), `.sw` (swatches), `.t` (buttons),
+the reader's `.ocl-r-top`, `.ocl-r-head`, `.ocl-r-body`, `.ocl-r-panel`, `.ocl-r-foot` (scoped to the reader element for you),
+and the popup's and options page's own classes. Custom properties you can also read or override:
+`--ocl-radius`, `--ocl-radius-sm`, `--ocl-radius-lg`, `--ocl-space`, `--ocl-font-ui`, `--ocl-font-mono`, `--ocl-selection`,
+`--ocl-hl-<colour>` (solid) and `--ocl-hl-<colour>-bg` (fill).
+
+**How it is applied (so you know it will not fight a page).** A theme is a set of CSS custom properties. The popup
+and options page get them on `<html>`; the on-page UI and the phone toolbar live in closed shadow roots and get them on
+their host element; the reader element gets them inline. The marks on a page are the only thing that touches a page:
+`--ocl-hl-*` are set on that page's `<html>` through the CSS object model (so a strict Content-Security-Policy cannot block
+it) and only once the page has a highlight. Where a page's own CSS wins, nothing changes from before 0.8.
+
+### Matching org-reader.el in Emacs
+
+org-reader.el paints `[[hl:COLOR][…]]` with the faces `org-reader-hl-yellow` … `org-reader-hl-red` (Gruvbox
+backgrounds by default). To make Emacs look like your browser theme, generate the faces from the same theme:
+
+```bash
+node scripts/theme-to-elisp.mjs nord > nord.el            # a built-in theme
+node scripts/theme-to-elisp.mjs ~/Downloads/org-web-clipper-theme-custom-midnight.json > midnight.el   # an exported one
+```
+
+```elisp
+(with-eval-after-load 'org-reader (load "/path/to/nord.el"))
+```
+
+Each file is a `custom-set-faces` form with a dark and a light face spec (Emacs picks by `background-mode`); the
+background is the browser's mark fill flattened over the theme's background, an underline theme becomes an underlined
+face, and `org-reader-note` takes the theme's dim text colour. Ready-made files for the six built-in themes are in
+[docs/org-reader-themes/](docs/org-reader-themes/). Your Emacs theme still owns the default face, so pick the
+matching Emacs theme too (`catppuccin-theme`, `nord-theme`, `dracula-theme`, `solarized-theme`, `doom-tokyo-night`, `gruvbox-theme`).
+
+Reader view and popup in every bundled theme, in this order (left to right, top to bottom): Gruvbox, Catppuccin, Nord, Dracula, Solarized, Tokyo Night.
+
+![Reader view in every bundled theme (dark)](docs/img/themes-reader-dark.png)
+![Reader view in every bundled theme (light)](docs/img/themes-reader-light.png)
+![Popup in every bundled theme (dark)](docs/img/themes-popup-dark.png)
+![Popup in every bundled theme (light)](docs/img/themes-popup-light.png)
+
+**Update steps for 0.8.0:** install the new extension build (reload it in `chrome://extensions`, or install the
+`.xpi`). Nothing changes on the receiver or in Emacs (the version string moves to 0.8.0, a restart is optional). Your existing
+settings are kept; the theme setting is `Gruvbox` + whatever dark / light / auto you had.
+
 ## Troubleshooting: Emacs busy / empty template list
 
 A clip is an `emacsclient --eval` that runs inside your Emacs. If anything in
@@ -843,6 +1002,9 @@ PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e6.mjs /tmp/sho
 python3 scripts/e2e6_firefox.py /tmp/shots                                           # Firefox: template fields
 PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e7.mjs /tmp/shots  # Chromium: local images (0.7), isolated receiver + local image site
 python3 scripts/e2e7_firefox.py /tmp/shots                                           # Firefox: local images
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e8.mjs /tmp/shots  # Chromium: themes (0.8), writes /tmp/shots/themes/*.png
+python3 scripts/e2e8_firefox.py /tmp/shots                                           # Firefox: themes
+node scripts/theme-to-elisp.mjs --all docs/org-reader-themes                        # regenerate the org-reader.el face files
 scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out of ~/org
 ```
 
@@ -928,6 +1090,13 @@ scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out 
   (`popup.html?tab=ID`), not as the toolbar panel.
 
 ## Known gaps vs Obsidian Web Clipper
+
+Themes (0.8): the reader's article font stays the reader's own serif / sans / mono setting (a theme sets UI and mono fonts, not the
+article font); the reader view and the on-page menus use their own surface's theme, so a mixed per-surface setup can look mixed;
+custom CSS cannot use `url()` (so no background images or web fonts, by design); web pages that restyle every element with `!important`
+can still override marks; fonts are only used if installed (no font loading); the org-reader face files are generated, not live,
+so after editing a theme you re-run the script and reload; Gruvbox light is kept as shipped and does not pass AA for dim text and accent
+(see the contrast panel).
 
 No `{{var|filter}}` pipeline (use Elisp in
 `%(...)` instead), no side panel, no AI interpreter, no

@@ -1,11 +1,15 @@
-/* Gruvbox (https://github.com/morhetz/gruvbox) for the popup and options page.
-   data-theme is set by oclApplyTheme(): dark (default) or light. */
+/* Default look (Gruvbox) for the popup and options page, used until theme.js has painted the real theme and as the
+   fallback if it never does. theme.js (OclTheme) sets the same custom properties on <html> from the chosen theme
+   (Options -> Appearance); these values must stay equal to the "gruvbox" built-in (a test checks it). */
 :root, :root[data-theme="dark"] {
   --bg0: #1d2021; --bg: #282828; --bg1: #3c3836; --bg2: #504945; --bg3: #665c54;
   --fg: #ebdbb2; --fg2: #d5c4a1; --dim: #a89984; --gray: #928374; --line: #504945;
   --red: #fb4934; --green: #b8bb26; --yellow: #fabd2f; --blue: #83a598;
   --purple: #d3869b; --aqua: #8ec07c; --orange: #fe8019;
   --accent: #fabd2f; --on-accent: #282828; --focus: #83a598;
+  --ocl-radius: 8px; --ocl-radius-sm: 5.2px; --ocl-radius-lg: 10px; --ocl-space: 1;
+  --ocl-font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ocl-font-mono: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -16,7 +20,8 @@
   --accent: #b57614; --on-accent: #fbf1c7; --focus: #076678;
   color-scheme: light;
 }
-/* highlight swatches use the bright accents in both themes, like the marks on the page */
-.c-yellow { background: #fabd2f; } .c-orange { background: #fe8019; } .c-green { background: #b8bb26; }
-.c-aqua { background: #8ec07c; } .c-blue { background: #83a598; } .c-purple, .c-pink { background: #d3869b; }
-.c-red { background: #fb4934; }
+/* highlight swatches: the theme's highlight colours, the same ones the marks on the page use */
+.c-yellow { background: var(--ocl-hl-yellow, #fabd2f); } .c-orange { background: var(--ocl-hl-orange, #fe8019); }
+.c-green { background: var(--ocl-hl-green, #b8bb26); } .c-aqua { background: var(--ocl-hl-aqua, #8ec07c); }
+.c-blue { background: var(--ocl-hl-blue, #83a598); } .c-purple, .c-pink { background: var(--ocl-hl-purple, #d3869b); }
+.c-red { background: var(--ocl-hl-red, #fb4934); }

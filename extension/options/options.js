@@ -120,8 +120,7 @@ async function test() {
 
 async function init() {
   const s = await oclSettings();
-  await oclApplyTheme(s.theme);
-  $('theme').value = s.theme || 'auto';
+  await oclApplyTheme(s, 'options');
   $('serverUrl').value = s.serverUrl;
   $('token').value = s.token;
   $('includeHighlights').checked = s.includeHighlights;
@@ -180,7 +179,6 @@ $('save').onclick = async () => {
   test();
 };
 $('test').onclick = test;
-$('theme').onchange = async () => { await oclSaveSettings({ theme: $('theme').value }); oclApplyTheme($('theme').value); };
 $('addRule').onclick = () => addRuleRow();
 $('saveRules').onclick = saveRules;
 $('testUrl').oninput = testRule;

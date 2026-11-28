@@ -179,6 +179,7 @@
       const [node, a, b] = segs[k];
       if (b < node.data.length) node.splitText(b);
       const mid = a > 0 ? node.splitText(a) : node;
+      markTheme();
       const m = document.createElement('mark');
       m.className = MARK_CLASS;
       m.dataset.oclId = h.id;
@@ -348,68 +349,68 @@
   }
 
   // ---------------------------------------------------------------- UI (shadow DOM)
-  // gruvbox; :host([data-theme=light]) is set from the extension's theme setting
+  // Gruvbox fallbacks only: OclTheme (theme.js) sets the real custom properties on the host element
+  // from the chosen theme (Options -> Appearance); the custom CSS snippet is appended after this sheet.
   const CSS_UI = `
     :host { all: initial; --bg: #282828; --bg0: #1d2021; --bg1: #3c3836; --bg2: #504945; --fg: #ebdbb2;
       --dim: #a89984; --accent: #fabd2f; --on-accent: #282828; --red: #fb4934; --green: #b8bb26; --blue: #83a598; }
-    :host([data-theme=light]) { --bg: #fbf1c7; --bg0: #f9f5d7; --bg1: #ebdbb2; --bg2: #d5c4a1; --fg: #3c3836;
-      --dim: #7c6f64; --accent: #b57614; --on-accent: #fbf1c7; --red: #9d0006; --green: #79740e; --blue: #076678; }
-    * { box-sizing: border-box; font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; font: 13px/1.35 var(--ocl-font-ui, system-ui, sans-serif); }
     .bar, .pop, .toast { position: fixed; z-index: 2147483647; background: var(--bg); color: var(--fg);
-      border: 1px solid var(--bg2); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
-    .bar { right: 16px; bottom: 16px; display: flex; gap: 6px; align-items: center; padding: 6px 8px; }
+      border: 1px solid var(--bg2); border-radius: var(--ocl-radius, 8px); box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+    .bar { right: 16px; bottom: 16px; display: flex; gap: 6px; align-items: center; padding: calc(6px * var(--ocl-space, 1)) calc(8px * var(--ocl-space, 1)); }
     .bar .label { color: var(--accent); font-weight: 600; margin-right: 4px; }
     .sw { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
     .sw.on { border-color: var(--fg); }
-    .sw[data-c=yellow] { background: #fabd2f; } .sw[data-c=orange] { background: #fe8019; }
-    .sw[data-c=green] { background: #b8bb26; } .sw[data-c=aqua] { background: #8ec07c; }
-    .sw[data-c=blue] { background: #83a598; } .sw[data-c=purple] { background: #d3869b; }
-    button.t { background: var(--bg1); color: var(--fg); border: 0; border-radius: 5px; padding: 4px 9px; cursor: pointer; }
+    .sw[data-c=yellow] { background: var(--ocl-hl-yellow, #fabd2f); } .sw[data-c=orange] { background: var(--ocl-hl-orange, #fe8019); }
+    .sw[data-c=green] { background: var(--ocl-hl-green, #b8bb26); } .sw[data-c=aqua] { background: var(--ocl-hl-aqua, #8ec07c); }
+    .sw[data-c=blue] { background: var(--ocl-hl-blue, #83a598); } .sw[data-c=purple] { background: var(--ocl-hl-purple, #d3869b); }
+    .sw[data-c=red] { background: var(--ocl-hl-red, #fb4934); }
+    button.t { background: var(--bg1); color: var(--fg); border: 0; border-radius: var(--ocl-radius-sm, 5px); padding: 4px 9px; cursor: pointer; }
     button.t:hover { background: var(--accent); color: var(--on-accent); }
-    button.danger:hover { background: var(--red); color: var(--bg); }
-    .pop { width: 300px; padding: 10px; }
+    button.danger:hover { background: var(--red); color: var(--on-accent); }
+    .pop { width: 300px; padding: calc(10px * var(--ocl-space, 1)); }
     .pop .q { max-height: 72px; overflow: hidden; color: var(--dim); font-style: italic; margin-bottom: 8px; }
     .pop textarea { width: 100%; min-height: 70px; resize: vertical; background: var(--bg0); color: var(--fg);
-      border: 1px solid var(--bg2); border-radius: 5px; padding: 6px; outline: none; }
+      border: 1px solid var(--bg2); border-radius: var(--ocl-radius-sm, 5px); padding: 6px; outline: none; }
     .pop textarea:focus { border-color: var(--blue); }
     .row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
     .grow { flex: 1; }
-    .toast { left: 50%; transform: translateX(-50%); top: 16px; padding: 8px 14px; }
+    .toast { left: 50%; transform: translateX(-50%); top: 16px; padding: calc(8px * var(--ocl-space, 1)) calc(14px * var(--ocl-space, 1)); }
     .toast.err { border-color: var(--red); } .toast.ok { border-color: var(--green); } .toast.warn { border-color: var(--accent); }
     .hidden { display: none !important; }
-    .wk { left: 50%; bottom: 18px; transform: translateX(-50%); width: min(720px, calc(100vw - 32px)); padding: 10px 14px 8px;
+    .wk { left: 50%; bottom: 18px; transform: translateX(-50%); width: min(720px, calc(100vw - 32px)); padding: calc(10px * var(--ocl-space, 1)) calc(14px * var(--ocl-space, 1)) calc(8px * var(--ocl-space, 1));
       position: fixed; z-index: 2147483647; background: var(--bg); color: var(--fg); border: 1px solid var(--accent);
-      border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+      border-radius: var(--ocl-radius, 8px); box-shadow: 0 6px 24px rgba(0,0,0,.45); }
     .wk .hd { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
     .wk .hd b { color: var(--accent); } .wk .hd .tp { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .wk .hd .st { margin-left: auto; color: var(--dim); white-space: nowrap; } .wk .hd .st.busy { color: var(--red); }
     .wk .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 14px; }
-    .wk .k { display: flex; gap: 8px; } .wk kbd { color: var(--accent); font-family: ui-monospace, monospace; min-width: 1.4em; font-weight: 700; }
+    .wk .k { display: flex; gap: 8px; } .wk kbd { color: var(--accent); font-family: var(--ocl-font-mono, ui-monospace, monospace); min-width: 1.4em; font-weight: 700; }
     .wk .grp { color: var(--dim); grid-column: 1 / -1; margin-top: 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
     .wk .ft { color: var(--dim); font-size: 11px; margin-top: 6px; }
-    .wk input { width: 100%; background: var(--bg0); color: var(--fg); border: 1px solid var(--blue); border-radius: 5px; padding: 6px 8px; outline: none;
-      font-family: ui-monospace, monospace; }
+    .wk input { width: 100%; background: var(--bg0); color: var(--fg); border: 1px solid var(--blue); border-radius: var(--ocl-radius-sm, 5px); padding: 6px 8px; outline: none;
+      font-family: var(--ocl-font-mono, ui-monospace, monospace); }
     .wk ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow: auto; }
-    .wk li { padding: 3px 8px; border-radius: 4px; display: flex; gap: 8px; } .wk li .key { color: var(--accent); font-family: ui-monospace, monospace; }
+    .wk li { padding: 3px 8px; border-radius: var(--ocl-radius-sm, 5px); display: flex; gap: 8px; } .wk li .key { color: var(--accent); font-family: var(--ocl-font-mono, ui-monospace, monospace); }
     .wk li .tg { color: var(--dim); margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
     .wk li.on { background: var(--bg1); outline: 1px solid var(--accent); }
-    .wk pre { margin: 0; max-height: 55vh; overflow: auto; white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; background: var(--bg0);
-      padding: 8px; border-radius: 5px; }
+    .wk pre { margin: 0; max-height: 55vh; overflow: auto; white-space: pre-wrap; font: 12px/1.4 var(--ocl-font-mono, ui-monospace, monospace); background: var(--bg0);
+      padding: 8px; border-radius: var(--ocl-radius-sm, 5px); }
     .wk .sw { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; }
     .wk li.q { align-items: center; flex-wrap: wrap; } .wk li.q .ti { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .wk li.q .why { color: var(--dim); font-size: 11px; flex-basis: 100%; } .wk li.q .why.bad { color: var(--red); }
-    .wk li.q button { background: var(--bg1); color: var(--fg); border: 0; border-radius: 5px; padding: 3px 9px; cursor: pointer; }
-    .wk li.q button:hover { background: var(--accent); color: var(--on-accent); } .wk li.q button.x:hover { background: var(--red); color: var(--bg); }
-    .wk .hd button { background: var(--bg1); color: var(--fg); border: 0; border-radius: 5px; padding: 3px 9px; cursor: pointer; }
+    .wk li.q button { background: var(--bg1); color: var(--fg); border: 0; border-radius: var(--ocl-radius-sm, 5px); padding: 3px 9px; cursor: pointer; }
+    .wk li.q button:hover { background: var(--accent); color: var(--on-accent); } .wk li.q button.x:hover { background: var(--red); color: var(--on-accent); }
+    .wk .hd button { background: var(--bg1); color: var(--fg); border: 0; border-radius: var(--ocl-radius-sm, 5px); padding: 3px 9px; cursor: pointer; }
     .wk .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px; }
     .wk .chip { background: var(--bg1); border-radius: 999px; padding: 2px 8px; display: inline-flex; gap: 6px; align-items: center; }
     .wk .chip button { border: 0; background: none; color: var(--dim); cursor: pointer; padding: 0 2px; font: inherit; }
     .wk .chip button:hover { color: var(--red); }
     .wk .hint { color: var(--dim); font-size: 11px; margin-top: 4px; }
     .wk .fl { display: grid; gap: 4px; margin-top: 4px; } .wk .fl label { color: var(--dim); font-size: 11px; margin-top: 4px; }
-    .wk select { width: 100%; background: var(--bg0); color: var(--fg); border: 1px solid var(--blue); border-radius: 5px; padding: 6px 8px; font: inherit; }
+    .wk select { width: 100%; background: var(--bg0); color: var(--fg); border: 1px solid var(--blue); border-radius: var(--ocl-radius-sm, 5px); padding: 6px 8px; font: inherit; }
     .wk .btns { display: flex; gap: 8px; margin-top: 8px; }
-    .wk .btns button { background: var(--bg1); color: var(--fg); border: 0; border-radius: 5px; padding: 6px 14px; cursor: pointer; font: inherit; }
+    .wk .btns button { background: var(--bg1); color: var(--fg); border: 0; border-radius: var(--ocl-radius-sm, 5px); padding: 6px 14px; cursor: pointer; font: inherit; }
     .wk .btns button.go { background: var(--accent); color: var(--on-accent); font-weight: 700; }
     @media (pointer: coarse) {
       .wk .btns button, .wk select { min-height: 44px; font-size: 16px; } .wk .btns { flex-wrap: wrap; } .wk .btns button { flex: 1 1 30%; }
@@ -423,26 +424,37 @@
       .wk .chip button { min-width: 44px; min-height: 44px; }
     }`;
 
-  function applyTheme(host) {
-    const set = (t) => {
-      const light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
-      host.dataset.theme = light ? 'light' : 'dark';
-    };
-    set('auto');
-    try {
-      chrome.storage.local.get('settings').then(g => set(((g && g.settings) || {}).theme || 'auto')).catch(() => {});
-      chrome.storage.onChanged.addListener((ch) => { if (ch.settings) set(((ch.settings.newValue) || {}).theme || 'auto'); });
-    } catch (_) { /* extension reloaded */ }
+  // ---------------------------------------------------------------- theme (theme.js: OclTheme)
+  // The page surface's theme paints (a) the UI host (custom properties + the theme's CSS snippet), and (b) the marks
+  // on the page: --ocl-hl-* on <html> through CSSOM (CSP-safe), only once a mark exists so untouched pages stay untouched.
+  let themeRaw = {}, uiHost = null, uiCustom = null, marksOn = false;
+  const lightPref = () => matchMedia('(prefers-color-scheme: light)').matches;
+  function paintTheme() {
+    if (typeof OclTheme === 'undefined') return;
+    const res = OclTheme.resolve(themeRaw, 'page', lightPref());
+    if (uiHost) {
+      OclTheme.apply(uiHost, res);
+      if (uiCustom) uiCustom.textContent = OclTheme.sanitizeCss(res.css, 'shadow').css;
+    }
+    if (marksOn) OclTheme.applyMarks(document.documentElement, res.theme, res.mode);
   }
+  function markTheme() { if (!marksOn) { marksOn = true; paintTheme(); } }
+  try {
+    chrome.storage.local.get('settings').then(g => { themeRaw = (g && g.settings) || {}; paintTheme(); }).catch(() => {});
+    chrome.storage.onChanged.addListener((ch) => { if (ch.settings) { themeRaw = ch.settings.newValue || {}; paintTheme(); } });
+    matchMedia('(prefers-color-scheme: light)').addEventListener('change', paintTheme);
+  } catch (_) { /* extension reloaded */ }
 
   function ensureUI() {
     if (ui) return ui;
     const host = document.createElement('org-clipper-ui');
     const root = host.attachShadow({ mode: 'closed' });
-    applyTheme(host);
+    uiHost = host;
     const style = document.createElement('style');
     style.textContent = CSS_UI;
-    root.appendChild(style);
+    uiCustom = document.createElement('style');
+    root.append(style, uiCustom);
+    paintTheme();
     const markup = `
       <div class="bar hidden" part="bar"><span class="label">Highlighter</span>
         ${COLORS.map(c => `<button class="sw" data-c="${c}" title="${c}"></button>`).join('')}
@@ -1237,7 +1249,17 @@
       buttons: [...ui.wk.querySelectorAll('button')].map(b => ({ text: b.textContent, rect: b.getBoundingClientRect().toJSON() })),
       items: [...ui.wk.querySelectorAll('li.q')].map(l => l.querySelector('.ti').textContent),
       inputs: [...ui.wk.querySelectorAll('input, select')].map(i => i.value) } : null,
-    _toast: () => (ui && !ui.tst.classList.contains('hidden')) ? { text: ui.tst.textContent, kind: ui.tst.className } : null };
+    _toast: () => (ui && !ui.tst.classList.contains('hidden')) ? { text: ui.tst.textContent, kind: ui.tst.className } : null,
+    // test hook: what the page surface's theme painted (the UI is in a closed shadow root)
+    _theme: () => {
+      const cs = (e) => getComputedStyle(e);
+      const mk = document.querySelector('mark.org-clipper-hl');
+      return { ui: ui ? { id: ui.host.dataset.oclThemeId, mode: ui.host.dataset.theme, bar: cs(ui.bar).backgroundColor, barBorder: cs(ui.bar).borderTopLeftRadius,
+          wk: cs(ui.wk).backgroundColor, tst: cs(ui.tst).backgroundColor, fg: cs(ui.bar).color, swYellow: cs(ui.bar.querySelector('.sw[data-c=yellow]')).backgroundColor,
+          custom: ui.root.querySelectorAll('style')[1].textContent } : null,
+        root: { yellow: document.documentElement.style.getPropertyValue('--ocl-hl-yellow'), line: document.documentElement.style.getPropertyValue('--ocl-hl-line') },
+        mark: mk ? { bg: cs(mk).backgroundColor, line: cs(mk).textDecorationLine, color: mk.dataset.oclColor } : null };
+    } };
 
   load().then(() => {
     // late-rendering pages: try again for highlights that were not found yet

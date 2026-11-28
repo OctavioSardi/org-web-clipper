@@ -1,13 +1,18 @@
-/* gruvbox accents; translucent so the page text stays readable on light and dark pages */
-mark.org-clipper-hl { color: inherit; border-radius: 2px; padding: 0 1px; cursor: pointer;
+/* Marks on the page. The colours come from the theme (Options -> Appearance): highlighter.js sets the
+   --ocl-hl-* custom properties on <html> (CSSOM, so page CSPs cannot block it); the fallbacks are Gruvbox.
+   --ocl-hl-NAME is the solid colour, --ocl-hl-NAME-bg the fill (transparent in "underline" style). */
+mark.org-clipper-hl { --c: var(--ocl-hl-yellow, #fabd2f); --f: var(--ocl-hl-yellow-bg, rgba(250, 189, 47, .42));
+  color: inherit; background: var(--f); border-radius: 2px; padding: 0 1px; cursor: pointer;
+  text-decoration-line: var(--ocl-hl-line, none); text-decoration-color: var(--c); text-decoration-thickness: var(--ocl-hl-line-w, 2px);
+  text-underline-offset: 3px; text-decoration-skip-ink: none;
   box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-mark.org-clipper-hl[data-ocl-color="yellow"] { background: rgba(250, 189, 47, .45); }
-mark.org-clipper-hl[data-ocl-color="orange"] { background: rgba(254, 128, 25, .38); }
-mark.org-clipper-hl[data-ocl-color="green"]  { background: rgba(184, 187, 38, .42); }
-mark.org-clipper-hl[data-ocl-color="aqua"]   { background: rgba(142, 192, 124, .42); }
-mark.org-clipper-hl[data-ocl-color="blue"]   { background: rgba(131, 165, 152, .45); }
+mark.org-clipper-hl[data-ocl-color="yellow"] { --c: var(--ocl-hl-yellow, #fabd2f); --f: var(--ocl-hl-yellow-bg, rgba(250, 189, 47, .42)); }
+mark.org-clipper-hl[data-ocl-color="orange"] { --c: var(--ocl-hl-orange, #fe8019); --f: var(--ocl-hl-orange-bg, rgba(254, 128, 25, .42)); }
+mark.org-clipper-hl[data-ocl-color="green"]  { --c: var(--ocl-hl-green, #b8bb26); --f: var(--ocl-hl-green-bg, rgba(184, 187, 38, .42)); }
+mark.org-clipper-hl[data-ocl-color="aqua"]   { --c: var(--ocl-hl-aqua, #8ec07c); --f: var(--ocl-hl-aqua-bg, rgba(142, 192, 124, .42)); }
+mark.org-clipper-hl[data-ocl-color="blue"]   { --c: var(--ocl-hl-blue, #83a598); --f: var(--ocl-hl-blue-bg, rgba(131, 165, 152, .42)); }
 mark.org-clipper-hl[data-ocl-color="purple"],
-mark.org-clipper-hl[data-ocl-color="pink"]   { background: rgba(211, 134, 155, .42); }
-mark.org-clipper-hl[data-ocl-color="red"]    { background: rgba(251, 73, 52, .35); }
-mark.org-clipper-hl[title]:not([title=""]) { border-bottom: 2px dotted rgba(60, 56, 54, .55); }
+mark.org-clipper-hl[data-ocl-color="pink"]   { --c: var(--ocl-hl-purple, #d3869b); --f: var(--ocl-hl-purple-bg, rgba(211, 134, 155, .42)); }
+mark.org-clipper-hl[data-ocl-color="red"]    { --c: var(--ocl-hl-red, #fb4934); --f: var(--ocl-hl-red-bg, rgba(251, 73, 52, .42)); }
+mark.org-clipper-hl[title]:not([title=""]) { border-bottom: 2px dotted var(--ocl-hl-note, rgba(60, 56, 54, .55)); }
 html.org-clipper-hl-mode, html.org-clipper-hl-mode * { cursor: text; }
