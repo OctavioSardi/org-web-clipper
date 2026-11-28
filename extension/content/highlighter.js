@@ -362,7 +362,26 @@
     .grow { flex: 1; }
     .toast { left: 50%; transform: translateX(-50%); top: 16px; padding: 8px 14px; }
     .toast.err { border-color: var(--red); } .toast.ok { border-color: var(--green); }
-    .hidden { display: none !important; }`;
+    .hidden { display: none !important; }
+    .wk { left: 50%; bottom: 18px; transform: translateX(-50%); width: min(720px, calc(100vw - 32px)); padding: 10px 14px 8px;
+      position: fixed; z-index: 2147483647; background: var(--bg); color: var(--fg); border: 1px solid var(--accent);
+      border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+    .wk .hd { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
+    .wk .hd b { color: var(--accent); } .wk .hd .tp { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wk .hd .st { margin-left: auto; color: var(--dim); white-space: nowrap; } .wk .hd .st.busy { color: var(--red); }
+    .wk .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 14px; }
+    .wk .k { display: flex; gap: 8px; } .wk kbd { color: var(--accent); font-family: ui-monospace, monospace; min-width: 1.4em; font-weight: 700; }
+    .wk .grp { color: var(--dim); grid-column: 1 / -1; margin-top: 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+    .wk .ft { color: var(--dim); font-size: 11px; margin-top: 6px; }
+    .wk input { width: 100%; background: var(--bg0); color: var(--fg); border: 1px solid var(--blue); border-radius: 5px; padding: 6px 8px; outline: none;
+      font-family: ui-monospace, monospace; }
+    .wk ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow: auto; }
+    .wk li { padding: 3px 8px; border-radius: 4px; display: flex; gap: 8px; } .wk li .key { color: var(--accent); font-family: ui-monospace, monospace; }
+    .wk li .tg { color: var(--dim); margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
+    .wk li.on { background: var(--bg1); outline: 1px solid var(--accent); }
+    .wk pre { margin: 0; max-height: 55vh; overflow: auto; white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; background: var(--bg0);
+      padding: 8px; border-radius: 5px; }
+    .wk .sw { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; }`;
 
   function applyTheme(host) {
     const set = (t) => {
@@ -394,7 +413,8 @@
         <textarea placeholder="Annotation (saved with the highlight)"></textarea>
         <div class="row"><button class="t danger" data-a="del">Delete</button><span class="grow"></span>
           <button class="t" data-a="cancel">Close</button><button class="t" data-a="save">Save</button></div></div>
-      <div class="toast hidden"></div>`;
+      <div class="toast hidden" role="status" aria-live="polite"></div>
+      <div class="wk hidden" role="dialog" aria-label="Org Clipper keys"></div>`;
     // parsed in an inert document (static markup), then adopted into the shadow root
     root.append(...new DOMParser().parseFromString(markup, 'text/html').body.childNodes);
     (document.body || document.documentElement).appendChild(host);
@@ -419,7 +439,9 @@
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) pop.querySelector('[data-a=save]').click();
       if (e.key === 'Escape') closeEditor();
     });
-    ui = { host, root, bar, pop, tst };
+    const wk = root.querySelector('.wk');
+    wk.addEventListener('mousedown', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+    ui = { host, root, bar, pop, tst, wk };
     return ui;
   }
 
@@ -467,6 +489,271 @@
     renderBar();
   }
 
+  // ---------------------------------------------------------------- keyboard
+  // Nothing here reacts to plain keys unless the leader overlay is open or the
+  // highlighter is on, and never while focus is in something you type into.
+  let keySettings = { leader: 'Alt+Shift+Space', keymap: {} };
+  let leaderCombo = null, keymap = {}, keyByChar = {};
+  let wkMode = null; // null | 'menu' | 'pick' | 'preview'
+  let wkState = { templates: [], active: '', text: '', state: '' };
+  let pickSel = 0, pickList = [];
+
+  const KM_DEFAULTS = { toggle_highlighter: 'h', highlight_selection: 'y', annotate: 'a', delete_highlight: 'd',
+    clip_full: 'f', clip_selection: 's', clip_link: 'l', clip_highlights: 'H', next_template: 't', prev_template: 'T',
+    pick_template: '/', pin_template: 'P', clip: 'c', preview: 'p', options: 'o', open_popup: 'O' };
+  const KM_LABELS = { toggle_highlighter: 'highlighter on/off', highlight_selection: 'highlight selection',
+    annotate: 'annotate last highlight', delete_highlight: 'delete hovered / last', clip_full: 'full page',
+    clip_selection: 'selection', clip_link: 'link only', clip_highlights: 'highlights only', next_template: 'next template',
+    prev_template: 'previous template', pick_template: 'pick template…', pin_template: 'pin to this site',
+    clip: 'clip (template settings)', preview: 'preview Org', options: 'options', open_popup: 'popup' };
+  const HL_ACTIONS = ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight'];
+  const GROUPS = [['Highlight', ['toggle_highlighter', 'highlight_selection', 'annotate', 'delete_highlight']],
+    ['Clip as', ['clip_full', 'clip_selection', 'clip_link', 'clip_highlights', 'clip']],
+    ['Template', ['next_template', 'prev_template', 'pick_template', 'pin_template']],
+    ['Other', ['preview', 'options', 'open_popup']]];
+
+  function parseCombo(str) {
+    const c = { ctrl: false, alt: false, shift: false, meta: false, key: '' };
+    for (const p of String(str || '').split('+').map(x => x.trim()).filter(Boolean)) {
+      const l = p.toLowerCase();
+      if (l === 'ctrl' || l === 'control') c.ctrl = true; else if (l === 'alt' || l === 'option') c.alt = true;
+      else if (l === 'shift') c.shift = true; else if (l === 'meta' || l === 'cmd' || l === 'super') c.meta = true;
+      else c.key = p.length === 1 ? p.toUpperCase() : (l === 'space' ? 'Space' : p);
+    }
+    return c.key && (c.ctrl || c.alt || c.meta) ? c : null;
+  }
+  function keyName(e) {
+    const c = e.code || '';
+    if (/^Key[A-Z]$/.test(c)) return c.slice(3);
+    if (/^Digit\d$/.test(c)) return c.slice(5);
+    if (c === 'Space' || e.key === ' ') return 'Space';
+    return e.key && e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  }
+  function comboMatches(e, c) {
+    return !!c && e.ctrlKey === c.ctrl && e.altKey === c.alt && e.shiftKey === c.shift && e.metaKey === c.meta && keyName(e) === c.key;
+  }
+  function isTyping(el) {
+    for (let n = el; n; n = n.parentNode || n.host) {
+      if (n.nodeType !== 1) continue;
+      if (n.isContentEditable) return true;
+      const t = n.tagName.toLowerCase();
+      if (t === 'textarea' || t === 'select') return true;
+      if (t === 'input' && !/^(button|checkbox|radio|submit|reset|range|color|file|image)$/i.test(n.type || '')) return true;
+      if (n.getAttribute('role') === 'textbox') return true;
+    }
+    return false;
+  }
+  function applyKeySettings(st) {
+    keySettings = { leader: (st && st.leader) || 'Alt+Shift+Space', keymap: (st && st.keymap) || {} };
+    leaderCombo = parseCombo(keySettings.leader);
+    keymap = { ...KM_DEFAULTS };
+    for (const [a, k] of Object.entries(keySettings.keymap)) if (a in keymap && typeof k === 'string' && k.length === 1) keymap[a] = k;
+    keyByChar = {};
+    for (const [a, k] of Object.entries(keymap)) keyByChar[k] = a;
+  }
+  applyKeySettings();
+  try {
+    chrome.storage.local.get('settings').then(g => applyKeySettings(g && g.settings)).catch(() => {});
+    chrome.storage.onChanged.addListener(ch => { if (ch.settings) applyKeySettings(ch.settings.newValue); });
+  } catch (_) { /* extension reloaded */ }
+
+  function bg(action, arg) {
+    return new Promise(res => {
+      try { chrome.runtime.sendMessage({ type: 'leader', action, arg }, r => res(r || { ok: false, error: (chrome.runtime.lastError || {}).message || 'no answer' })); }
+      catch (e) { res({ ok: false, error: 'Extension was reloaded: refresh the page' }); }
+    });
+  }
+
+  function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+
+  function stateLine() {
+    const st = wkState.state;
+    if (st === 'busy') return ['busy', 'Emacs busy (a prompt is open?) · cached list'];
+    if (st === 'offline') return ['busy', 'server offline · cached list'];
+    if (st === 'error') return ['busy', 'server error · cached list'];
+    return ['', ''];
+  }
+
+  function renderMenu() {
+    const u = ensureUI(); const wk = u.wk;
+    wk.replaceChildren();
+    const hd = el('div', 'hd'); hd.append(el('b', '', 'Org Clipper'));
+    hd.append(el('span', 'tp', wkState.text || 'Loading templates…'));
+    const [cls, txt] = stateLine(); hd.append(el('span', 'st ' + cls, txt || (mode ? 'highlighter on' : '')));
+    wk.append(hd);
+    const grid = el('div', 'grid');
+    for (const [g, acts] of GROUPS) {
+      grid.append(el('div', 'grp', g));
+      for (const a of acts) {
+        const r = el('div', 'k'); r.append(el('kbd', '', keymap[a]), el('span', '', KM_LABELS[a])); grid.append(r);
+      }
+      if (g === 'Highlight') {
+        const r = el('div', 'k'); r.append(el('kbd', '', '1-6'));
+        const sp = el('span', '', 'colour ');
+        COLORS.forEach((c, i) => { const w = el('span', 'sw'); w.dataset.c = c; w.style.border = c === color ? '2px solid currentColor' : ''; w.title = (i + 1) + ' ' + c; sp.append(w); });
+        r.append(sp); grid.append(r);
+      }
+    }
+    wk.append(grid);
+    wk.append(el('div', 'ft', `Esc close · t/T keep the menu open · leader ${keySettings.leader} (or the browser shortcut Alt+Shift+L)`));
+  }
+
+  function renderPick(query) {
+    const u = ensureUI(); const wk = u.wk;
+    let input = wk.querySelector('input');
+    if (!input) {
+      wk.replaceChildren();
+      const hd = el('div', 'hd'); hd.append(el('b', '', 'Pick a template'), el('span', 'tp', (wkState.text || '').replace(/^Template: /, 'now: ')));
+      wk.append(hd);
+      input = el('input'); input.placeholder = 'type to filter · ↑↓ / C-n C-p · Enter pick · Esc back';
+      input.spellcheck = false;
+      input.addEventListener('input', () => { pickSel = 0; renderPick(input.value); });
+      input.addEventListener('keydown', onPickKey);
+      wk.append(input, el('ul'));
+      setTimeout(() => input.focus(), 0);
+    }
+    pickList = fuzzy(query || '', wkState.templates);
+    const ul = wk.querySelector('ul'); ul.replaceChildren();
+    pickList.forEach((t, i) => {
+      const li = el('li', i === pickSel ? 'on' : '');
+      li.append(el('span', 'key', t.key), el('span', '', t.label + (t.key === wkState.active ? '  ●' : '')), el('span', 'tg', t.target || ''));
+      li.addEventListener('click', () => pick(t.key));
+      ul.append(li);
+    });
+    if (!pickList.length) ul.append(el('li', '', wkState.templates.length ? 'no match' : 'no templates (is Emacs answering?)'));
+    const on = ul.querySelector('li.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+  }
+
+  function fuzzyScore(q, t) {
+    q = q.toLowerCase(); t = t.toLowerCase();
+    let score = 0, ti = 0, run = 0;
+    for (const ch of q) {
+      if (ch === ' ') continue;
+      const at = t.indexOf(ch, ti); if (at < 0) return -1;
+      run = at === ti ? run + 1 : 1;
+      score += 1 + run * 2 + (at === 0 || /[\s\[(\-_/.]/.test(t[at - 1]) ? 6 : 0) - Math.min(at - ti, 10) * 0.2;
+      ti = at + 1;
+    }
+    return score - t.length * 0.01;
+  }
+  function fuzzy(q, list) {
+    if (!q) return list.slice();
+    return list.map(t => { const k = fuzzyScore(q, t.key); return { t, s: Math.max(fuzzyScore(q, `${t.label} [${t.key}]`), k < 0 ? -1 : k + 5) }; })
+      .filter(x => x.s >= 0).sort((a, b) => b.s - a.s).map(x => x.t);
+  }
+
+  function onPickKey(e) {
+    e.stopPropagation();
+    const down = e.key === 'ArrowDown' || (e.ctrlKey && (e.key === 'n' || e.key === 'j'));
+    const up = e.key === 'ArrowUp' || (e.ctrlKey && (e.key === 'p' || e.key === 'k'));
+    if (down || up) { e.preventDefault(); pickSel = Math.max(0, Math.min(pickList.length - 1, pickSel + (down ? 1 : -1))); renderPick(e.target.value); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (pickList[pickSel]) pick(pickList[pickSel].key); }
+    else if (e.key === 'Escape' || (e.ctrlKey && e.key === 'g')) { e.preventDefault(); openLeader(); }
+  }
+
+  async function pick(key) {
+    const r = await bg('set_template', key);
+    closeLeader();
+    toast(r.ok ? r.text : r.error, r.ok ? '' : 'err');
+  }
+
+  async function openLeader() {
+    const u = ensureUI();
+    wkMode = 'menu';
+    u.wk.classList.remove('hidden');
+    renderMenu();
+    const r = await bg('state');
+    if (wkMode !== 'menu') return;
+    if (r && r.ok) wkState = { templates: r.templates || [], active: r.active, text: r.text, state: r.state };
+    else wkState = { ...wkState, text: (r && r.error) || 'no answer', state: 'offline' };
+    renderMenu();
+  }
+
+  function closeLeader() {
+    wkMode = null;
+    if (ui) { ui.wk.classList.add('hidden'); ui.wk.replaceChildren(); }
+  }
+
+  function hoveredOrLast() {
+    const hov = document.querySelectorAll(`mark.${MARK_CLASS}:hover`);
+    const m = hov[hov.length - 1];
+    if (m) return m.dataset.oclId;
+    const last = highlights.slice().sort((a, b) => String(a.created || '').localeCompare(String(b.created || ''))).pop();
+    return last && last.id;
+  }
+
+  async function runAction(a) {
+    switch (a) {
+      case 'toggle_highlighter': setMode(!mode); toast(mode ? 'Highlighter on: select text · y highlight · 1-6 colour · Esc off' : 'Highlighter off'); return;
+      case 'highlight_selection': { const h = highlightSelection(); if (h) toast(`Highlighted (${color})`, 'ok'); return; }
+      case 'annotate': { const id = hoveredOrLast(); if (id) openEditor(id); else toast('No highlights yet', 'err'); return; }
+      case 'delete_highlight': {
+        const id = hoveredOrLast(); if (!id) { toast('No highlights to delete', 'err'); return; }
+        const h = highlights.find(x => x.id === id); remove(id);
+        toast(`Deleted highlight “${((h && h.text) || '').slice(0, 50)}”`); return;
+      }
+      case 'next_template': case 'prev_template': {
+        const r = await bg(a);
+        if (r.ok) { wkState.active = r.active; wkState.text = r.text; }
+        toast(r.ok ? r.text : r.error, r.ok ? '' : 'err');
+        return;
+      }
+      case 'pick_template': wkMode = 'pick'; pickSel = 0; ensureUI().wk.replaceChildren(); renderPick('');
+        if (!wkState.templates.length) { const r = await bg('state'); if (r.ok) { wkState = { templates: r.templates, active: r.active, text: r.text, state: r.state }; renderPick(''); } }
+        return;
+      case 'preview': {
+        wkMode = 'preview';
+        const wk = ensureUI().wk; wk.classList.remove('hidden'); wk.replaceChildren(el('div', 'hd', 'Preview… (Esc closes)'));
+        const r = await bg('preview');
+        if (wkMode !== 'preview') return;
+        const hd = el('div', 'hd'); hd.append(el('b', '', 'Preview'), el('span', 'tp', wkState.text || ''), el('span', 'st', 'Esc close · c clip'));
+        const pre = el('pre', '', r.ok ? r.text : 'Error: ' + r.error);
+        wk.replaceChildren(hd, pre);
+        return;
+      }
+      default: {
+        const r = await bg(a);
+        if (!r.ok && r.error && !/^clip/.test(a)) toast(r.error, 'err');
+        else if (r.ok && r.text) toast(r.text, 'ok');
+      }
+    }
+  }
+
+  const STAY_OPEN = new Set(['next_template', 'prev_template']);
+
+  function onLeaderKey(e) {
+    const k = e.key;
+    if (k === 'Shift' || k === 'Control' || k === 'Alt' || k === 'Meta') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (k === 'Escape' || (e.ctrlKey && k === 'g')) { closeLeader(); return; }
+    if (wkMode === 'preview') { if (k === keymap.clip) { closeLeader(); runAction('clip'); } else closeLeader(); return; }
+    if (/^[1-6]$/.test(k) && !e.ctrlKey && !e.altKey) { color = COLORS[+k - 1]; renderBar(); renderMenu(); toast('Colour: ' + color); return; }
+    const a = !e.ctrlKey && !e.altKey && !e.metaKey && keyByChar[k];
+    if (!a) { toast(`${k === ' ' ? 'Space' : k} is not bound (Esc closes)`, 'err'); return; }
+    if (STAY_OPEN.has(a)) { runAction(a).then(() => { if (wkMode === 'menu') renderMenu(); }); return; }
+    if (a !== 'pick_template' && a !== 'preview') closeLeader();
+    runAction(a);
+  }
+
+  window.addEventListener('keydown', e => {
+    if (!e.isTrusted) return;
+    const inUI = ui && e.composedPath().includes(ui.host);
+    if (comboMatches(e, leaderCombo)) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (wkMode) closeLeader(); else openLeader();
+      return;
+    }
+    if (wkMode === 'pick') return; // the picker input handles its own keys
+    if (wkMode) { onLeaderKey(e); return; }
+    if (!mode || inUI || isTyping(e.target) || isTyping(document.activeElement)) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+    // highlighter mode: the highlight keys work without the leader
+    if (e.key === 'Escape') { if (ui && !ui.pop.classList.contains('hidden')) return; e.preventDefault(); setMode(false); toast('Highlighter off'); return; }
+    if (/^[1-6]$/.test(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); color = COLORS[+e.key - 1]; renderBar(); toast('Colour: ' + color); return; }
+    const a = keyByChar[e.key];
+    if (a && HL_ACTIONS.includes(a)) { e.preventDefault(); e.stopImmediatePropagation(); runAction(a); }
+  }, true);
+
   // ---------------------------------------------------------------- events
   document.addEventListener('mouseup', e => {
     if (!mode || e.button !== 0) return;
@@ -504,12 +791,15 @@
       case 'ocl:clear': clearAll(); reply({ ok: true }); break;
       case 'ocl:edit': openEditor(msg.id); reply({ ok: true }); break;
       case 'ocl:toast': toast(msg.text, msg.kind || ''); reply({ ok: true }); break;
+      case 'ocl:leader': if (wkMode) closeLeader(); else openLeader(); reply({ ok: true }); break;
+      case 'ocl:keystate': reply({ wkMode, mode, color, leader: keySettings.leader }); break;
       default: return false;
     }
     return false;
   });
 
-  window.__orgClipperHL = { exportHighlights, highlightSelection, setMode, toast, count: () => highlights.length, pageKey };
+  window.__orgClipperHL = { exportHighlights, highlightSelection, setMode, toast, count: () => highlights.length, pageKey,
+    keys: () => ({ wkMode, mode, color, active: wkState.active, text: wkState.text }) };
 
   load().then(() => {
     // late-rendering pages: try again for highlights that were not found yet

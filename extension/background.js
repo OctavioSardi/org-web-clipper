@@ -52,26 +52,79 @@ function buildClip(page, { template, title, tags, note, options, destination, in
   if (destination && (destination.type === 'file' || destination.type === 'directory')) clip.destination = destination;
   if (o.include_content === 'full') clip.content_html = page.content_html;
   if (o.include_content === 'selection') {
-    clip.selection_html = page.selection_html;
-    clip.selection_text = page.selection_text;
-    if (!page.selection_html) clip.content_html = page.content_html; // nothing selected: fall back
+    if (page.selection_html) {
+      clip.selection_html = page.selection_html;
+      clip.selection_text = page.selection_text;
+    } else if ((page.highlights || []).length) {
+      // "selection" with nothing selected but highlights on the page: send the highlights, say so
+      clip.options.include_content = 'none';
+      clip.options.include_highlights = true;
+      clip.highlights = page.highlights;
+      clip.mode = 'highlights';
+      clip.notice = `Nothing selected: clipped your ${page.highlights.length} highlight${page.highlights.length > 1 ? 's' : ''} instead`;
+    } else {
+      throw new Error('Nothing is selected on the page. Select some text (or highlight it), or clip the full page / link only.');
+    }
+  }
+  if (o.include_content === 'highlights') { // leader "H": highlights only
+    if (!(page.highlights || []).length) throw new Error('No highlights on this page yet (turn on the highlighter: Alt+Shift+H).');
+    clip.options.include_content = 'none';
+    clip.options.include_highlights = true;
+    clip.highlights = page.highlights;
+    clip.mode = 'highlights';
   }
   return clip;
 }
 
-async function templates(force) {
+// Templates: always answer quickly. The last good list lives in storage and is
+// returned (flagged stale) whenever the server or Emacs cannot answer, so a
+// blocked Emacs never empties the template list. `state`: ok | busy | offline | error.
+let templatesInflight = null;
+async function templates(force, timeoutMs = 6000) {
   const cached = (await chrome.storage.local.get('templates')).templates;
-  if (cached && !force && Date.now() - cached.at < 30000) return cached.data;
-  const data = await oclFetch('/templates', { timeoutMs: 20000 });
-  if (data.ok) await chrome.storage.local.set({ templates: { at: Date.now(), data } });
-  else if (cached) return { ...cached.data, stale: true, error: data.error };
-  return data;
+  if (cached && !force && Date.now() - cached.at < 30000 && cached.data.state === 'ok') return { ...cached.data, age: Date.now() - cached.at };
+  if (!templatesInflight) {
+    templatesInflight = oclFetch('/templates', { timeoutMs }).finally(() => { templatesInflight = null; });
+  }
+  const data = await templatesInflight;
+  if (data.ok && (data.templates || []).length) {
+    const state = data.cached ? (data.emacs_state === 'busy' ? 'busy' : 'stale') : 'ok';
+    const out = { ...data, state };
+    if (!data.cached) await chrome.storage.local.set({ templates: { at: Date.now(), data: out } });
+    return out;
+  }
+  const state = data.emacs_state === 'busy' ? 'busy' : data.error === 'Server timed out' ? 'stale'
+    : data.status ? 'error' : 'offline';
+  if (cached) return { ...cached.data, ok: true, stale: true, state, error: data.error, hint: data.hint, age: Date.now() - cached.at };
+  return { ...data, ok: false, state };
 }
 
 async function clip(clipBody) {
-  const res = await oclFetch('/clip', { method: 'POST', body: clipBody, timeoutMs: 90000 });
-  if (res.ok) await oclSaveSettings({ lastTemplate: clipBody.template });
+  const res = await oclFetch('/clip', { method: 'POST', body: clipBody, timeoutMs: 45000 });
+  if (res.ok) {
+    await oclSaveSettings({ lastTemplate: clipBody.template });
+    if (clipBody.notice) res.notice = clipBody.notice;
+  }
   return res;
+}
+
+// ---- active template per tab (leader rotation, popup choice) -------------------
+const sessionArea = (chrome.storage.session && chrome.storage.session.get) ? chrome.storage.session : chrome.storage.local;
+async function getActive(tabId) { return (await sessionArea.get('active:' + tabId))['active:' + tabId] || ''; }
+async function setActive(tabId, key) {
+  await sessionArea.set({ ['active:' + tabId]: key });
+  // an unsent popup draft follows the newer choice
+  const d = (await chrome.storage.local.get('draft:' + tabId))['draft:' + tabId];
+  if (d && d.template !== key) await chrome.storage.local.set({ ['draft:' + tabId]: { ...d, template: key, options: undefined } });
+}
+chrome.tabs.onRemoved.addListener(id => { sessionArea.remove('active:' + id).catch(() => {}); });
+
+async function activeTemplate(tab, t) {
+  const list = (t && t.templates) || [];
+  const keys = new Set(list.map(x => x.key));
+  const a = await getActive(tab.id);
+  if (keys.has(a)) return a;
+  return pickTemplate(list, t && t.default, tab.url);
 }
 
 async function notifyTab(tabId, text, kind) {
@@ -97,27 +150,96 @@ async function pickTemplate(list, def, url, forcedMode) {
   return s.quickTemplate || def || (list[0] && list[0].key);
 }
 
-async function quickClip(tab, forcedMode) {
-  if (!tab || RESTRICTED.test(tab.url || '')) return;
+// forcedMode: article | selection | bookmark | highlights (overrides the content option)
+// useActive: the tab's active template (leader keys) instead of a mode-matching one
+async function quickClip(tab, forcedMode, useActive) {
+  if (!tab || RESTRICTED.test(tab.url || '')) return { ok: false, error: 'This page cannot be clipped' };
   const s = await oclSettings();
   try {
     const t = await templates();
     const list = t.templates || [];
-    const key = await pickTemplate(list, t.ok && t.default, tab.url, forcedMode);
+    const key = useActive ? await activeTemplate(tab, t) : await pickTemplate(list, t.ok && t.default, tab.url, forcedMode);
     if (!key) throw new Error(t.error || 'No templates from Emacs');
     const page = await extract(tab.id, { inlineHighlights: s.inlineHighlights });
     const tpl = list.find(x => x.key === key) || {};
     const options = oclTemplateOptions(tpl);
-    if (forcedMode) options.include_content = { article: 'full', selection: 'selection' }[forcedMode] || 'none';
+    if (forcedMode) options.include_content = { article: 'full', selection: 'selection', highlights: 'highlights' }[forcedMode] || 'none';
     else if (page.selection_html && options.include_content === 'full' && tpl.mode === 'selection') options.include_content = 'selection';
-    if (!s.includeHighlights) options.include_highlights = false;
-    await notifyTab(tab.id, 'Clipping to Org…');
-    const res = await clip(buildClip(page, { template: key, tags: options.tags, options, inlineHighlights: s.inlineHighlights }));
+    if (!s.includeHighlights && forcedMode !== 'highlights') options.include_highlights = false;
+    const body = buildClip(page, { template: key, tags: options.tags, options, inlineHighlights: s.inlineHighlights });
+    await notifyTab(tab.id, `Clipping to Org with ${tpl.label || key}…`);
+    const res = await clip(body);
     setBadge(tab.id, res.ok);
-    await notifyTab(tab.id, res.ok ? `Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}` : `Clip failed: ${res.error}`, res.ok ? 'ok' : 'err');
+    await notifyTab(tab.id, res.ok ? `${res.notice ? res.notice + '. ' : ''}Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}`
+      : `Clip failed: ${res.error}`, res.ok ? 'ok' : 'err');
+    return res;
   } catch (e) {
     setBadge(tab.id, false);
     await notifyTab(tab.id, 'Clip failed: ' + e.message, 'err');
+    return { ok: false, error: e.message };
+  }
+}
+
+// ---- leader actions (from the in-page overlay, content/highlighter.js) --------
+async function leader(tab, action, arg) {
+  const t = await templates();
+  const list = t.templates || [];
+  const find = (k) => list.find(x => x.key === k);
+  switch (action) {
+    case 'state': {
+      const key = await activeTemplate(tab, t);
+      return { ok: true, templates: list, active: key, state: t.state, error: t.error, text: oclTemplateToast(find(key)) };
+    }
+    case 'next_template': case 'prev_template': case 'set_template': {
+      if (!list.length) return { ok: false, error: t.error || 'No templates from Emacs' };
+      const cur = await activeTemplate(tab, t);
+      const key = action === 'set_template' ? arg : oclRotate(list, cur, action === 'next_template' ? 1 : -1);
+      if (!find(key)) return { ok: false, error: 'Unknown template ' + key };
+      await setActive(tab.id, key);
+      return { ok: true, active: key, text: oclTemplateToast(find(key)) + (t.stale ? '  (cached list: Emacs not answering)' : '') };
+    }
+    case 'pin_template': {
+      const key = await activeTemplate(tab, t);
+      let h = '';
+      try { h = new URL(tab.url).hostname.replace(/^www\./, ''); } catch (_) { /* no host */ }
+      if (!h || !key) return { ok: false, error: 'Nothing to pin here' };
+      const st = await oclSettings();
+      const rules = (st.siteRules || []).filter(r => r.pattern !== h);
+      rules.unshift({ pattern: h, template: key });
+      await oclSaveSettings({ siteRules: rules });
+      return { ok: true, text: `Pinned ${find(key) ? find(key).label : key} to ${h}` };
+    }
+    case 'clip_full': return quickClip(tab, 'article', true);
+    case 'clip_selection': return quickClip(tab, 'selection', true);
+    case 'clip_link': return quickClip(tab, 'bookmark', true);
+    case 'clip_highlights': return quickClip(tab, 'highlights', true);
+    case 'clip': return quickClip(tab, null, true);
+    case 'preview': {
+      const key = await activeTemplate(tab, t);
+      const tpl = find(key) || {};
+      const s = await oclSettings();
+      const page = await extract(tab.id, { inlineHighlights: s.inlineHighlights });
+      const options = oclTemplateOptions(tpl);
+      if (page.selection_html && options.include_content === 'full' && tpl.mode === 'selection') options.include_content = 'selection';
+      let body;
+      try { body = buildClip(page, { template: key, tags: options.tags, options }); } catch (e) { return { ok: false, error: e.message }; }
+      const res = await oclFetch('/convert', { method: 'POST', body, timeoutMs: 15000 });
+      if (!res.ok) return res;
+      const p = res.payload || {};
+      const parts = [`#+template: ${tpl.label || key} (${key})`, `#+target: ${oclTemplateTarget(tpl) || '?'}`, `* ${p.title || page.title}`, p.url ? `  ${p.url}` : ''];
+      if (body.notice) parts.push('# ' + body.notice);
+      if (p.selection) parts.push(p.selection);
+      if (p.content) parts.push(p.content);
+      if ((p.highlights || []).length) parts.push(p.highlights.map(h => `#+begin_quote\n${h.org}\n#+end_quote${h.note ? '\n- ' + h.note : ''}`).join('\n'));
+      return { ok: true, text: parts.filter(Boolean).join('\n').slice(0, 30000) };
+    }
+    case 'options': chrome.runtime.openOptionsPage(); return { ok: true };
+    case 'open_popup':
+      if (chrome.action.openPopup) {
+        try { await chrome.action.openPopup(); return { ok: true }; } catch (e) { return { ok: false, error: 'Use Alt+Shift+O to open the popup' }; }
+      }
+      return { ok: false, error: 'Use Alt+Shift+O to open the popup' };
+    default: return { ok: false, error: 'unknown action ' + action };
   }
 }
 
@@ -126,6 +248,7 @@ chrome.commands.onCommand.addListener(async (command) => {
   if (!tab || RESTRICTED.test(tab.url || '')) return;
   if (command === 'quick_clip') return quickClip(tab);
   await ensureHighlighter(tab.id).catch(() => {});
+  if (command === 'leader') chrome.tabs.sendMessage(tab.id, { type: 'ocl:leader' }).catch(() => {});
   if (command === 'toggle_highlighter') chrome.tabs.sendMessage(tab.id, { type: 'ocl:toggle' }).catch(() => {});
   if (command === 'highlight_selection') chrome.tabs.sendMessage(tab.id, { type: 'ocl:highlightSelection' }).catch(() => {});
 });
@@ -150,16 +273,23 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   chrome.tabs.sendMessage(tab.id, { type: 'ocl:highlightSelection', askNote: info.menuItemId === 'ocl-hl-note' }).catch(() => {});
 });
 
-chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     switch (msg.type) {
-      case 'templates': return templates(!!msg.force);
+      case 'templates': return templates(!!msg.force, msg.timeoutMs);
+      case 'leader': {
+        const tab = msg.tabId ? await chrome.tabs.get(msg.tabId) : sender.tab;
+        if (!tab) return { ok: false, error: 'no tab' };
+        return leader(tab, msg.action, msg.arg);
+      }
+      case 'getActive': return { ok: true, key: await getActive(msg.tabId) };
+      case 'setActive': await setActive(msg.tabId, msg.key); return { ok: true };
       case 'extract': return { ok: true, page: await extract(msg.tabId, msg.opts || {}) };
       case 'clip': return clip(msg.clip);
       case 'convert': return oclFetch('/convert', { method: 'POST', body: msg.clip });
-      case 'build': return { ok: true, clip: buildClip(msg.page, msg.opts) };
+      case 'build': return { ok: true, clip: buildClip(msg.page, msg.opts) }; // throws -> {ok:false, error}
       case 'destinations': return oclFetch('/destinations', { timeoutMs: 20000 });
-      case 'health': return oclFetch('/health', { timeoutMs: 5000 });
+      case 'health': return oclFetch(msg.deep ? '/health?deep=1' : '/health', { timeoutMs: 5000 });
       default: return { ok: false, error: 'unknown message' };
     }
   })().then(reply, e => reply({ ok: false, error: e.message }));

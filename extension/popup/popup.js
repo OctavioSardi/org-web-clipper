@@ -4,6 +4,8 @@ const send = (msg) => chrome.runtime.sendMessage(msg);
 const BOOL_OPTS = ['include_highlights', 'include_colors', 'color_as_tags'];
 let tabId = null, page = null, tpls = [], tplData = {}, settings = null, hlMode = false;
 let tplOpts = { ...OCL_OPTION_DEFAULTS }, draft = null, tagsDirty = false, destCache = null;
+let userPicked = false, activeKey = '', retryTimer = null, retryN = 0, loading = null;
+const RETRY_MS = [1000, 2000, 3000, 5000]; // then every 5 s while the popup is open
 
 function msg(text, kind = '') {
   const m = $('msg');
@@ -113,6 +115,7 @@ function currentTpl() { return tpls.find(x => x.key === $('template').value); }
 function chooseTemplate(data) {
   const keys = new Set(tpls.map(t => t.key));
   if (draft && keys.has(draft.template)) return { key: draft.template, why: 'Restored from your unsent draft' };
+  if (activeKey && keys.has(activeKey)) return { key: activeKey, why: 'Active template for this tab (leader t / T)' };
   const m = page && oclMatchTemplate(page.url, settings.siteRules, tpls);
   if (m) return { key: m.key, why: `Auto: ${m.source === 'rule' ? 'site rule' : 'Emacs :sites'} “${m.pattern}”` };
   if (keys.has(settings.lastTemplate)) return { key: settings.lastTemplate, why: 'Last used template' };
@@ -120,14 +123,20 @@ function chooseTemplate(data) {
   return { key: tpls[0].key, why: '' };
 }
 
+// Never leaves the list empty: with no data yet it shows a placeholder, and a
+// failed refresh keeps whatever list is already shown.
 function renderTemplates(data) {
   const sel = $('template');
+  const keep = userPicked && sel.value;
+  const newTpls = (data && data.templates) || [];
+  if (!newTpls.length && tpls.length) return; // keep the list we have
   sel.innerHTML = '';
   tplData = data || {};
-  tpls = tplData.templates || [];
+  tpls = newTpls;
   if (!tpls.length) {
     const o = document.createElement('option');
-    o.textContent = data && data.error ? 'No templates (see message)' : 'No templates exposed in Emacs';
+    o.value = '';
+    o.textContent = data && data.ok && !data.stale ? 'No templates exposed in Emacs' : '⟳ Waiting for Emacs…';
     sel.appendChild(o);
     sel.disabled = true;
     return;
@@ -139,6 +148,7 @@ function renderTemplates(data) {
     o.textContent = `${t.label}  [${t.key}]${t.interactive ? '  ✎' : ''}`;
     sel.appendChild(o);
   }
+  if (keep && tpls.some(t => t.key === keep)) { sel.value = keep; return; } // refresh: keep the user's pick
   const pick = chooseTemplate(tplData);
   sel.value = pick.key;
   $('autoWhy').textContent = pick.why;
@@ -151,7 +161,11 @@ function onTemplate(initial) {
   if (!t) return;
   tplOpts = oclTemplateOptions(t);
   $('tplDesc').textContent = [t.description, t.interactive && 'opens in Emacs for editing'].filter(Boolean).join(' · ');
-  if (!initial) $('autoWhy').textContent = 'Picked by you';
+  if (!initial) {
+    $('autoWhy').textContent = 'Picked by you';
+    userPicked = true;
+    if (tabId) send({ type: 'setActive', tabId, key: t.key });
+  }
   const pinned = (settings.siteRules || []).find(r => r.pattern === host(page && page.url) && r.template === t.key);
   $('pinSite').hidden = !page || !host(page.url) || !!pinned;
   if (initial && draft && draft.options) setOptions(draft.options);
@@ -171,14 +185,52 @@ function onTemplate(initial) {
   saveDraft();
 }
 
+// connection line under the template list: ok | busy | offline | error | loading
+function setConn(state, text) {
+  const c = $('conn');
+  c.hidden = state === 'ok';
+  c.className = 'row conn ' + state;
+  $('connDot').className = 'dot ' + ({ ok: 'ok', busy: 'busy', loading: '' }[state] ?? 'err');
+  $('connText').textContent = text;
+  $('status').className = 'dot ' + ({ ok: 'ok', busy: 'busy', stale: 'busy', loading: '' }[state] ?? 'err');
+  $('status').title = text || 'Connected';
+}
+
+function describeState(data) {
+  const age = data && data.age ? ` (${Math.round(data.age / 60000)} min old)` : '';
+  switch (data && data.state) {
+    case 'busy': return ['busy', `Emacs is busy: a prompt is probably waiting in its minibuffer. Answer it (or C-g) there. Showing the saved list${age}.`];
+    case 'stale': return ['busy', `Emacs did not answer; showing the saved list${age}.`];
+    case 'offline': return ['offline', `Server offline (${(data && data.error) || 'no answer'}). ${data && data.templates ? 'Showing the saved list' + age + '.' : ''}`];
+    case 'error': return ['error', `Server: ${(data && data.error) || 'error'}${data && data.templates ? '. Showing the saved list' + age + '.' : ''}`];
+    default: return data && data.ok ? ['ok', `Connected · Emacs ${data.emacs || ''} · Org ${data.org || ''}`] : ['offline', (data && data.error) || 'Server unreachable'];
+  }
+}
+
+function scheduleRetry() {
+  clearTimeout(retryTimer);
+  const wait = RETRY_MS[Math.min(retryN++, RETRY_MS.length - 1)];
+  retryTimer = setTimeout(() => loadTemplates(true), wait);
+}
+
 async function loadTemplates(force) {
-  const data = await send({ type: 'templates', force });
-  $('status').className = 'dot ' + (data && data.ok ? 'ok' : (data && data.stale ? '' : 'err'));
-  $('status').title = data && data.ok ? `Connected · Emacs ${data.emacs || ''} · Org ${data.org || ''}` : (data && data.error) || 'Server unreachable';
-  if (!data || !data.ok) msg((data && data.error) || 'Server unreachable. Check the options page.', 'err');
-  else if (!(data.templates || []).length) msg(data.hint || 'No templates exposed in Emacs', 'err');
-  else if ($('msg').classList.contains('err')) msg('');
-  renderTemplates(data);
+  if (loading) return loading;
+  loading = (async () => {
+    if (!tpls.length) setConn('loading', 'Asking Emacs for templates…');
+    const data = await send({ type: 'templates', force, timeoutMs: 6000 });
+    const [state, text] = describeState(data);
+    setConn(state, text);
+    if (data && data.ok && !(data.templates || []).length) msg(data.hint || 'No templates exposed in Emacs', 'err');
+    renderTemplates(data);
+    if (state === 'ok') { retryN = 0; clearTimeout(retryTimer); } else scheduleRetry();
+  })().finally(() => { loading = null; });
+  return loading;
+}
+
+// instant first paint from the last good list
+async function renderCachedTemplates() {
+  const c = (await chrome.storage.local.get('templates')).templates;
+  if (c && c.data && (c.data.templates || []).length) renderTemplates({ ...c.data, stale: true });
 }
 
 // ---- highlights -------------------------------------------------------------
@@ -236,14 +288,16 @@ async function doClip() {
   msg('Clipping…');
   try {
     const built = await send({ type: 'build', page, opts: currentClip() });
+    if (!built || !built.ok) { msg((built && built.error) || 'Could not build the clip', 'err'); return; }
     const res = await send({ type: 'clip', clip: built.clip });
     if (res.ok) {
-      msg(res.interactive ? 'Opened in Emacs — finish with C-c C-c there.' :
-        `Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}`, 'ok');
+      msg((res.notice ? res.notice + '. ' : '') + (res.interactive ? 'Opened in Emacs — finish with C-c C-c there.' :
+        `Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}`), 'ok');
       await chrome.storage.local.remove('draft:' + tabId);
       destCache = null;
     } else {
       msg('Clip failed: ' + (res.error || 'unknown error'), 'err');
+      if (res.status === 503) { const [st, tx] = describeState({ ...tplData, state: 'busy' }); setConn(st, tx); retryN = 0; scheduleRetry(); }
     }
   } finally {
     $('clip').disabled = false;
@@ -254,11 +308,13 @@ async function doPreview() {
   const pre = $('preview');
   if (!pre.hidden) { pre.hidden = true; return; }
   const built = await send({ type: 'build', page, opts: currentClip() });
-  const res = await send({ type: 'convert', clip: built.clip });
   pre.hidden = false;
+  if (!built || !built.ok) { pre.textContent = 'Error: ' + ((built && built.error) || 'could not build the clip'); return; }
+  const res = await send({ type: 'convert', clip: built.clip });
   if (!res.ok) { pre.textContent = 'Error: ' + res.error; return; }
   const p = res.payload;
   const parts = [];
+  if (built.clip.notice) parts.push('# ' + built.clip.notice);
   if (p.selection) parts.push('# selection\n' + p.selection);
   if (p.content) parts.push('# content\n' + p.content);
   if (p.highlights.length) parts.push('# highlights\n' + p.highlights.map(h => `- [${label(h.color)}] ${h.org}${h.note ? '\n  - ' + h.note : ''}`).join('\n'));
@@ -312,6 +368,8 @@ async function init() {
     $('swatches').appendChild(b);
   }
   tabId = await resolveTab();
+  const act = tabId && await send({ type: 'getActive', tabId });
+  activeKey = (act && act.key) || '';
   try {
     await refreshPage();
   } catch (e) {
@@ -324,13 +382,16 @@ async function init() {
     $('title').value = draft && draft.title ? draft.title : page.title;
     $('note').value = draft ? draft.note : '';
   }
-  await loadTemplates(false);
+  await renderCachedTemplates();   // instant, from the last good list
+  await loadTemplates(true);       // then ask Emacs (short timeout, retries with backoff)
   draft = null;
   hlState();
 }
 
 $('template').addEventListener('change', () => onTemplate(false));
-$('refresh').onclick = () => { destCache = null; loadTemplates(true); };
+$('refresh').onclick = () => { destCache = null; retryN = 0; loadTemplates(true); };
+$('retry').onclick = () => { retryN = 0; loadTemplates(true); };
+$('helpBtn').onclick = () => { $('keyHelp').hidden = !$('keyHelp').hidden; };
 $('openOptions').onclick = () => chrome.runtime.openOptionsPage();
 $('themeBtn').onclick = cycleTheme;
 $('pinSite').onclick = pinSite;
@@ -347,7 +408,64 @@ $('hlToggle').onclick = async () => { await chrome.tabs.sendMessage(tabId, { typ
 $('hlSel').onclick = async () => { await chrome.tabs.sendMessage(tabId, { type: 'ocl:highlightSelection' }); await refreshPage(); };
 $('tags').addEventListener('input', () => { tagsDirty = true; saveDraft(); });
 ['title', 'note'].forEach(id => $(id).addEventListener('input', saveDraft));
+// ---- keyboard ------------------------------------------------------------------
+function setContent(v) {
+  const r = document.querySelector(`input[name=content][value="${v}"]`);
+  if (r) { r.checked = true; markChanged(); saveDraft(); r.focus(); }
+}
+
+function rotateTemplate(dir) {
+  if (!tpls.length) return;
+  $('template').value = oclRotate(tpls, $('template').value, dir);
+  onTemplate(false);
+  const t = currentTpl();
+  msg(oclTemplateToast(t), '');
+}
+
+function focusables() {
+  return [...document.querySelectorAll('select, input, textarea, button, [tabindex]:not([tabindex="-1"])')]
+    .filter(el => !el.disabled && !el.hidden && el.offsetParent !== null && el.tabIndex >= 0);
+}
+
+function moveFocus(dir) {
+  const els = focusables();
+  const i = els.indexOf(document.activeElement);
+  const next = els[(i < 0 ? (dir > 0 ? 0 : els.length - 1) : (i + dir + els.length) % els.length)];
+  if (next) next.focus();
+}
+
+const POPUP_KEYS = {
+  f: () => setContent('full'), s: () => setContent('selection'), l: () => setContent('none'),
+  H: () => { setContent('none'); $('o_include_highlights').checked = true; markChanged(); saveDraft(); },
+  t: () => rotateTemplate(1), T: () => rotateTemplate(-1), '/': () => $('template').focus(),
+  P: () => pinSite(), r: () => { retryN = 0; loadTemplates(true); },
+  j: () => moveFocus(1), k: () => moveFocus(-1), ArrowDown: () => moveFocus(1), ArrowUp: () => moveFocus(-1),
+  i: () => $('title').focus(), g: () => $('tags').focus(), n: () => $('note').focus(),
+  h: () => $('hlToggle').click(), m: () => $('hlSel').click(),
+  c: () => doClip(), Enter: () => doClip(), p: () => doPreview(), o: () => chrome.runtime.openOptionsPage(),
+  '?': () => { $('keyHelp').hidden = !$('keyHelp').hidden; },
+};
+
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doClip(); }
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doClip(); return; }
+  const typing = oclIsTyping(e.target);
+  if (e.key === 'Escape' && typing) { e.preventDefault(); e.target.blur(); return; }
+  let key = '';
+  if (e.altKey && !e.ctrlKey && !e.metaKey) {
+    // Alt+letter works inside fields too (mnemonics); letters by physical key
+    const n = oclKeyName(e);
+    key = n.length === 1 ? (e.shiftKey ? n : n.toLowerCase()) : '';
+    if (!POPUP_KEYS[key] || ['j', 'k'].includes(key)) return;
+  } else {
+    if (typing || e.ctrlKey || e.metaKey || e.isComposing) return;
+    key = e.key;
+    // on buttons/checkboxes Enter/arrows keep their native meaning
+    const tag = (e.target.tagName || '').toLowerCase();
+    if ((key === 'Enter' && (tag === 'button' || tag === 'a')) || ((key === 'ArrowDown' || key === 'ArrowUp') && e.target.type === 'radio')) return;
+  }
+  const fn = POPUP_KEYS[key];
+  if (!fn) return;
+  e.preventDefault();
+  fn();
 });
 init();

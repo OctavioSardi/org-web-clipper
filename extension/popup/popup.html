@@ -17,7 +17,8 @@
 <main>
   <div class="field">
     <span class="lbl">Template</span>
-    <div class="row"><select id="template" aria-label="Template"></select><button id="refresh" class="icon" title="Reload templates from Emacs">⟳</button></div>
+    <div class="row"><select id="template" aria-label="Template (t / T rotate, / focus)"><option value="">⟳ Waiting for Emacs…</option></select><button id="refresh" class="icon" title="Reload templates from Emacs (r)">⟳</button></div>
+    <div class="row conn" id="conn" hidden role="status" aria-live="polite"><span class="dot" id="connDot"></span><span id="connText"></span><span class="grow"></span><button id="retry" class="link" title="Ask Emacs again (r)">Retry</button></div>
     <div class="row why"><small id="autoWhy"></small><span class="grow"></span><button id="pinSite" class="link" title="Always preselect this template on this site">pin to site</button></div>
     <small id="tplDesc"></small>
   </div>
@@ -25,9 +26,9 @@
   <fieldset class="box" id="optsBox">
     <legend>Clip options <button id="resetOpts" class="link" title="Back to the template's defaults">reset</button></legend>
     <div class="seg" role="radiogroup" aria-label="Page content">
-      <label><input type="radio" name="content" value="full"><span>Full page</span></label>
-      <label><input type="radio" name="content" value="selection"><span>Selection</span></label>
-      <label><input type="radio" name="content" value="none"><span>Link only</span></label>
+      <label title="f"><input type="radio" name="content" value="full"><span><u>F</u>ull page</span></label>
+      <label title="s"><input type="radio" name="content" value="selection"><span><u>S</u>election</span></label>
+      <label title="l"><input type="radio" name="content" value="none"><span><u>L</u>ink only</span></label>
     </div>
     <div class="grid">
       <label class="chk" data-opt="include_highlights"><input type="checkbox" id="o_include_highlights"> Highlights</label>
@@ -71,15 +72,26 @@
       <button id="hlToggle" class="ghost">Highlighter</button>
       <span class="swatches" id="swatches"></span>
       <span class="grow"></span>
-      <button id="hlSel" class="ghost" title="Highlight the current selection (Alt+Shift+Y)">Mark selection</button>
+      <button id="hlSel" class="ghost" title="Highlight the current selection (m; y on the page in highlighter mode)">Mark selection</button>
     </div>
   </section>
   <pre id="preview" hidden></pre>
+  <section id="keyHelp" class="box keys" hidden>
+    <strong>Keys</strong> (when not typing; Alt+key works inside fields too)
+    <div class="kgrid">
+      <span><kbd>f</kbd> full page</span><span><kbd>s</kbd> selection</span><span><kbd>l</kbd> link only</span><span><kbd>H</kbd> highlights only</span>
+      <span><kbd>t</kbd>/<kbd>T</kbd> next/prev template</span><span><kbd>/</kbd> template list</span><span><kbd>P</kbd> pin to site</span><span><kbd>r</kbd> reload templates</span>
+      <span><kbd>j</kbd>/<kbd>k</kbd> next/prev field</span><span><kbd>i</kbd> title · <kbd>g</kbd> tags · <kbd>n</kbd> note</span><span><kbd>h</kbd> highlighter</span><span><kbd>m</kbd> mark selection</span>
+      <span><kbd>Enter</kbd>/<kbd>c</kbd> clip</span><span><kbd>Ctrl+Enter</kbd> clip from anywhere</span><span><kbd>p</kbd> preview</span><span><kbd>o</kbd> options · <kbd>?</kbd> this help</span>
+    </div>
+    <small>Esc leaves a field, then closes the popup. On the page: the leader key (default Alt+Shift+Space, or Alt+Shift+L) opens the key menu.</small>
+  </section>
 </main>
 <footer>
-  <button id="previewBtn" class="ghost">Preview</button>
+  <button id="previewBtn" class="ghost" title="p">Preview</button>
+  <button id="helpBtn" class="ghost" title="?">Keys ?</button>
   <span class="grow"></span>
-  <kbd>Ctrl+Enter</kbd>
+  <kbd>Enter / Ctrl+Enter</kbd>
   <button id="clip" class="primary">Clip to Org</button>
 </footer>
 <script src="../common.js"></script>

@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.request
 from pathlib import Path
@@ -96,8 +97,11 @@ class HttpTests(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp()
         # fake emacsclient: answers the request file with a canned response
         fake = os.path.join(cls.tmp, "fake-emacsclient")
+        busy = os.path.join(cls.tmp, "busy")  # exists -> this fake Emacs hangs like one stuck in a prompt
         with open(fake, "w") as f:
-            f.write("#!/usr/bin/env python3\nimport sys,json,re\nform=sys.argv[-1]\n"
+            f.write("#!/usr/bin/env python3\nimport sys,json,re,os,time\nform=sys.argv[-1]\n"
+                    f"if os.path.exists({busy!r}): time.sleep(30)\n"
+                    "if form=='(progn t)': print('t'); sys.exit(0)\n"
                     "req,resp=re.findall(r'\"([^\"]+\\.json)\"',form)[-2:]\n"
                     "r=json.load(open(req))\n"
                     "out={'ok':True,'templates':[{'key':'wa','label':'A'}],'default':'wa'} if r['op']=='templates' else "
@@ -106,6 +110,9 @@ class HttpTests(unittest.TestCase):
                     "json.dump(out,open(resp,'w'))\n")
         os.chmod(fake, 0o755)
         cfg = s.Config(FakeArgs(cls.tmp, 0, fake))
+        cfg.templates_timeout = cfg.clip_timeout = 1.5
+        cfg.ping_timeout = 0.7
+        cls.cfg, cls.busy = cfg, busy
         cls.srv = s.make_server(cfg)
         cls.port = cls.srv.server_address[1]
         cls.token = cfg.token
@@ -197,6 +204,45 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.req("/destinations", token=False)[0], 401)
         code, _, body = self.req("/clip/destinations")
         self.assertEqual((code, body["files"], body["op"]), (200, ["~/org/a.org"], "destinations"))
+
+    def test_busy_emacs_templates_from_cache_and_fast_clip_error(self):
+        # a good answer fills the cache (memory-free: on disk next to the spool)
+        self.assertFalse(self.req("/templates")[2]["cached"])
+        self.assertTrue(self.cfg.cache_file.exists())
+        self.assertEqual(os.stat(self.cfg.cache_file).st_mode & 0o777, 0o600)
+        open(self.busy, "w").close()
+        try:
+            t0 = time.time()
+            code, _, body = self.req("/templates")
+            self.assertEqual((code, body["cached"], body["emacs_state"]), (200, True, "busy"))
+            self.assertEqual(body["templates"][0]["key"], "wa")
+            self.assertIn("minibuffer", body["warning"])
+            self.assertLess(time.time() - t0, 4)
+            t0 = time.time()
+            code, _, body = self.req("/clip", {"template": "wa", "title": "x", "url": "https://e.org/"})
+            self.assertEqual((code, body["emacs_state"]), (503, "busy"))
+            self.assertIn("minibuffer", body["error"])
+            self.assertLess(time.time() - t0, 3)
+            code, _, body = self.req("/health?deep=1")
+            self.assertEqual(body["emacs_state"], "busy")
+        finally:
+            os.unlink(self.busy)
+        self.assertEqual(self.req("/health?deep=1")[2]["emacs_state"], "ok")
+        self.assertNotIn("emacs_state", self.req("/health", token=False)[2])  # no Emacs probe without the token
+
+    def test_templates_do_not_queue_behind_a_running_clip(self):
+        self.req("/templates")
+        self.cfg.lock.acquire()  # a clip in progress
+        try:
+            t0 = time.time()
+            code, _, body = self.req("/templates")
+            self.assertEqual((code, body["cached"]), (200, True))
+            self.assertLess(time.time() - t0, 2.5)
+            t0 = time.time()
+            self.assertEqual(self.req("/clip", {"template": "wa", "title": "x"})[0], 503)
+            self.assertLess(time.time() - t0, 4.5)
+        finally:
+            self.cfg.lock.release()
 
     def test_bad_requests(self):
         self.assertEqual(self.req("/clip", {"title": "no template"})[0], 400)

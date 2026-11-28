@@ -166,3 +166,67 @@ $('clear').onclick = async () => {
   renderHighlights();
 };
 init();
+
+// ---- keyboard -------------------------------------------------------------------
+function renderKeymap(km) {
+  const tb = $('keymap').tBodies[0]; tb.innerHTML = '';
+  for (const a of Object.keys(OCL_KEYMAP_DEFAULTS)) {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td'); td1.textContent = OCL_ACTION_LABELS[a] + (OCL_HL_ACTIONS.includes(a) ? '  (also in highlighter mode)' : '');
+    const td2 = document.createElement('td'); const inp = document.createElement('input');
+    inp.type = 'text'; inp.maxLength = 1; inp.size = 2; inp.value = km[a]; inp.dataset.action = a; inp.spellcheck = false;
+    inp.className = 'key'; inp.setAttribute('aria-label', 'Key for ' + OCL_ACTION_LABELS[a]);
+    td2.appendChild(inp); tr.append(td1, td2); tb.appendChild(tr);
+  }
+}
+
+function keymapFromTable() {
+  const km = {};
+  for (const inp of $('keymap').querySelectorAll('input[data-action]')) km[inp.dataset.action] = inp.value;
+  return km;
+}
+
+async function renderCommands() {
+  const ul = $('commands'); ul.innerHTML = '';
+  const cmds = chrome.commands && chrome.commands.getAll ? await chrome.commands.getAll() : [];
+  for (const c of cmds) {
+    const li = document.createElement('li');
+    const k = document.createElement('kbd'); k.textContent = c.shortcut || 'not set';
+    li.append(k, ' ' + (c.description || (c.name === '_execute_action' ? 'Open the clipper popup' : c.name)));
+    ul.appendChild(li);
+  }
+}
+
+async function initKeys() {
+  const s = await oclSettings();
+  $('leader').value = s.leader || OCL_DEFAULTS.leader;
+  renderKeymap(oclKeymap(s));
+  renderCommands();
+  $('leader').addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') return;
+    e.preventDefault();
+    if (e.key === 'Escape') { $('leader').blur(); return; }
+    const c = oclComboFromEvent(e);
+    if (c) $('leader').value = oclComboString(c);
+    else if (!['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) $('keysResult').textContent = 'The leader needs Ctrl, Alt or Meta.';
+  });
+  $('saveKeys').onclick = async () => {
+    const km = keymapFromTable();
+    const errs = oclKeymapErrors(km);
+    const leader = oclParseCombo($('leader').value);
+    if (!leader) errs.unshift('Leader: needs a key with Ctrl, Alt or Meta');
+    if (errs.length) { $('keysResult').textContent = '✕ ' + errs.join('; '); $('keysResult').className = 'err'; return; }
+    const diff = {};
+    for (const [a, k] of Object.entries(km)) if (OCL_KEYMAP_DEFAULTS[a] !== k) diff[a] = k;
+    await oclSaveSettings({ leader: oclComboString(leader), keymap: diff });
+    $('keysResult').textContent = '✓ Saved (open pages pick it up at once)'; $('keysResult').className = 'ok';
+  };
+  $('resetKeys').onclick = () => { $('leader').value = OCL_DEFAULTS.leader; renderKeymap({ ...OCL_KEYMAP_DEFAULTS }); };
+  $('shortcutsLink').onclick = async (e) => {
+    e.preventDefault();
+    if (chrome.commands && chrome.commands.openShortcutSettings) return chrome.commands.openShortcutSettings(); // Firefox 137+
+    if (typeof browser !== 'undefined') { $('keysResult').textContent = 'Firefox: about:addons → ⚙ → Manage Extension Shortcuts'; return; }
+    chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+  };
+}
+initKeys();

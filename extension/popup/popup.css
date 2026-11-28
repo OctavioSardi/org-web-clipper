@@ -64,3 +64,12 @@ kbd { color: var(--dim); font-size: 11px; }
 pre { margin: 0; max-height: 220px; overflow: auto; background: var(--bg0); border: 1px solid var(--line); border-radius: 5px;
   padding: 8px; font: 11px/1.35 ui-monospace, "JetBrains Mono", monospace; white-space: pre-wrap; }
 .empty { color: var(--dim); font-style: italic; }
+
+.conn { margin-top: 4px; font-size: 12px; color: var(--dim); gap: 6px; }
+.conn.busy #connText { color: var(--yellow, var(--accent)); } .conn.offline #connText, .conn.error #connText { color: var(--red); }
+.dot.busy { background: var(--yellow, #fabd2f); }
+.keys { font-size: 12px; } .keys .kgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; margin: 6px 0; }
+.keys kbd { color: var(--accent); font-family: ui-monospace, monospace; font-weight: 700; }
+.seg u { text-decoration-color: var(--dim); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+[hidden] { display: none !important; }

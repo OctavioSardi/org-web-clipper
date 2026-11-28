@@ -19,3 +19,6 @@ td.bad input { border-color: var(--red); }
 .filebtn span:hover { border-color: var(--focus); }
 details summary { cursor: pointer; color: var(--dim); }
 details ul { margin: 6px 0 0; padding-left: 18px; }
+#keymap input.key { width: 3em; text-align: center; font-family: ui-monospace, monospace; }
+#keymap td:first-child { white-space: normal; }
+#leader { font-family: ui-monospace, monospace; }

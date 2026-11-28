@@ -233,3 +233,58 @@
      (should (seq-find (lambda (f) (string-suffix-p "/b.org" f)) files))
      (should-not (seq-find (lambda (f) (string-match-p "/\\.git/" f)) files))
      (should (seq-find (lambda (d) (string-suffix-p "/sub/" d)) (plist-get r :dirs))))))
+
+;;;; v0.3: never block on a prompt
+
+(defun org-clipper-test--touch-later (file text)
+  "Rewrite FILE on disk behind Emacs's back with a newer mtime."
+  (with-temp-file file (insert text))
+  (set-file-times file (time-add (current-time) 5)))
+
+(ert-deftest org-clipper-test-stale-buffer-is-reverted ()
+  (org-clipper-test--with-env
+   (let* ((clips (expand-file-name "clips.org" dir)))
+     (with-temp-file clips (insert "* Bookmarks\n"))
+     (find-file-noselect clips)
+     (org-clipper-test--touch-later clips "* Bookmarks\n** synced from my laptop\n")
+     (let ((r (org-clipper-test--req dir `(:op "clip" :template "wb" :data ,org-clipper-test--data))))
+       (should (eq (plist-get r :ok) t)))
+     (let ((text (org-clipper-test--read clips)))
+       (should (string-match-p "synced from my laptop" text))
+       (should (string-match-p "A  test  post" text))))))
+
+(ert-deftest org-clipper-test-modified-and-stale-buffer-errors-fast ()
+  (org-clipper-test--with-env
+   (let* ((clips (expand-file-name "clips.org" dir)))
+     (with-temp-file clips (insert "* Bookmarks\n"))
+     (with-current-buffer (find-file-noselect clips) (goto-char (point-max)) (insert "unsaved\n"))
+     (org-clipper-test--touch-later clips "* Bookmarks\n** other\n")
+     (let ((r (org-clipper-test--req dir `(:op "clip" :template "wb" :data ,org-clipper-test--data))))
+       (should-not (plist-get r :ok))
+       (should (string-match-p "unsaved edits in Emacs and also changed on disk" (plist-get r :error)))))))
+
+(ert-deftest org-clipper-test-prompting-template-errors-instead-of-blocking ()
+  (org-clipper-test--with-env
+   (org-clipper-add-template "wq" "Asks" `(entry (file ,(expand-file-name "q.org" dir)) "* %^{Why} %(org-clipper :title)"))
+   (let ((r (org-clipper-test--req dir `(:op "clip" :template "wq" :data ,org-clipper-test--data))))
+     (should-not (plist-get r :ok))
+     (should (string-match-p "Emacs wanted to ask" (plist-get r :error))))
+   ;; nothing left half-done: a normal clip still works afterwards
+   (should (eq t (plist-get (org-clipper-test--req dir `(:op "clip" :template "wb" :data ,org-clipper-test--data)) :ok)))
+   (should-not (seq-find (lambda (b) (string-prefix-p "CAPTURE-" (buffer-name b))) (buffer-list)))))
+
+(ert-deftest org-clipper-test-forced-content-is-not-dropped ()
+  (org-clipper-test--with-env
+   ;; the bookmark template prints no content and no highlights; a keyboard
+   ;; "clip full page" / "highlights only" with it must still file them
+   (let* ((data (append (list :options (list :include_highlights t) :content "Body text of the page" :highlights
+                              (vector (list :text "a highlight" :org "a highlight" :color "yellow")))
+                        org-clipper-test--data))
+          (r (org-clipper-test--req dir `(:op "clip" :template "wb" :data ,data))))
+     (should (eq (plist-get r :ok) t))
+     (let ((text (org-clipper-test--read (expand-file-name "clips.org" dir))))
+       (should (string-match-p "Body text of the page" text))
+       (should (string-match-p "a highlight" text))))
+   ;; templates that print them already are left alone
+   (should (equal (nth 4 (org-clipper--complete-template (list "k" "d" 'entry '(file "x") "* %(org-clipper :body)") '(:content "x")))
+                  "* %(org-clipper :body)"))))

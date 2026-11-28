@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 HERE = Path(__file__).resolve().parent
 DEFAULT_ELISP = (HERE.parent / "emacs" / "org-clipper.el")
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "org-clipper"
@@ -461,7 +461,34 @@ def build_payload(body: dict, cfg: "Config") -> dict:
 # --------------------------------------------------------------------------
 
 class EmacsError(RuntimeError):
-    pass
+    state = "down"        # down: no Emacs server; busy: Emacs did not answer in time
+
+
+class EmacsBusy(EmacsError):
+    state = "busy"
+
+
+BUSY_HINT = ("Emacs is not answering: it is probably waiting for you in the minibuffer "
+             "(e.g. 'changed on disk; really edit?', a save or lock question, or an open "
+             "debugger). Answer it in Emacs (or press C-g there) and retry.")
+
+
+def _emacsclient_cmd(cfg: "Config", form: str) -> list:
+    cmd = [cfg.emacsclient]
+    if cfg.socket:
+        cmd += ["-s", cfg.socket]
+    return cmd + ["--eval", form]
+
+
+def emacs_ping(cfg: "Config", timeout: float = 2.5) -> str:
+    """'ok', 'busy' (server socket there but Emacs does not evaluate) or 'down'."""
+    try:
+        r = subprocess.run(_emacsclient_cmd(cfg, "(progn t)"), capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return "busy"
+    except FileNotFoundError:
+        return "down"
+    return "ok" if r.returncode == 0 else "down"
 
 
 def _lisp_str(s: str) -> str:
@@ -479,14 +506,10 @@ def emacs_call(cfg: "Config", request: dict, timeout: float = 45.0) -> dict:
         if cfg.elisp and Path(cfg.elisp).exists():
             load = f"(unless (fboundp 'org-clipper-server-call) (load {_lisp_str(str(cfg.elisp))} nil t)) "
         form = f"(progn {load}(org-clipper-server-call {_lisp_str(req_path)} {_lisp_str(resp_path)}))"
-        cmd = [cfg.emacsclient]
-        if cfg.socket:
-            cmd += ["-s", cfg.socket]
-        cmd += ["--eval", form]
         try:
-            r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+            r = subprocess.run(_emacsclient_cmd(cfg, form), capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired as e:
-            raise EmacsError("Emacs did not answer in time (is a prompt open in Emacs?)") from e
+            raise EmacsBusy(f"Emacs did not answer within {timeout:.0f}s. " + BUSY_HINT) from e
         except FileNotFoundError as e:
             raise EmacsError(f"emacsclient not found: {cfg.emacsclient}") from e
         if r.returncode != 0:
@@ -527,7 +550,27 @@ class Config:
         self.wrap = a.wrap
         self.columns = a.columns
         self.base_path = "/" + a.base_path.strip("/") if a.base_path.strip("/") else ""
-        self.lock = threading.Lock()
+        self.lock = threading.Lock()  # one Emacs call at a time
+        self.cache_file = self.spool.parent / "templates-cache.json"
+        self.clip_timeout = float(getattr(a, "clip_timeout", 30) or 30)
+        self.templates_timeout = 3.0
+        self.ping_timeout = 2.5
+
+    def load_cache(self) -> dict | None:
+        try:
+            return json.loads(self.cache_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def save_cache(self, res: dict) -> None:
+        try:
+            self.cache_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            tmp = self.cache_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({**res, "cached_at": time.time()}, ensure_ascii=False), encoding="utf-8")
+            os.chmod(tmp, 0o600)
+            tmp.replace(self.cache_file)
+        except OSError as e:
+            log.warning("could not write template cache: %s", e)
 
 
 def load_or_create_token(path: Path) -> str:
@@ -619,17 +662,49 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, {"ok": False, "error": "origin not allowed"})
         path = self._path()
         if path == "/health":
-            return self._send(200, {"ok": True, "version": VERSION}, origin)
+            out = {"ok": True, "version": VERSION}
+            if "deep=1" in (urlsplit(self.path).query or "") and self._authed():
+                out["emacs_state"] = emacs_ping(self.cfg, self.cfg.ping_timeout)
+                if out["emacs_state"] == "busy":
+                    out["hint"] = BUSY_HINT
+            return self._send(200, out, origin)
         if not self._authed():
             return self._send(401, {"ok": False, "error": "bad or missing token"}, origin)
-        if path in ("/templates", "/destinations"):
+        if path == "/templates":
+            return self._templates(origin)
+        if path == "/destinations":
+            if not self.cfg.lock.acquire(timeout=2):
+                return self._send(503, {"ok": False, "emacs_state": "busy", "error": "Emacs is busy with a clip; retry in a moment"}, origin)
             try:
-                with self.cfg.lock:
-                    res = emacs_call(self.cfg, {"op": path[1:]}, timeout=15)
+                res = emacs_call(self.cfg, {"op": "destinations"}, timeout=self.cfg.templates_timeout)
             except EmacsError as e:
-                return self._send(502, {"ok": False, "error": str(e)}, origin)
+                return self._send(503, {"ok": False, "emacs_state": e.state, "error": str(e)}, origin)
+            finally:
+                self.cfg.lock.release()
             return self._send(200 if res.get("ok") else 500, res, origin)
         return self._send(404, {"ok": False, "error": "not found"}, origin)
+
+    def _templates(self, origin):
+        """Live list when Emacs answers quickly, else the last good list (never blocks long)."""
+        err: EmacsError
+        if self.cfg.lock.acquire(timeout=1.0):
+            try:
+                res = emacs_call(self.cfg, {"op": "templates"}, timeout=self.cfg.templates_timeout)
+                if res.get("ok"):
+                    self.cfg.save_cache(res)
+                    return self._send(200, {**res, "emacs_state": "ok", "cached": False}, origin)
+                err = EmacsError(res.get("error") or "Emacs refused the template request")
+            except EmacsError as e:
+                err = e
+            finally:
+                self.cfg.lock.release()
+        else:
+            err = EmacsBusy("Emacs is still filing another clip. " + BUSY_HINT)
+        cached = self.cfg.load_cache()
+        if cached and cached.get("templates"):
+            return self._send(200, {**cached, "ok": True, "cached": True, "stale": True,
+                                    "emacs_state": err.state, "warning": str(err), "error": str(err)}, origin)
+        return self._send(503, {"ok": False, "emacs_state": err.state, "error": str(err)}, origin)
 
     def do_POST(self):
         ok, origin = self._origin_ok()
@@ -651,11 +726,20 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "payload": payload}, origin)
         if not payload["template"]:
             return self._send(400, {"ok": False, "error": "template key missing"}, origin)
-        try:
-            with self.cfg.lock:  # one capture at a time
-                res = emacs_call(self.cfg, {"op": "clip", "template": payload["template"], "data": payload})
+        if not self.cfg.lock.acquire(timeout=3):
+            return self._send(503, {"ok": False, "emacs_state": "busy",
+                                    "error": "Emacs is still filing the previous clip. " + BUSY_HINT}, origin)
+        try:  # one capture at a time; fail fast when Emacs is stuck instead of queueing
+            state = emacs_ping(self.cfg, self.cfg.ping_timeout)
+            if state != "ok":
+                msg = BUSY_HINT if state == "busy" else "Emacs server not reachable (is Emacs running with (server-start)?)"
+                return self._send(503, {"ok": False, "emacs_state": state, "error": msg}, origin)
+            res = emacs_call(self.cfg, {"op": "clip", "template": payload["template"], "data": payload},
+                             timeout=self.cfg.clip_timeout)
         except EmacsError as e:
-            return self._send(502, {"ok": False, "error": str(e)}, origin)
+            return self._send(503 if e.state == "busy" else 502, {"ok": False, "emacs_state": e.state, "error": str(e)}, origin)
+        finally:
+            self.cfg.lock.release()
         return self._send(200 if res.get("ok") else 422, res, origin)
 
 
@@ -687,6 +771,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     ap.add_argument("--columns", type=int, default=80)
     ap.add_argument("--base-path", default=os.environ.get("ORG_CLIPPER_BASE_PATH", ""),
                     help="URL prefix to strip when behind a reverse proxy, e.g. /clip")
+    ap.add_argument("--clip-timeout", type=float, default=30,
+                   help="seconds to wait for Emacs to file a clip (default 30)")
     ap.add_argument("--print-token-path", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap.parse_args(argv)

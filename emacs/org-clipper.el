@@ -2,7 +2,7 @@
 
 ;; Copyright (C) 2026 Octavio
 ;; Author: Octavio
-;; Version: 0.1.0
+;; Version: 0.3.0
 ;; Package-Requires: ((emacs "29.1") (org "9.6"))
 ;; Keywords: outlines, hypermedia, convenience
 ;; SPDX-License-Identifier: MIT
@@ -598,6 +598,82 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
           (when (and (buffer-file-name) (buffer-modified-p))
             (save-buffer)))))))
 
+;;;; Never block on a prompt
+
+;; A clip runs inside an `emacsclient --eval'.  If anything in it asks a
+;; question in the minibuffer ("clips.org changed on disk; really edit?",
+;; "save file?", a lock, a debugger), Emacs waits for a key, the eval never
+;; returns, and every later request from the browser queues behind it.  So
+;; non-interactive clips run with prompts turned into errors the extension
+;; can show, and stale target buffers are reverted first when that is safe.
+
+(define-error 'org-clipper-would-prompt "Emacs would have asked a question")
+
+(defun org-clipper--refuse-prompt (&rest args)
+  (let ((q (car args)))
+    (signal 'org-clipper-would-prompt
+            (list (format "Emacs wanted to ask %S; clip not filed. Deal with it in Emacs and retry"
+                          (string-trim (if (stringp q) q (format "%s" (or q "a question")))))))))
+
+(defcustom org-clipper-read-clipboard nil
+  "When non-nil, browser clips let `org-capture' read the system clipboard.
+`org-capture' always asks the window system for PRIMARY, CLIPBOARD and
+SECONDARY (for %x and %c).  When the clipboard owner is slow to answer
+(a browser, a remote X client, xpra, some Wayland bridges) every request
+can wait up to `x-selection-timeout' (5 s) and a clip takes 20 s or more.
+Clips from the browser carry their own text, so by default we skip it."
+  :type 'boolean :group 'org-clipper)
+
+(defmacro org-clipper--without-prompts (&rest body)
+  "Run BODY; any minibuffer question signals `org-clipper-would-prompt'."
+  (declare (indent 0) (debug t))
+  `(cl-letf (((symbol-function 'yes-or-no-p) #'org-clipper--refuse-prompt)
+             ((symbol-function 'y-or-n-p) #'org-clipper--refuse-prompt)
+             ((symbol-function 'read-from-minibuffer) #'org-clipper--refuse-prompt)
+             ((symbol-function 'read-string) #'org-clipper--refuse-prompt)
+             ((symbol-function 'completing-read) #'org-clipper--refuse-prompt)
+             ((symbol-function 'read-char-choice) #'org-clipper--refuse-prompt)
+             ((symbol-function 'read-char-from-minibuffer) #'org-clipper--refuse-prompt)
+             ((symbol-function 'read-multiple-choice) #'org-clipper--refuse-prompt)
+             ((symbol-function 'ask-user-about-supersession-threat)
+              (lambda (fn) (org-clipper--refuse-prompt
+                            (format "%s changed on disk; really edit the buffer?"
+                                    (file-name-nondirectory (or fn "file"))))))
+             ((symbol-function 'ask-user-about-lock)
+              (lambda (fn opponent) (org-clipper--refuse-prompt
+                                     (format "%s is locked by %s" fn opponent)))))
+     (let ((debug-on-error nil) (debug-on-quit nil) (debug-on-signal nil))
+       ,@body)))
+
+(defmacro org-clipper--without-clipboard (&rest body)
+  "Run BODY without reading window-system selections.
+See `org-clipper-read-clipboard'."
+  (declare (indent 0) (debug t))
+  `(if org-clipper-read-clipboard
+       (progn ,@body)
+     (cl-letf (((symbol-function 'org-get-x-clipboard) #'ignore))
+       (let ((interprogram-paste-function nil))
+         ,@body))))
+
+(defun org-clipper--target-file (target)
+  "File of capture TARGET (a list like (file+headline F H)), when it is knowable."
+  (let ((f (and (consp target) (nth 1 target))))
+    (cond ((stringp f) (expand-file-name f org-directory))
+          ((and (symbolp f) (boundp f) (stringp (symbol-value f)))
+           (expand-file-name (symbol-value f) org-directory)))))
+
+(defun org-clipper--refresh-target (file)
+  "Make FILE's buffer safe to capture into without questions.
+Unmodified buffers that changed on disk are reverted silently; a buffer
+with unsaved edits that also changed on disk is an error."
+  (when-let ((buf (and file (get-file-buffer file))))
+    (with-current-buffer buf
+      (unless (verify-visited-file-modtime buf)
+        (if (buffer-modified-p)
+            (error "%s has unsaved edits in Emacs and also changed on disk; save or revert it in Emacs, then retry"
+                   (abbreviate-file-name file))
+          (revert-buffer t t t))))))
+
 ;;;; Destinations
 
 (defun org-clipper--roots ()
@@ -731,6 +807,26 @@ KIND is `file' (must be a .org file) or `directory'.  Signal an error otherwise.
           :files (vconcat (sort (delete-dups files) #'string<))
           :dirs (vconcat (sort (delete-dups dirs) #'string<)))))
 
+(defun org-clipper--complete-template (tpl data)
+  "Append Content/Highlights sections to TPL's text when DATA carries them
+but the template text never prints them (e.g. \"clip full page\" with a
+bookmark template from the keyboard).  Nothing the user asked for is dropped."
+  (let ((text (nth 4 tpl)))
+    (when (stringp text)
+      (let ((has (lambda (re) (string-match-p (concat "(org-clipper[^)]*:" re "\\_>") text)))
+            (extra ""))
+        (when (and (or (org-clipper--nonempty (plist-get data :content))
+                       (org-clipper--nonempty (plist-get data :selection)))
+                   (not (funcall has "\\(content\\|body\\|selection\\)")))
+          (setq extra (concat extra "\n%(org-clipper :section \"Content\" :body)")))
+        (when (and (plist-get data :highlights) (not (funcall has "highlights")))
+          (setq extra (concat extra "\n%(org-clipper :section \"Highlights\" :highlights)")))
+        (unless (string-empty-p extra)
+          (setf (nth 4 tpl) (concat (string-trim-right text) extra)))))
+    tpl))
+
+(defun org-clipper--nonempty (s) (and (stringp s) (not (string-blank-p s))))
+
 (defun org-clipper-capture (data key &optional interactive)
   "File clip DATA (a plist) with capture template KEY.
 Non-interactive templates finish immediately.  Return a result plist."
@@ -738,6 +834,7 @@ Non-interactive templates finish immediately.  Return a result plist."
     ;; the template key decides which template options apply
     (setq data (plist-put (copy-sequence data) :template key))
     (setq org-clipper-last-data data)
+    (setq tpl (org-clipper--complete-template tpl data))
     (let ((dest (org-clipper--destination key data)))
       (when dest
         (setf (nth 3 tpl) (let ((org-clipper-data data)) (org-clipper--target dest)))))
@@ -751,12 +848,20 @@ Non-interactive templates finish immediately.  Return a result plist."
                            (when-let ((f (selected-frame))) (ignore-errors (select-frame-set-input-focus f)))
                            (org-capture nil key))))
           (list :ok t :interactive t :message "Opened the capture buffer in Emacs"))
+      (org-clipper--refresh-target (org-clipper--target-file (nth 3 tpl)))
       (unless (plist-get (nthcdr 5 tpl) :immediate-finish)
         (setcdr (nthcdr 4 tpl) (append (list :immediate-finish t) (nthcdr 5 tpl))))
       (let ((org-clipper-data data)
             (org-capture-templates (cons tpl (assoc-delete-all key (copy-sequence org-capture-templates)))))
         (save-window-excursion
-          (org-capture nil key)))
+          (org-clipper--without-prompts
+           (org-clipper--without-clipboard
+            (condition-case err
+                (org-capture nil key)
+              (error
+               ;; leave no half-done capture buffer behind
+               (ignore-errors (when (org-capture-get :capture-buffer t) (org-capture-kill)))
+               (signal (car err) (cdr err))))))))
       (let ((loc (org-clipper--stored-location)))
         (org-clipper--save loc)
         (append (list :ok t :interactive :false :message "Clipped") loc)))))
@@ -795,7 +900,9 @@ Non-interactive templates finish immediately.  Return a result plist."
                             (insert-file-contents request-file))
                           (json-parse-buffer :object-type 'plist :array-type 'list
                                              :null-object nil :false-object nil))))
-               (org-clipper--dispatch req))
+               (if (equal (plist-get req :op) "clip")
+                   (org-clipper--dispatch req)
+                 (org-clipper--without-prompts (org-clipper--dispatch req))))
            (error (list :ok :false :error (error-message-string err))))))
     (let ((coding-system-for-write 'utf-8))
       (with-temp-file response-file

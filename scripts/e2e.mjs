@@ -257,6 +257,7 @@ const manNote = readOrg('notes/org-manual.org');
 expect(/^\* Capture\n+\*\* \[\[https:\/\/orgmode\.org\/manual\/Capture-templates\.html\]/m.test(manNote) && /:org:manual:/.test(manNote), 'wm filed as link entry under * Capture in notes/org-manual.org');
 expect(/^- .*\(reference\)$/m.test(manNote) && !/Content/.test(manNote), 'list style with colour labels, no page content (include_content none)');
 await sw.evaluate((id) => chrome.storage.local.remove('draft:' + id), manTab); // drop the draft the pin left
+await sw.evaluate((id) => chrome.storage.session.remove('active:' + id), manTab); // and the tab's active pick (v0.3)
 pop = await openPopup(manTab);
 expect(await pop.inputValue('#template') === 'wk' && /site rule/.test(await pop.textContent('#autoWhy')), 'user rule now wins over Emacs :sites');
 await pop.close();

@@ -43,6 +43,18 @@
     <span id="rulesResult"></span></div>
   <details id="emacsSites"><summary>Rules from Emacs (<code>:sites</code> in org-clipper-templates)</summary><ul></ul></details>
 </section>
+<section id="keyboard">
+  <h2>Keyboard</h2>
+  <p class="hint">Browser shortcuts (they work everywhere, even in text fields; change them in
+    <a href="#" id="shortcutsLink">the browser's shortcut settings</a>):</p>
+  <ul id="commands" class="hint"></ul>
+  <label class="field"><span class="lbl">In-page leader key (press it on a page to open the key menu)</span>
+    <input id="leader" type="text" readonly placeholder="click, then press a key combination"></label>
+  <p class="hint">Needs Ctrl, Alt or Meta. The page never sees the keys below: they only act inside the key menu,
+    and the highlight ones also in highlighter mode, never while you type in a field. <kbd>1</kbd>–<kbd>6</kbd> pick a colour, <kbd>Esc</kbd> closes.</p>
+  <table id="keymap"><thead><tr><th>Action</th><th>Key</th></tr></thead><tbody></tbody></table>
+  <div class="row"><button id="saveKeys" class="primary">Save keys</button><button id="resetKeys">Defaults</button><span id="keysResult"></span></div>
+</section>
 <section>
   <h2>Quick clip</h2>
   <label class="field"><span class="lbl">Fallback template for Alt+Shift+K and the context menu (after site rules)</span>

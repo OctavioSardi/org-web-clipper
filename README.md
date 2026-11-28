@@ -16,6 +16,10 @@ Repository: <https://github.com/OctavioSardi/org-web-clipper>
 |---|---|
 | ![highlights](docs/img/highlights-on-page.png) | ![doom](docs/img/emacs-notes.png) |
 
+| Leader key menu on the page (which-key style) | Fuzzy template picker | Emacs busy: saved list + status line |
+|---|---|---|
+| ![leader](docs/img/leader-menu.png) | ![picker](docs/img/leader-template-picker.png) | ![busy](docs/img/popup-emacs-busy.png) |
+
 Options page with site rules: [docs/img/options-dark.png](docs/img/options-dark.png) ·
 standalone clip file: [docs/img/emacs-standalone.png](docs/img/emacs-standalone.png)
 
@@ -58,10 +62,94 @@ file instead of on a command line.
 | Templates | any `org-capture-templates` entry you list in `org-clipper-templates`; the popup lists them live from Emacs |
 | Interactive templates | `:interactive t` opens the capture buffer in Emacs (prompts, `%?`, refile) |
 | Conversion | pandoc HTML→Org; drops div/span/attribute noise, absolute links/images, lazy images, code-block languages, tables, `#+begin_example` comma-escaping, heading levels rebased into your template |
-| Shortcuts | Alt+Shift+O open popup, Alt+Shift+K quick clip, Alt+Shift+H highlighter mode, Alt+Shift+Y highlight selection (rebind at `chrome://extensions/shortcuts`, Firefox: `about:addons` → ⚙ → Manage Extension Shortcuts) |
+| Keyboard | browser shortcuts (Alt+Shift+O popup, Alt+Shift+K quick clip, Alt+Shift+H highlighter, Alt+Shift+L key menu), an in-page **leader key** (Alt+Shift+Space) with a which-key style menu, template rotation with a toast naming the target, fuzzy template picker, highlighter keys, popup mnemonics; all configurable, see [Keyboard](#keyboard) |
+| Resilience | the template list is never blank: last good list shown at once, status line (connected / Emacs busy / offline) with Retry and automatic retries; a blocked Emacs makes clips fail in seconds with the reason, see [Troubleshooting](#troubleshooting-emacs-busy--empty-template-list) |
 | Theme | gruvbox dark/light for popup, options, on-page toolbar, editor and toasts; follows the system or forced in Options / the popup's ◐ button |
 | Context menu | Clip page / Clip selection / Bookmark page / Highlight selection / Highlight with a note |
 | Preview | popup “Preview” shows the converted Org before filing |
+
+## Keyboard
+
+Browser shortcuts (they work everywhere, even in text fields). Chrome allows
+four suggested keys per extension; rebind or add more (e.g. *Highlight the
+current selection*) at `chrome://extensions/shortcuts`, in Firefox at
+`about:addons` → ⚙ → *Manage Extension Shortcuts*.
+
+| Shortcut | Action |
+|---|---|
+| Alt+Shift+O | open the popup |
+| Alt+Shift+K | quick clip with the tab's active template (site rule / quick template / default) |
+| Alt+Shift+H | highlighter mode on/off |
+| Alt+Shift+L | open the in-page key menu (same as the leader below) |
+
+**Leader key** (default **Alt+Shift+Space**, set it in Options → Keyboard):
+press it on any page to open a which-key style menu; then one key does one
+thing. Keys only act inside that menu (and the highlight keys in highlighter
+mode), never while focus is in a text field, so page shortcuts keep working.
+
+| Key | Action | | Key | Action |
+|---|---|---|---|---|
+| `h` | highlighter on/off | | `f` | clip **full page** |
+| `y` | highlight the selection | | `s` | clip **selection** (no selection: your highlights, or an error) |
+| `1`–`6` | colour (yellow orange green aqua blue purple) | | `l` | clip **link only** |
+| `a` | annotate the last highlight (or the hovered one) | | `H` | clip **highlights only** |
+| `d` | delete the hovered highlight, else the last one | | `c` | clip with the template's own settings |
+| `t` / `T` | next / previous template (menu stays open, toast: *Template: Reading notes (wr) → ~/org/reading.org*) | | `p` | preview the Org on the page (`c` clips from there) |
+| `/` | fuzzy template picker (↑↓ or C-n/C-p, Enter) | | `o` | options |
+| `P` | pin the active template to this site (site rule) | | `O` | open the popup (where the browser allows it) |
+| `Esc` / `C-g` | close | | | |
+
+The active template is per tab (rotation, the picker and the popup all share
+it). If the template you rotated to does not print page content or highlights
+(say a bookmark template and you pressed `f`), Emacs appends *Content* /
+*Highlights* sections so nothing you asked for is dropped.
+
+**Highlighter mode** (Alt+Shift+H or leader `h`): select text with the mouse
+and it is highlighted; `y` highlights the selection, `1`–`6` colour, `a`
+annotate, `d` delete, `Esc` leaves the mode.
+
+**Popup** (when focus is not in a field; Alt+key works inside fields too):
+`f` / `s` / `l` content, `H` highlights only, `t` / `T` template, `/` template
+list, `P` pin, `r` reload templates, `j` / `k` (or ↓ ↑) move between fields,
+`i` title, `g` tags, `n` note, `h` highlighter, `m` mark selection, `Enter` or
+`c` clip, `Ctrl+Enter` clip from anywhere, `p` preview, `o` options, `?` key
+help, `Esc` leaves a field and then closes the popup.
+
+Every leader-menu key and the leader itself are configurable in Options →
+Keyboard (duplicates and `1`–`6` are refused; changes apply to open pages at
+once).
+
+## Troubleshooting: Emacs busy / empty template list
+
+A clip is an `emacsclient --eval` that runs inside your Emacs. If anything in
+it asks a question in the minibuffer, Emacs waits for your answer and does not
+answer the receiver, so later requests queue behind it. The usual one is
+*"clips.org changed on disk; really edit the buffer? (y, n, r or C-h)"*: the
+file was edited elsewhere (Syncthing, git, another Emacs) while its buffer was
+open. In 0.2 that made the clip hang, the template list waited behind it, the
+popup timed out with nothing cached and showed an empty dropdown; it "fixed
+itself" the moment the prompt was answered.
+
+Since 0.3:
+
+* Emacs side: before filing, an unmodified buffer whose file changed on disk
+  is reverted silently; a buffer with unsaved edits *and* a changed file is
+  refused with a clear error. During a browser clip any prompt
+  (`yes-or-no-p`, `y-or-n-p`, `read-string`, lock and supersession questions)
+  becomes an error the popup shows instead of a wait; the debugger is off; the
+  window-system clipboard is not read (`org-clipper-read-clipboard`; reading it
+  cost ~22 s per clip with a slow clipboard owner).
+* Receiver: `/templates` never queues behind a clip (1 s lock wait, 3 s Emacs
+  timeout) and falls back to its last good list on disk; clips check that
+  Emacs answers (2.5 s ping) before filing and fail with *Emacs is not
+  answering: it is probably waiting for you in the minibuffer…* (503).
+  `GET /health?deep=1` (with the token) reports `emacs_state`.
+* Popup: shows the last good list at once, then asks Emacs (6 s timeout),
+  retries automatically (1, 2, 3, then every 5 s) and has a Retry button;
+  the status line says *Connected*, *Emacs is busy…*, or *Server offline*.
+
+If you see *Emacs is busy*: look at Emacs, answer the question or press
+`C-g`. The popup recovers within a few seconds without reopening.
 
 ## Install on your computer
 
@@ -340,8 +428,10 @@ constant time; nothing else on the domain changes (Doom itself stays behind SSO)
 ```bash
 scripts/test.sh                       # server unittest + ERT + node --test + build (+ web-ext lint with WEB_EXT_DIR)
 python3 scripts/build-extension.py    # dist/chrome/, dist/firefox/, dist/*.zip|*.xpi, dist/SHA256SUMS
-PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e.mjs /tmp/shots   # Chromium + live Emacs
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e.mjs /tmp/shots   # Chromium + live Emacs (0.2 features)
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e3.mjs /tmp/shots  # Chromium: Emacs-busy fix + keyboard (0.3)
 python3 scripts/e2e_firefox.py /tmp/shots                                            # Firefox ESR + live Emacs
+python3 scripts/e2e3_firefox.py /tmp/shots                                           # Firefox: Emacs-busy fix + keyboard
 scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out of ~/org
 ```
 
@@ -352,7 +442,23 @@ scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out 
   `/destinations` listing, and path traversal (`../`, absolute paths,
   `~/../..`, symlinks out of the root, non-`.org`).
 * `extension-tests`: site-rule matching (domains, path prefixes, globs,
-  regexes, precedence), rule import validation, option defaults.
+  regexes, precedence), rule import validation, option defaults; leader
+  combos, keymap conflicts, typing detection, template rotation and fuzzy
+  matching, "nothing selected" handling, and the template list surviving an
+  offline / busy / timed-out server.
+* `server/tests` (0.3): a fake Emacs that hangs like one stuck in a prompt:
+  `/templates` answers from the saved list in under 4 s, clips fail fast with
+  503 and the reason, `/templates` does not queue behind a running clip.
+* `emacs/test` (0.3): changed-on-disk target reverted, modified + changed
+  refused, a prompting template errors instead of blocking, forced content
+  not dropped.
+* `scripts/e2e3.mjs` / `scripts/e2e3_firefox.py`: changed-on-disk clips.org
+  plus a selection clip; Emacs blocked by a real `y-or-n-p` (dropdown filled
+  from the saved list at once, busy status line, clip error in ~2.6 s, `C-g`
+  pressed in Doom through the xpra HTML5 client, popup heals by itself);
+  leader menu, `t`/`T`, fuzzy picker, highlighter keys, `p`/`H`/`l`/`f`,
+  popup keys, Options → Keyboard (duplicate refused, new leader live), and
+  page keys / text fields left alone.
 * `scripts/e2e.mjs` (Chromium, `dist/chrome`): options-page site rules and
   rule tester, gruvbox dark/light screenshots, mouse-drag highlighting,
   annotations, reload persistence, `:sites` preselection with the reason

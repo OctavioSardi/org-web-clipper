@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.3.0 (2026-11-28)
+
+Fix: the template dropdown could go blank after a clip.
+
+* Root cause: a clip runs inside Emacs (`emacsclient --eval`). When the target
+  file had changed on disk, `org-capture` asked *"clips.org changed on disk;
+  really edit the buffer?"* in the minibuffer and Emacs waited. The receiver
+  queued `/templates` behind that clip, the popup's request timed out with
+  nothing cached, and the list stayed empty until the question was answered.
+* Emacs: unmodified stale target buffers are reverted before filing, modified
+  + stale ones are refused with a clear error; prompts during browser clips
+  become errors (no waiting), the debugger is off, and the system clipboard is
+  not read (`org-clipper-read-clipboard`, it cost ~22 s per clip on a slow
+  clipboard owner).
+* Receiver: threaded; `/templates` never waits for a clip and falls back to the
+  last good list (`templates-cache.json`, mode 600); clips ping Emacs first
+  and fail in seconds with the reason (503 + `emacs_state`); `--clip-timeout`;
+  `GET /health?deep=1`.
+* Popup: last good list rendered at once, never blank; status line (connected
+  / Emacs busy / offline) with Retry, automatic retries with backoff; your
+  pick survives refreshes.
+* *Selection* with nothing selected no longer silently clips the whole page:
+  it clips your highlights (and says so) or shows "Nothing is selected".
+
+Keyboard layer.
+
+* In-page leader key (Alt+Shift+Space, configurable; also the Alt+Shift+L
+  browser shortcut) with a which-key style gruvbox menu: highlighter, colours,
+  annotate, delete, clip full / selection / link / highlights / as-is,
+  next/previous template with a toast naming the target, fuzzy template
+  picker, pin to site, preview, options.
+* Highlighter mode keys (`y`, `1`–`6`, `a`, `d`, `Esc`); keys never act in text
+  fields or outside the menu / highlighter mode.
+* Active template per tab, shared by the keys, the popup and quick clip.
+* Popup mnemonics (`f s l H t T / P r j k i g n h m c p o ?`, Enter,
+  Ctrl+Enter) and a key help panel.
+* Options → Keyboard: leader capture, per-action keys with conflict checks,
+  list of the browser shortcuts and a link to the browser's shortcut page.
+* Templates that do not print content or highlights get *Content* /
+  *Highlights* sections appended when a clip carries them.
+* Manifest commands: `leader` (Alt+Shift+L) added; *Highlight selection*
+  keeps no default key (Chrome's four-key limit; use `y`).
+* Tests: ERT 19, server 24, extension unit 12, Chromium e2e 46 checks
+  (`e2e3.mjs`) + 21 (0.2 suite), Firefox e2e 20 checks (`e2e3_firefox.py`) + 14.
+
 ## 0.2.0 (2026-11-28)
 
 * Per-template clip options in Elisp (`:include-content`, `:include-highlights`,
