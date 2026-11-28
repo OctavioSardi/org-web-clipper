@@ -56,7 +56,7 @@
     $('reconnectBtn').onclick = async () => {
       try {
         const p = await oclLocalRequestPermission(h);
-        if (p !== 'granted') { $('reResult').className = 'hint err'; $('reResult').textContent = 'The browser did not allow access.'; return; }
+        if (p !== 'granted') { $('reResult').className = 'hint err'; $('reResult').textContent = p === 'missing' ? 'That folder no longer exists or was moved. Go to Options → Local mode and choose a folder again.' : 'The browser did not allow access.'; return; }
         await finish(`Reconnected to “${h.name}”. Waiting clips are being filed. ` + (typeof OCL_LOCAL_PERSIST_HINT === 'string' ? OCL_LOCAL_PERSIST_HINT : ''));
         setTimeout(() => { try { window.close(); } catch (_) { /* a tab the user opened */ } }, 2500);
       } catch (e) { $('reResult').className = 'hint err'; $('reResult').textContent = (e && e.message) || String(e); }

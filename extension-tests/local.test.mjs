@@ -16,8 +16,13 @@ class FakeFile {
 }
 class FakeDir {
   constructor(name, perm = 'granted') { this.kind = 'directory'; this.name = name; this.kids = new Map(); this.perm = perm; this.root = this; }
-  check() { if (this.root.perm !== 'granted') throw Object.assign(new Error('denied'), { name: 'NotAllowedError' }); }
-  async queryPermission() { return this.root.perm; }
+  check() {
+    if (this.root.perm !== 'granted') throw Object.assign(new Error('denied'), { name: 'NotAllowedError' });
+    if (this.root.gone) throw Object.assign(new Error('the directory was removed'), { name: 'NotFoundError' });   // deleted / moved
+  }
+  async queryPermission() { return this.root.perm; }      // a removed directory still reports its permission
+  async requestPermission() { this.root.asked = (this.root.asked || 0) + 1; if (this.root.willGrant) this.root.perm = 'granted'; return this.root.perm; }
+  values() { return this.entries(); }
   async getDirectoryHandle(n, { create } = {}) {
     this.check();
     let d = this.kids.get(n);
@@ -37,8 +42,9 @@ class FakeDir {
   list(prefix = '') { const out = []; for (const [n, h] of this.kids) out.push(...(h.kind === 'directory' ? h.list(prefix + n + '/') : [prefix + n])); return out.sort(); }
 }
 
-function setup({ settings = { mode: 'local' }, folder = null, downloads = true } = {}) {
+function setup({ settings = { mode: 'local' }, folder = null, downloads = true, storedName = '' } = {}) {
   const store = { settings };
+  if (storedName) store['local:folderName'] = storedName;
   const area = (obj) => ({
     get: async (k) => (typeof k === 'string' ? (k in obj ? { [k]: plain(obj[k]) } : {}) : { ...obj }),
     set: async (o) => { Object.assign(obj, plain(o)); },
@@ -54,7 +60,8 @@ function setup({ settings = { mode: 'local' }, folder = null, downloads = true }
   vm.runInContext(read('common.js') + '\n' + read('org-convert.js') + '\n' + read('local-templates.js') + '\n' + read('local.js'), ctx);
   let handle = folder;
   ctx.oclLocalGetFolder = async () => handle;           // IndexedDB stands in for this in the browser
-  ctx.oclLocalSetFolder = async (h) => { handle = h; };
+  ctx.oclLocalGetFolderEx = async () => ({ handle, error: '' });
+  ctx.oclLocalSetFolder = async (h) => { handle = h; delete store['local:folderIssue']; if (h) store['local:folderName'] = h.name; };
   ctx.FileSystemHandle = function () {}; ctx.FileSystemHandle.prototype.queryPermission = () => {};
   return { ctx, T: ctx.OclLocalTpl, store, dl, fetch: (p, o) => ctx.oclFetch(p, o) };
 }
@@ -248,4 +255,91 @@ test('requestPermission is how a page restores access (the worker cannot prompt)
   assert.equal(typeof ctx.oclLocalRequestPermission, 'function');
   assert.equal(typeof ctx.oclLocalEnsurePermission, 'function');
   assert.match(vm.runInContext("OCL_LOCAL_PERSIST_HINT", ctx), /Allow on every visit/);
+});
+
+
+test('a folder that was deleted or moved: no permission loop, a clear message, clips wait; re-picking fixes it', async () => {
+  const root = new FakeDir('org');
+  const { fetch, ctx, store } = setup({ folder: root });
+  assert.equal((await fetch('/clip', { method: 'POST', body: { ...PAGE, template: 'wn' } })).ok, true);
+  root.gone = true;                                    // the user deleted ~/org
+  let st = await ctx.oclLocalState();
+  assert.equal(st.issue, 'missing');
+  assert.equal(st.writer, 'folder', 'never a silent switch to Downloads');
+  assert.equal(st.folder, 'org');
+  assert.equal(st.permission, 'none', 'nothing to ask permission for');
+  const r = await fetch('/clip', { method: 'POST', body: { ...PAGE, template: 'wn', clip_id: 'gone-1' } });
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 503, '503 keeps it in the queue');
+  assert.equal(r.local_folder_issue, 'missing');
+  assert.equal(r.local_permission, undefined, 'not a permission problem: the popup must not prompt');
+  assert.match(r.error, /no longer exists or was moved/);
+  assert.equal(root.asked || 0, 0, 'the extension never asked for permission for a folder that is gone');
+  const h = await fetch('/health?deep=1');
+  assert.equal(h.local_folder_issue, 'missing');
+  assert.match(h.hint, /no longer exists or was moved/);
+  assert.equal(store['local:folderIssue'].kind, 'missing', 'remembered, so the popup does not probe again and again');
+  // the user picks another folder: the issue clears and the queued clip files
+  const fresh = new FakeDir('org2');
+  await ctx.oclLocalSetFolder(fresh);
+  st = await ctx.oclLocalState();
+  assert.equal(st.issue, '');
+  assert.equal(st.permission, 'granted');
+  const ok = await fetch('/clip', { method: 'POST', body: { ...PAGE, template: 'wn', clip_id: 'gone-1' } });
+  assert.equal(ok.ok, true, ok.error);
+  assert.match(ok.file, /^org2\//);
+});
+
+test('missing folder + permission prompt: requestPermission that finds the folder gone reports missing, once', async () => {
+  const root = new FakeDir('org', 'prompt');
+  root.gone = true; root.willGrant = true;
+  const { ctx, store } = setup({ folder: root });
+  assert.equal((await ctx.oclLocalState()).issue, '', 'without permission the browser only says NotAllowed; no verdict yet');
+  const p = await ctx.oclLocalRequestPermission(root);
+  assert.equal(p, 'missing');
+  assert.equal(root.asked, 1);
+  assert.equal(store['local:folderIssue'].kind, 'missing');
+  const st = await ctx.oclLocalState();
+  assert.equal(st.issue, 'missing');
+  assert.equal(st.permission, 'none');
+  root.gone = false;                                   // restored from the trash: self-heals
+  const st2 = await ctx.oclLocalState();
+  assert.equal(st2.issue, '');
+  assert.equal(st2.permission, 'granted');
+});
+
+test('a write that hits a vanished folder becomes the same “moved” message (queued), not a generic error', async () => {
+  const root = new FakeDir('org');
+  const { fetch } = setup({ folder: root });
+  const real = root.getDirectoryHandle.bind(root);
+  root.getDirectoryHandle = async (n, o) => { if (n === 'clips') { root.gone = true; } return real(n, o); };   // vanishes mid-clip
+  const r = await fetch('/clip', { method: 'POST', body: { ...PAGE, template: 'wn' } });
+  assert.equal(r.status, 503);
+  assert.equal(r.local_folder_issue, 'missing');
+});
+
+test('missing folder with “download when locked”: the clip is downloaded, with a notice', async () => {
+  const root = new FakeDir('org'); root.gone = true;
+  const { fetch, dl } = setup({ folder: root, settings: { mode: 'local', localWhenLocked: 'downloads' } });
+  const r = await fetch('/clip', { method: 'POST', body: { ...PAGE, template: 'wn' } });
+  assert.equal(r.ok, true, r.error);
+  assert.match(r.notice, /no longer exists or was moved/);
+  assert.equal(dl.length, 1);
+});
+
+test('the browser handing back no handle after a restart is “lost” (the name is remembered), not a silent fall back to Downloads', async () => {
+  const { ctx, fetch, dl } = setup({ folder: null, storedName: 'org' });
+  const st = await ctx.oclLocalState();
+  assert.equal(st.issue, 'lost');
+  assert.equal(st.folder, 'org');
+  assert.equal(st.writer, 'folder');
+  const r = await fetch('/clip', { method: 'POST', body: { ...PAGE, template: 'wn' } });
+  assert.equal(r.status, 503);
+  assert.equal(r.local_folder_issue, 'lost');
+  assert.match(r.error, /no longer has access to the clip folder “org”/);
+  assert.equal(dl.length, 0);
+  // never picked a folder: plain Downloads mode, no complaint
+  const none = setup({ folder: null });
+  assert.equal((await none.ctx.oclLocalState()).writer, 'downloads');
+  assert.equal((await none.ctx.oclLocalState()).issue, '');
 });

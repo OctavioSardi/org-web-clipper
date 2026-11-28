@@ -118,6 +118,9 @@ any time in Options → *Where clips go*; your local templates and server settin
   path (`Projects/Reading`, created as needed) and/or in a **date tree** (`* 2026` / `** 2026-11 November` /
   `*** 2026-11-28 Saturday`). Entries are demoted to fit and tags are realigned. *Blank lines around* works like
   org-capture's `:empty-lines`. Paths always stay inside the folder (`..` is refused).
+* **“The clip folder no longer exists or was moved.”** If you delete, rename or move the folder you chose, the browser's
+  saved handle points at nothing. The popup says so and offers **Choose folder**; it does not keep asking for
+  permission. Clips wait in the queue and are filed once you choose a folder again.
 * **Folder access and “Reconnect folder”.** A grant from *Choose a folder* lasts only while an extension page (the
   popup, Options, onboarding) is open — the background service worker does not keep it alive. That is why earlier
   0.9.0 builds asked you to reconnect so often, even without a browser restart. Opening the popup or tapping *Clip*
@@ -183,8 +186,8 @@ it by hand:
    *Always show floating 📖* if you want the round button on every page. Select text to get the **touch toolbar**
    (colours, note, clip). Phones have no keyboard shortcuts.
 
-**Updating from 0.9.0 (or any earlier unpacked build):** download `org-web-clipper-chrome-0.9.1.zip` from the
-[v0.9.1 release](https://github.com/OctavioSardi/org-web-clipper/releases/tag/v0.9.1), extract it (over the same
+**Updating from 0.9.0 / 0.9.1 (or any earlier unpacked build):** download `org-web-clipper-chrome-0.9.2.zip` from the
+[v0.9.2 release](https://github.com/OctavioSardi/org-web-clipper/releases/tag/v0.9.2), extract it (over the same
 folder or into a new one). In Vivaldi, *Manage Extensions* → **Reload** on *Org Web Clipper* (or remove it and *Load
 unpacked* again from the new folder). Settings and the chosen folder stay in the browser. After the reload, as after
 any Vivaldi restart, open the popup once and allow folder access — that one tap files any waiting clips.
@@ -1167,6 +1170,7 @@ python3 scripts/e2e_firefox.py /tmp/shots                                       
 python3 scripts/e2e3_firefox.py /tmp/shots                                           # Firefox: Emacs-busy fix + keyboard
 PLAYWRIGHT_DIR=… node scripts/e2e9.mjs /tmp/shots     # Chromium, Local mode (0.9): onboarding, OPFS folder, queue + reconnect, downloads, editor, phone
 python3 scripts/e2e9_firefox.py /tmp/shots            # Firefox, Local mode: downloads
+PLAYWRIGHT_DIR=… node scripts/e2e10.mjs /tmp/shots    # Chromium (0.9.2): folder survives a restart, deleted folder, always-on floating button
 python3 scripts/parity-local.py                       # Local mode vs Emacs: the same clips filed both ways must be identical
 python3 scripts/gen-golden.py                         # regenerate extension-tests/golden/*.org with the receiver + pandoc
 PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e4.mjs /tmp/shots  # Chromium: reader view, hl: marks, phone UI (0.4)

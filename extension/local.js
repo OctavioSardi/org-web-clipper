@@ -19,8 +19,8 @@
 // Loaded after common.js, org-convert.js and local-templates.js (service worker, Firefox
 // background, options/onboarding pages).
 var OCL_LOCAL = {
-  VERSION: '0.9.1',
-  TEMPLATES: 'local:templates', LEDGER: 'local:ledger', RECENT_TAGS: 'local:recentTags', TAG_CACHE: 'local:tagCache',
+  VERSION: '0.9.2',
+  TEMPLATES: 'local:templates', LEDGER: 'local:ledger', RECENT_TAGS: 'local:recentTags', TAG_CACHE: 'local:tagCache', FOLDER_NAME: 'local:folderName', FOLDER_ISSUE: 'local:folderIssue',
   LEDGER_MAX: 500, DB: 'org-clipper-local', STORE: 'handles', ROOT: 'root',
   SCAN_FILES: 300, SCAN_BYTES: 2 * 1024 * 1024,
 };
@@ -50,9 +50,38 @@ async function oclLocalIdb(mode, fn) {
 async function oclLocalGetFolder() {
   try { return (await oclLocalIdb('readonly', s => s.get(OCL_LOCAL.ROOT))) || null; } catch (_) { return null; }
 }
+// like oclLocalGetFolder, but says why there is none (null handle vs. IndexedDB / structured-clone failure)
+async function oclLocalGetFolderEx() {
+  try { return { handle: (await oclLocalIdb('readonly', s => s.get(OCL_LOCAL.ROOT))) || null, error: '' }; }
+  catch (e) { return { handle: null, error: (e && (e.name || e.message)) || 'unreadable' }; }
+}
+// Remember the picked folder: the handle (IndexedDB) and, in plain storage, its name. If the browser ever
+// hands back no handle (a restart on a platform that does not keep it, storage cleared), the name lets us say
+// "choose “org” again" instead of silently switching to Downloads.
 async function oclLocalSetFolder(handle) {
   if (handle) await oclLocalIdb('readwrite', s => s.put(handle, OCL_LOCAL.ROOT));
   else await oclLocalIdb('readwrite', s => s.delete(OCL_LOCAL.ROOT));
+  if (handle) await chrome.storage.local.set({ [OCL_LOCAL.FOLDER_NAME]: handle.name });
+  else await chrome.storage.local.remove(OCL_LOCAL.FOLDER_NAME);
+  await chrome.storage.local.remove(OCL_LOCAL.FOLDER_ISSUE);
+  // ask the browser not to evict our storage (best effort; the handle lives in IndexedDB)
+  try { if (handle && typeof navigator !== 'undefined' && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (_) { /* ignore */ }
+}
+async function oclLocalFolderIssue() {
+  return (await chrome.storage.local.get(OCL_LOCAL.FOLDER_ISSUE))[OCL_LOCAL.FOLDER_ISSUE] || null;
+}
+async function oclLocalMarkIssue(kind, name) {
+  await chrome.storage.local.set({ [OCL_LOCAL.FOLDER_ISSUE]: { kind, name: name || '', at: Date.now() } });
+}
+// Is the directory still there? 'ok' | 'missing' (deleted / moved / unmounted) | 'noaccess' | 'error'.
+// Only meaningful with permission: without it every browser answers NotAllowedError, not NotFoundError.
+async function oclLocalProbe(handle) {
+  try { await handle.values().next(); return 'ok'; } catch (e) {
+    const n = e && e.name;
+    if (n === 'NotFoundError') return 'missing';
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'noaccess';
+    return 'error';
+  }
 }
 function oclLocalHasFsa() {
   return typeof FileSystemHandle !== 'undefined' && typeof FileSystemHandle.prototype.queryPermission === 'function';
@@ -72,10 +101,14 @@ async function oclLocalPermission(handle) {
 // stops Reconnect from coming back after every restart (and often after the popup closes).
 async function oclLocalRequestPermission(handle) {
   if (!handle || typeof handle.requestPermission !== 'function') return 'none';
-  try { return await handle.requestPermission({ mode: 'readwrite' }); } catch (e) {
+  let p;
+  try { p = await handle.requestPermission({ mode: 'readwrite' }); } catch (e) {
+    if (e && e.name === 'NotFoundError') { await oclLocalMarkIssue('missing', handle.name); return 'missing'; }
     if (e && (e.name === 'SecurityError' || /User activation|user gesture|User activation is required/i.test(e.message || ''))) return 'prompt';
     throw e;
   }
+  if (p === 'granted' && await oclLocalProbe(handle) === 'missing') { await oclLocalMarkIssue('missing', handle.name); return 'missing'; }
+  return p;
 }
 // If the folder is already granted, true. If we can ask (a page with a user gesture), ask.
 // Returns the permission string: granted | prompt | denied | none.
@@ -87,14 +120,32 @@ async function oclLocalEnsurePermission(handle) {
 }
 const OCL_LOCAL_PERSIST_HINT = 'The next time the browser asks, choose “Allow on every visit” if you see it (Chrome 122+, desktop). Then you will not need to reconnect after a restart. On Android the browser always asks again once per session: open the popup and allow, or tap Clip — that tap is enough.';
 
-// {writer: 'folder'|'downloads', folder, permission, fsa}
-async function oclLocalState(settings) {
-  const s = settings || await oclSettings();
-  const handle = s.localWriter === 'downloads' ? null : await oclLocalGetFolder();
-  const permission = handle ? await oclLocalPermission(handle) : 'none';
-  const writer = handle ? 'folder' : 'downloads';
-  return { writer, folder: handle ? handle.name : '', permission, fsa: oclLocalHasFsa(), downloadsDir: oclLocalDownloadsDir(s),
+// {writer: 'folder'|'downloads', folder, permission, issue, fsa}
+//   issue '' | 'missing' (the folder was deleted / moved) | 'lost' (we chose a folder before, but the browser has no
+//   handle for it any more). With an issue the writer stays 'folder' (never a silent switch to Downloads) and
+//   permission is 'none': nothing asks for access until the user picks a folder again.
+async function oclLocalState(s0) {
+  const s = s0 || await oclSettings();
+  const base = { fsa: oclLocalHasFsa(), downloadsDir: oclLocalDownloadsDir(s),
     downloads: !!(typeof chrome !== 'undefined' && chrome.downloads && chrome.downloads.download) };
+  if (s.localWriter === 'downloads') return { writer: 'downloads', folder: '', permission: 'none', issue: '', ...base };
+  const { handle, error } = await oclLocalGetFolderEx();
+  const stored = (await chrome.storage.local.get([OCL_LOCAL.FOLDER_NAME, OCL_LOCAL.FOLDER_ISSUE]));
+  const name = stored[OCL_LOCAL.FOLDER_NAME] || '';
+  if (!handle) {
+    if (name) return { writer: 'folder', folder: name, permission: 'none', issue: 'lost', issue_detail: error || 'no handle', ...base };
+    return { writer: 'downloads', folder: '', permission: 'none', issue: '', ...base };
+  }
+  if (!name) chrome.storage.local.set({ [OCL_LOCAL.FOLDER_NAME]: handle.name }).catch(() => {});   // folders picked before 0.9.2
+  let permission = await oclLocalPermission(handle);
+  let issue = stored[OCL_LOCAL.FOLDER_ISSUE] ? stored[OCL_LOCAL.FOLDER_ISSUE].kind : '';
+  if (permission === 'granted') {
+    const pr = await oclLocalProbe(handle);
+    if (pr === 'missing') { issue = 'missing'; if (!stored[OCL_LOCAL.FOLDER_ISSUE]) await oclLocalMarkIssue('missing', handle.name); }
+    else if (pr === 'ok' && issue) { issue = ''; await chrome.storage.local.remove(OCL_LOCAL.FOLDER_ISSUE); }   // it came back
+  }
+  if (issue) permission = 'none';
+  return { writer: 'folder', folder: handle.name, permission, issue, ...base };
 }
 function oclLocalDownloadsDir(s) {
   const v = String((s && s.localDownloadsDir) || 'org-clips').replace(/\\/g, '/').split('/')
@@ -190,6 +241,8 @@ async function oclLocalRememberTags(tags) {
   await chrome.storage.local.set({ [OCL_LOCAL.RECENT_TAGS]: [...new Set([...tags, ...cur])].slice(0, 300) });
 }
 
+const OCL_LOCAL_MISSING = (name) => `The clip folder${name ? ' “' + name + '”' : ''} no longer exists or was moved. Choose a folder again (popup → Choose folder, or Options → Local mode). Clips wait in the queue until then.`;
+const OCL_LOCAL_LOST = (name) => `The browser no longer has access to the clip folder${name ? ' “' + name + '”' : ''}. Choose it again (popup → Choose folder, or Options → Local mode). Clips wait in the queue until then.`;
 const OCL_LOCAL_RECONNECT = 'Folder access needs a tap: open the clipper popup and choose “Reconnect folder” or Clip to Org (that tap is the permission). On desktop, choose “Allow on every visit” so this stops happening after a restart.';
 
 async function oclLocalClip(body, s) {
@@ -214,7 +267,13 @@ async function oclLocalClip(body, s) {
   if (payload.options && payload.options.save_images) notes.push('images stay web links (saving images is a Server-mode feature)');
   let res;
   try {
-    if (st.writer === 'folder') {
+    if (st.writer === 'folder' && st.issue) {
+      const msg = st.issue === 'missing' ? OCL_LOCAL_MISSING(st.folder) : OCL_LOCAL_LOST(st.folder);
+      if ((s.localWhenLocked || 'queue') === 'downloads') {
+        notes.push(msg.split('. ')[0] + '; this clip was downloaded instead');
+        res = await oclLocalWriteDownloads(dest, r, now, s, notes);
+      } else return { ok: false, status: 503, local_folder_issue: st.issue, emacs_state: 'down', error: msg };
+    } else if (st.writer === 'folder') {
       if (st.permission !== 'granted') {
         const via = await oclLocalAskPageWrite(dest, r, now);
         if (via && via.ok) res = via;
@@ -239,6 +298,11 @@ async function oclLocalClip(body, s) {
       res = await oclLocalWriteDownloads(dest, r, now, s, notes);
     }
   } catch (e) {
+    if (e && e.name === 'NotFoundError') {   // the folder vanished between the check and the write
+      const h = await oclLocalGetFolder();
+      await oclLocalMarkIssue('missing', h && h.name);
+      return { ok: false, status: 503, local_folder_issue: 'missing', emacs_state: 'down', error: OCL_LOCAL_MISSING(h && h.name) };
+    }
     if (e && e.name === 'NotAllowedError') return { ok: false, status: 503, local_permission: true, emacs_state: 'offline', error: OCL_LOCAL_RECONNECT };
     const status = e && e.status ? e.status : 503;   // a folder that vanished or a full disk: keep it queued
     return { ok: false, status, error: 'Could not write the clip: ' + ((e && e.message) || e) };
@@ -351,6 +415,7 @@ async function oclLocalTags(s) {
 async function oclLocalDestinations(s) {
   const st = await oclLocalState(s);
   if (st.writer !== 'folder') return { ok: true, local: true, writer: st.writer, downloadsDir: st.downloadsDir, roots: [], files: [], dirs: [], note: 'Downloads mode: every clip is its own file in Downloads/' + st.downloadsDir };
+  if (st.issue) return { ok: false, status: 503, local_folder_issue: st.issue, error: st.issue === 'missing' ? OCL_LOCAL_MISSING(st.folder) : OCL_LOCAL_LOST(st.folder) };
   if (st.permission !== 'granted') return { ok: false, status: 503, local_permission: true, error: OCL_LOCAL_RECONNECT };
   const root = await oclLocalGetFolder();
   const files = [];
@@ -369,8 +434,8 @@ async function oclLocalFetch(path, { method = 'GET', body } = {}) {
       const out = { ok: true, version: OCL_LOCAL.VERSION, local: true, idempotent_clips: true, ...st, status: 200 };
       if (/deep=1/.test(path)) {
         out.emacs_state = ready ? 'ok' : 'down';
-        if (!ready && st.writer === 'folder') out.local_permission = true;
-        if (!ready) out.hint = st.writer === 'folder' ? OCL_LOCAL_RECONNECT : 'This browser cannot download files from an extension';
+        if (!ready && st.writer === 'folder') { if (st.issue) out.local_folder_issue = st.issue; else out.local_permission = true; }
+        if (!ready) out.hint = st.writer === 'folder' ? (st.issue === 'missing' ? OCL_LOCAL_MISSING(st.folder) : st.issue === 'lost' ? OCL_LOCAL_LOST(st.folder) : OCL_LOCAL_RECONNECT) : 'This browser cannot download files from an extension';
       }
       return out;
     }
@@ -379,7 +444,7 @@ async function oclLocalFetch(path, { method = 'GET', body } = {}) {
       const def = list.find(t => t.key === s.localDefaultTemplate) ? s.localDefaultTemplate : list[0].key;
       const st = await oclLocalState(s);
       return { ok: true, local: true, templates: list.map(OclLocalTpl.templateJson), default: def, emacs_state: 'ok', cached: false, status: 200,
-        writer: st.writer, folder: st.folder, permission: st.permission, downloadsDir: st.downloadsDir };
+        writer: st.writer, folder: st.folder, permission: st.permission, issue: st.issue, downloadsDir: st.downloadsDir };
     }
     if (method === 'GET' && p === '/tags') return { ok: true, local: true, tags: await oclLocalTags(s), emacs_state: 'ok', cached: false, status: 200 };
     if (method === 'GET' && p === '/destinations') return { status: 200, ...(await oclLocalDestinations(s)) };

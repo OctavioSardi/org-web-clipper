@@ -104,15 +104,20 @@ test('manifest: reader script loads after the highlighter; reader command has no
   assert.ok(Object.values(m.commands).filter(c => c.suggested_key).length <= 4);
 });
 
-function loadReader({ fab = 'auto', touch = false, readerable = false } = {}) {
+function loadReader({ fab = 'auto', touch = false, readerable = false, noBody = false } = {}) {
   const store = { settings: { reader: { fab } } };
   let n = 0;
-  const el = () => ({ hidden: true, classList: { toggle() {} }, style: { setProperty() {}, getPropertyValue() { return ""; } }, textContent: '', title: '',
-    dataset: {}, setAttribute() {}, addEventListener() {}, append() {}, appendChild() {},
-    querySelectorAll: () => [], querySelector: () => null,
-    attachShadow() { return { append() {}, appendChild() {} }; }, getBoundingClientRect: () => ({}) });
+  const el = () => {
+    const e = { hidden: true, classList: { toggle() {} }, textContent: '', title: '', dataset: {}, parentNode: null, isConnected: false, kids: [],
+      style: { setProperty() {}, getPropertyValue() { return ''; }, getPropertyPriority() { return ''; } },
+      setAttribute() {}, getAttribute: () => '', addEventListener() {}, append() {},
+      appendChild(c) { c.parentNode = e; c.isConnected = e.isConnected; e.kids.push(c); return c; },
+      querySelectorAll: () => [], querySelector: () => null,
+      attachShadow() { return { append() {}, appendChild() {} }; }, getBoundingClientRect: () => ({}) };
+    return e;
+  };
   const document = {
-    body: el(), documentElement: el(), readyState: 'complete',
+    body: noBody ? null : el(), documentElement: Object.assign(el(), { isConnected: true }), readyState: 'complete',
     addEventListener() {}, createElement: () => el(),
     createTreeWalker() { return { nextNode() { return null; } }; },
   };
@@ -167,4 +172,28 @@ test('fab off is never wanted', async () => {
   const ctx = loadReader({ fab: 'off', touch: true, readerable: true });
   await new Promise(r => setTimeout(r, 20));
   assert.equal(ctx.window.__orgClipperReader._fabWanted(), false);
+});
+
+
+test('fab on: mounted under <html> even when document.body does not exist (yet); a removed button comes back', async () => {
+  const ctx = loadReader({ fab: 'on', touch: false, readerable: false, noBody: true });
+  await new Promise(r => setTimeout(r, 20));
+  const api = ctx.window.__orgClipperReader;
+  const html = ctx.document.documentElement;
+  assert.equal(html.kids.length, 1, 'the host element is a child of <html>, not of a body that is missing');
+  assert.equal(ctx.document.body, null);
+  const host = html.kids[0];
+  host.isConnected = true;                                // as a browser would report after the append
+  assert.equal(api._keepFab(), true);
+  assert.equal(html.kids.length, 1, 'still there: nothing is added twice');
+  host.isConnected = false; host.parentNode = null;       // a page script (SPA re-render) removed it
+  api._keepFab();
+  assert.equal(host.parentNode, html, 'the keeper puts the same host back');
+});
+
+test('fab off: the keeper never mounts anything', async () => {
+  const ctx = loadReader({ fab: 'off', touch: true, readerable: true });
+  await new Promise(r => setTimeout(r, 20));
+  ctx.window.__orgClipperReader._keepFab();
+  assert.equal(ctx.document.documentElement.kids.length, 0);
 });

@@ -210,11 +210,17 @@ function setConn(state, text) {
 
 function describeState(data) {
   if (data && data.local) {
-    $('reconnect').hidden = !(data.writer === 'folder' && data.permission !== 'granted');
+    const issue = data.writer === 'folder' && data.issue;
+    $('reconnect').hidden = !(data.writer === 'folder' && !issue && data.permission !== 'granted');
+    $('chooseFolder').hidden = !issue;
+    if (issue) return ['err', issue === 'missing'
+      ? `Local · the clip folder “${data.folder}” no longer exists or was moved. Choose a folder again; clips wait in the queue until then.`
+      : `Local · the browser no longer has access to the clip folder “${data.folder}”. Choose it again; clips wait in the queue until then.`];
     if (data.writer === 'folder') return data.permission === 'granted' ? ['ok', `Local · writing to the folder “${data.folder}”`]
       : ['busy', `Local · the folder “${data.folder}” needs reconnecting (browsers ask again after a restart). Clips wait in the queue until then.`];
     return ['ok', `Local · clips are downloaded to Downloads/${data.downloadsDir || 'org-clips'}/`];
   }
+  $('chooseFolder').hidden = true;
   $('reconnect').hidden = true;
   const age = data && data.age ? ` (${Math.round(data.age / 60000)} min old)` : '';
   switch (data && data.state) {
@@ -496,10 +502,14 @@ async function ensureFolderAccess({ force = false, flush = false } = {}) {
   if (!settings || !oclIsLocal(settings)) return true;
   if (settings.localWriter === 'downloads') return true;
   if (typeof oclLocalGetFolder !== 'function') return true;
-  const h = await oclLocalGetFolder();
-  if (!h) return true;
-  let p = await oclLocalPermission(h);
-  if (p !== 'granted' || force) {
+  const st = await oclLocalState(settings);
+  if (st.writer !== 'folder') return true;
+  // a folder that is gone (or that the browser forgot) cannot be fixed by asking for permission:
+  // never prompt in that case, the status line offers “Choose folder”
+  if (st.issue) { if (force) msg(st.issue === 'missing' ? 'The clip folder no longer exists or was moved. Use Choose folder.' : 'The browser no longer has the clip folder. Use Choose folder.', 'err'); return false; }
+  let p = st.permission;
+  if (p !== 'granted') {
+    const h = await oclLocalGetFolder();
     try { p = await oclLocalRequestPermission(h); } catch (e) {
       msg((e && e.message) || String(e), 'err');
       return false;
@@ -510,6 +520,7 @@ async function ensureFolderAccess({ force = false, flush = false } = {}) {
     loadTemplates(true).catch(() => {});
     return true;
   }
+  if (p === 'missing') { msg('The clip folder no longer exists or was moved. Use Choose folder.', 'err'); loadTemplates(true).catch(() => {}); return false; }
   if (force) msg(p === 'denied' ? 'The browser refused access to the folder.' : 'The browser did not allow access. Try Reconnect folder again, or choose “Allow on every visit” if you see that option.', 'err');
   return false;
 }
@@ -572,24 +583,29 @@ async function init() {
   draft = null;
   hlState();
   renderQueue();
-  // Opening the popup is a user gesture (~5 s of activation): request persistent or session
-  // folder access now, then file anything that was waiting. Do this after templates so the
-  // status line can update.
-  ensureFolderAccess({ flush: true }).catch(() => {});
+  // No permission prompt here: opening the popup is not a user gesture the browser honours, and a prompt that
+  // fires on every open (or that the popup's own focus loss cancels) is exactly the loop we must not create.
+  // Access is requested only from a click: Clip to Org or Reconnect folder.
 }
 
 $('template').addEventListener('change', () => onTemplate(false));
 $('refresh').onclick = () => { destCache = null; retryN = 0; loadTemplates(true); };
 $('retry').onclick = () => { retryN = 0; loadTemplates(true); };
-// requestPermission does not open a native folder picker, so the popup stays open and this
-// click is the user gesture. A tab is only used if we have no handle API here.
+// Reconnect: ask for access right here (a click is a user gesture). Some Chromium versions cannot show a permission
+// prompt from the toolbar popup at all (it has no permission-request host, so the request is refused without a
+// prompt). In that case, or without the handle API, a real tab can: the reconnect page asks from there.
 $('reconnect').onclick = async () => {
   const ok = await ensureFolderAccess({ force: true, flush: true });
-  if (ok) msg('Reconnected. Waiting clips are being filed.' + (typeof OCL_LOCAL_PERSIST_HINT === 'string' ? ' ' + OCL_LOCAL_PERSIST_HINT : ''), 'ok');
-  else if (typeof showDirectoryPicker !== 'function') {
-    chrome.tabs.create({ url: chrome.runtime.getURL('onboarding/onboarding.html?reconnect=1') });
-    window.close();
-  }
+  if (ok) { msg('Reconnected. Waiting clips are being filed.' + (typeof OCL_LOCAL_PERSIST_HINT === 'string' ? ' ' + OCL_LOCAL_PERSIST_HINT : ''), 'ok'); return; }
+  const st = typeof oclLocalState === 'function' ? await oclLocalState(settings) : {};
+  if (st.issue) return;          // folder gone: “Choose folder” is the fix, not another prompt
+  chrome.tabs.create({ url: chrome.runtime.getURL('onboarding/onboarding.html?reconnect=1') });
+  window.close();
+};
+$('chooseFolder').onclick = () => {
+  // the folder picker closes (or aborts in) an extension popup: use the Options tab, where it works
+  chrome.tabs.create({ url: chrome.runtime.getURL('options/options.html#localSection') });
+  window.close();
 };
 $('helpBtn').onclick = () => { $('keyHelp').hidden = !$('keyHelp').hidden; };
 $('openOptions').onclick = () => chrome.runtime.openOptionsPage();

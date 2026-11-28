@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.9.2 (2026-11-28)
+
+Fixes for 0.9.1: the permission loop, a folder that disappears or is forgotten, and the floating reader button.
+
+* **“Allow” kept coming back: a missing folder.** The saved folder handle pointed at a directory that no longer
+  existed (deleted or moved). Every access then failed with `NotFoundError`, and the popup treated it like a
+  permission problem and asked again, forever. Now the extension tells the two apart: it probes the folder after
+  access is granted, and a missing folder gets its own state. The popup and Options say “the clip folder no longer
+  exists or was moved”, offer **Choose folder** (opens Options, where the folder picker works) and **never ask for
+  permission again** for that handle. Clips wait in the queue (or are downloaded, if *If the folder is locked,
+  download the clip* is on) and are filed as soon as you pick a folder. If the folder comes back, the state heals by
+  itself. Subfolders inside the chosen folder are still created on demand.
+* **No permission prompt when the popup opens.** 0.9.1 asked on every open. That is gone: access is requested only
+  from a click (*Clip to Org* or *Reconnect folder*). If the browser cannot show the prompt from the toolbar popup,
+  Reconnect opens the reconnect page in a tab, where it can.
+* **The extension remembers the folder's name** in plain storage next to the handle, and asks the browser to keep
+  its storage (`unlimitedStorage`, `navigator.storage.persist()`). If a browser ever returns no handle after a
+  restart, the popup says “the browser no longer has access to the clip folder ‘org’, choose it again” instead of
+  silently going back to Downloads/org-clips.
+* **Floating 📖 with “Always show” on.** The button now lives directly under `<html>` with `!important` inline
+  styles, so page scripts that replace `<body>`, `body > *` rules, or CSS that hides unknown elements can't remove or
+  hide it. It is put back when a page script removes it and re-checked on `pageshow`, tab focus, navigation (SPA
+  included), resize, and every 2.5 s. It is injected into tabs that were open before the install, update or reload
+  when you switch it on. On a pinch-zoomed phone page it is pinned to the visible viewport.
+
 ## 0.9.1 (2026-11-28)
 
 Reconnect the local folder less often, and make Reader view easy to reach.

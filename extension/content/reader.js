@@ -507,6 +507,7 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     .fab { position: fixed; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 2147483646; width: 56px; height: 56px;
       border-radius: 50%; border: 0; background: var(--accent, #fabd2f); color: var(--on-accent, #282828); font-size: 24px; box-shadow: 0 6px 18px rgba(0,0,0,.4);
       display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
+    .fab, .tb, .qchip { pointer-events: auto; }
     .fab[hidden], .tb[hidden], .qchip[hidden] { display: none; }
     .qchip { position: fixed; right: 16px; bottom: calc(18px + 56px + 10px + env(safe-area-inset-bottom, 0px)); z-index: 2147483646;
       min-width: 44px; min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--accent, #fabd2f); background: var(--bg, #282828); color: var(--accent, #fabd2f);
@@ -569,7 +570,35 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     });
     tb.addEventListener('click', e => e.preventDefault());
     root.append(fab, qchip, tb);
-    (document.body || document.documentElement).appendChild(fabHost);
+    mountFabHost();
+  }
+  // The host lives directly under <html> (not <body>): page scripts that swap or empty the body, body
+  // transforms/filters (which break position:fixed) and `body > *` style rules cannot reach it. A few inline
+  // !important declarations beat page stylesheets that try to hide custom elements.
+  const HOST_STYLE = [['display', 'block'], ['visibility', 'visible'], ['opacity', '1'], ['position', 'fixed'], ['right', '0'],
+    ['bottom', '0'], ['width', '0'], ['height', '0'], ['overflow', 'visible'], ['transform', 'none'], ['filter', 'none'],
+    ['clip-path', 'none'], ['contain', 'none'], ['z-index', '2147483647'], ['pointer-events', 'none'], ['margin', '0'], ['padding', '0']];
+  function mountFabHost() {
+    if (!fabHost) return false;
+    const parent = document.documentElement || document.body;
+    if (!parent) return false;
+    if (fabHost.parentNode !== parent) parent.appendChild(fabHost);
+    for (const [k, v] of HOST_STYLE) if (fabHost.style.getPropertyValue(k) !== v || fabHost.style.getPropertyPriority(k) !== 'important') fabHost.style.setProperty(k, v, 'important');
+    try { watchHost(); } catch (_) { /* keeper not started yet */ }
+    return fabHost.isConnected;
+  }
+  // Pinch-zoomed Android pages: position:fixed follows the layout viewport, so the button would drift off screen.
+  // Pin it to the visible (visual) viewport instead.
+  function placeFab() {
+    const vv = typeof visualViewport === 'object' && visualViewport;
+    for (const el of [fab, qchip]) {
+      if (!el) continue;
+      if (!vv || !(vv.scale > 1.02)) { if (el.style.transform) el.style.transform = ''; continue; }
+      const de = document.documentElement;
+      const dx = vv.offsetLeft + vv.width - de.clientWidth, dy = vv.offsetTop + vv.height - de.clientHeight;
+      el.style.transformOrigin = 'right bottom';
+      el.style.transform = `translate(${dx}px, ${dy}px) scale(${1 / vv.scale})`;
+    }
   }
 
   // fab === 'on': every page, desktop included, even when Readability says it is not an article.
@@ -606,22 +635,24 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
   }
 
   function updateFab() {
-    if (!document.body) return;
+    if (!document.documentElement) return;
     const want = fabWanted();
     if (!want && !fabHost) return;
     ensureTouchUI();
+    mountFabHost();
     fab.hidden = !want || !tb.hidden;
     fab.classList.toggle('on', on);
     fab.textContent = on ? '✕' : '📖';
     fab.title = on ? 'Close reader view' : 'Reader view';
     fab.setAttribute('aria-label', fab.title);
+    placeFab();
   }
 
   // offline queue (0.5): a "⏳ N" chip above the floating button while clips wait; it opens the
   // queue list (retry / discard) in the key-menu panel. Touch screens only (or when the buttons are forced on).
   function updateQueueChip() {
     const touchish = touch() || settings.fab === 'on' || settings.toolbar === 'on';
-    if (!document.body || !(touchish && queueInfo.total > 0) && !qchip) return;
+    if (!document.documentElement || !(touchish && queueInfo.total > 0) && !qchip) return;
     ensureTouchUI();
     const show = touchish && queueInfo.total > 0 && (!tb || tb.hidden);
     qchip.hidden = !show;
@@ -692,6 +723,7 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
         touch: fabHost ? { id: fabHost.dataset.oclThemeId, mode: fabHost.dataset.theme, fab: fab ? cs(fab).backgroundColor : '', tb: tb ? cs(tb).backgroundColor : '', radius: tb ? cs(tb).borderTopLeftRadius : '' } : null };
     },
     _fabWanted: () => fabWanted(),
+    _keepFab: () => { keepFab(); return !!(fabHost && fabHost.isConnected); },
     _readerable: () => readerable,
     _recheckReaderable: () => { readerable = null; recheckReaderable(); return readerable; },
     _touchRects: () => ({
@@ -712,11 +744,38 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     return false;
   });
 
+  // Keep the button there: SPA re-renders, document.write, a page script removing unknown elements, a restore from the
+  // back/forward cache, or the tab coming back to the foreground all re-run this. Cheap when nothing is wrong.
+  function keepFab() {
+    if (settings.fab === 'off' || on) return;
+    const want = fabWanted();
+    if (want && (!fabHost || !fabHost.isConnected || fabHost.parentNode !== document.documentElement)) updateFab();
+    else if (want) { mountFabHost(); if (fab && fab.hidden && tb && tb.hidden) updateFab(); }
+  }
+  let keepTimer = 0, keepMo = null, watchedHost = null;
+  function watchHost() {
+    if (!keepMo || !fabHost || watchedHost === fabHost) return;
+    watchedHost = fabHost;
+    try { keepMo.observe(fabHost, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] }); } catch (_) { /* ignore */ }
+  }
+  function scheduleKeep() { clearTimeout(keepTimer); keepTimer = setTimeout(keepFab, 150); }
+  function startFabKeeper() {
+    if (keepMo || typeof MutationObserver !== 'function') return;
+    keepMo = new MutationObserver(() => { if (fabHost && !fabHost.isConnected) scheduleKeep(); else if (fabHost) { const st = fabHost.getAttribute('style') || ''; if (!/display:\s*block\s*!important/.test(st)) scheduleKeep(); } });
+    try { keepMo.observe(document.documentElement, { childList: true }); } catch (_) { keepMo = null; }
+    watchHost();
+    setInterval(keepFab, 2500);
+    for (const ev of ['pageshow', 'visibilitychange', 'focus', 'popstate', 'hashchange', 'resize', 'orientationchange'])
+      window.addEventListener(ev, () => { if (ev === 'visibilitychange' && document.visibilityState !== 'visible') return; scheduleKeep(); placeFab(); }, { passive: true });
+    try { visualViewport.addEventListener('resize', placeFab); visualViewport.addEventListener('scroll', placeFab); } catch (_) { /* no visualViewport */ }
+  }
+
   function bootFab() {
     updateFab();
     readQueue();
     recheckReaderable();
     startReaderableWatch();
+    startFabKeeper();
     setTimeout(recheckReaderable, 1000);
     setTimeout(recheckReaderable, 5000);
   }

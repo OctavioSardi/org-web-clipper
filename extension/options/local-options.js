@@ -47,15 +47,17 @@
     const canPick = oclLocalCanPickFolder();
     $('pickFolder').hidden = !canPick;
     $('noFsaHint').hidden = canPick || !!handle;
-    $('folderName').textContent = handle ? handle.name : (canPick ? 'none' : 'not available in this browser');
-    const perm = handle ? await oclLocalPermission(handle) : 'none';
+    $('folderName').textContent = st.folder || (handle && handle.name) || (canPick ? 'none' : 'not available in this browser');
+    const perm = handle ? st.permission : 'none';
     const pill = $('folderState');
-    pill.className = 'pill ' + (perm === 'granted' ? 'ok' : handle ? 'warn' : '');
-    pill.textContent = !handle ? (st.downloads ? `clips are downloaded to Downloads/${st.downloadsDir}` : '') :
+    pill.className = 'pill ' + (perm === 'granted' ? 'ok' : (handle || st.issue) ? 'warn' : '');
+    pill.textContent = st.issue === 'missing' ? 'this folder no longer exists or was moved: choose a folder again' :
+      st.issue === 'lost' ? 'the browser forgot this folder: choose it again' :
+      !handle ? (st.downloads ? `clips are downloaded to Downloads/${st.downloadsDir}` : '') :
       perm === 'granted' ? (s.localWriter === 'downloads' ? 'ignored: always download is on' : 'ready') : 'needs a tap to reconnect';
-    $('reconnectFolder').hidden = !handle || perm === 'granted';
-    $('forgetFolder').hidden = !handle;
-    $('pickFolder').textContent = handle ? 'Choose another folder…' : 'Choose folder…';
+    $('reconnectFolder').hidden = !handle || perm === 'granted' || !!st.issue;
+    $('forgetFolder').hidden = !handle && !st.issue;
+    $('pickFolder').textContent = st.issue ? 'Choose folder…' : handle ? 'Choose another folder…' : 'Choose folder…';
     $('localDownloadsDir').value = s.localDownloadsDir || 'org-clips';
     $('forceDownloads').checked = s.localWriter === 'downloads';
     if ($('whenLockedDl')) $('whenLockedDl').checked = s.localWhenLocked === 'downloads';
@@ -80,6 +82,7 @@
     try {
       const p = await oclLocalRequestPermission(h);
       if (p === 'granted') { ok('localResult', '✓ Reconnected. ' + (typeof OCL_LOCAL_PERSIST_HINT === 'string' ? OCL_LOCAL_PERSIST_HINT : '')); chrome.runtime.sendMessage({ type: 'queue', action: 'flush' }).catch(() => {}); }
+      else if (p === 'missing') err('localResult', 'The clip folder no longer exists or was moved. Choose a folder again.');
       else err('localResult', 'The browser did not allow access');
     } catch (e) { err('localResult', (e && e.message) || String(e)); }
     renderFolder();

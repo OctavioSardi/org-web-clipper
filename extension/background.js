@@ -448,7 +448,20 @@ chrome.commands.onCommand.addListener(async (command) => {
   if (command === 'highlight_selection') chrome.tabs.sendMessage(tab.id, { type: 'ocl:highlightSelection' }).catch(() => {});
 });
 
+// "Always show the floating reader button": pages that were open before the extension was installed, updated or
+// reloaded have no content script (the browser only injects into pages that load afterwards), and a tab that is
+// already open gets the setting live, but only if the script is there. Inject it into open tabs.
+async function oclInjectReaderEverywhere() {
+  const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*', 'file:///*'] }).catch(() => []);
+  for (const t of tabs) { if (t.id != null && !t.discarded) await ensureReader(t.id).catch(() => {}); }
+}
+chrome.storage.onChanged.addListener((ch) => {
+  const nv = ch.settings && ch.settings.newValue, ov = ch.settings && ch.settings.oldValue;
+  if (nv && nv.reader && nv.reader.fab === 'on' && !(ov && ov.reader && ov.reader.fab === 'on')) oclInjectReaderEverywhere().catch(() => {});
+});
+
 chrome.runtime.onInstalled.addListener((details) => {
+  oclSettings().then(s => { if (s.reader && s.reader.fab === 'on') oclInjectReaderEverywhere(); }).catch(() => {});
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: 'ocl-page', title: 'Clip page to Org', contexts: ['page', 'link', 'image'] });
     chrome.contextMenus.create({ id: 'ocl-selection', title: 'Clip selection to Org', contexts: ['selection'] });
