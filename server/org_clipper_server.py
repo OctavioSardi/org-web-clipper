@@ -265,13 +265,37 @@ EMPTY_DESC_RE = re.compile(r"\[\[([^\]\n]+)\]\[\s*\]\]")
 ZW_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
 
 
+BLOCK_BEGIN_RE = re.compile(r"^[ \t]*#\+begin_(src|example|export)\b", re.I)
+BLOCK_END_RE = re.compile(r"^[ \t]*#\+end_(src|example|export)\b", re.I)
+NEEDS_COMMA_RE = re.compile(r"^([ \t]*)(,*(?:\*|#\+))")
+
+
+def escape_blocks(org: str) -> str:
+    """Comma-escape lines starting with * or #+ inside src/example blocks, as Org does."""
+    out, inside = [], False
+    for line in org.split("\n"):
+        if not inside and BLOCK_BEGIN_RE.match(line):
+            inside = True
+        elif inside and BLOCK_END_RE.match(line):
+            inside = False
+        elif inside:
+            line = NEEDS_COMMA_RE.sub(r"\1,\2", line)
+        out.append(line)
+    return "\n".join(out)
+
+
 def tidy_org(org: str, normalize_headings: bool = True) -> str:
     org = org.replace("\r\n", "\n")
+    org = escape_blocks(org)
     org = DRAWER_RE.sub("", org)
     org = TARGET_RE.sub("", org)
     org = EMPTY_DESC_RE.sub(r"[[\1]]", org)
     org = org.replace("\u00a0", " ")
     org = ZW_RE.sub("", org)
+    org = re.sub(r"[ \t]*[\u00b6\u00a7](?=[ \t]*$)", "", org, flags=re.M)  # pilcrow/section anchors at line end
+    org = re.sub(r" ?\u00b6 ?", " ", org)
+    # "[ [[link]] ]" written without spaces confuses the Org link parser
+    org = org.replace("[[[", "[ [[").replace("]]]", "]] ]")
     # empty headings left behind by anchor-only <h*> elements
     org = re.sub(r"^\*+[ \t]*$\n?", "", org, flags=re.M)
     if normalize_headings:
@@ -360,8 +384,9 @@ def build_payload(body: dict, cfg: "Config") -> dict:
     raw = body.get("highlights") or []
     if isinstance(raw, list):
         raw = [h for h in raw if isinstance(h, dict)][:1000]
+        # highlights stay one line per paragraph: quotes read better unwrapped
         orgs = html_list_to_org([_s(h.get("html")) or html.escape(_s(h.get("text"))) for h in raw],
-                                url, wrap=cfg.wrap, columns=cfg.columns)
+                                url, wrap="none", columns=cfg.columns)
         for h, org in zip(raw, orgs):
             color = _s(h.get("color"), 20).lower()
             hls.append({

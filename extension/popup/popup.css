@@ -47,7 +47,7 @@ kbd { color: var(--dim); font-size: 11px; }
 .swatches { display: flex; gap: 4px; }
 .swatches button { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
 .swatches button.on { border-color: #fff; }
-.msg { padding: 7px 9px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg3); word-break: break-word; }
+.msg { margin: 8px 12px 0; padding: 7px 9px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg3); word-break: break-word; }
 .msg.ok { border-color: var(--green); } .msg.err { border-color: var(--red); }
 pre { margin: 0; max-height: 220px; overflow: auto; background: var(--bg3); border: 1px solid var(--line); border-radius: 5px;
   padding: 8px; font: 11px/1.35 ui-monospace, "JetBrains Mono", monospace; white-space: pre-wrap; }

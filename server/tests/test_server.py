@@ -66,6 +66,17 @@ class OrgTests(unittest.TestCase):
         out = s.html_list_to_org(["<b>bold</b>", "a &amp; b", "", "<p>1</p><p>2</p>"])
         self.assertEqual(out, ["*bold*", "a & b", "", "1\n\n2"])
 
+    def test_example_blocks_escaped(self):
+        org = s.html_to_org("<h3>Top</h3><pre>* TODO inside\n#+title: x\nplain</pre>")
+        self.assertIn("* Top", org)
+        self.assertIn(",* TODO inside", org)
+        self.assertIn(",#+title: x", org)
+
+    def test_pilcrow_and_brackets(self):
+        org = s.html_to_org('<h2>Title <a href="#t">\u00b6</a></h2><p>[<a href="/c">Contents</a>]</p>', BASE)
+        self.assertIn("* Title\n", org + "\n")
+        self.assertIn("[ [[https://example.org/c][Contents]] ]", org)
+
     def test_empty(self):
         self.assertEqual(s.html_to_org("   "), "")
 

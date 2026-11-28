@@ -110,12 +110,13 @@ A cons (KEY . DESCRIPTION) or nil."
   (cond ((null v) "") ((stringp v) v) ((numberp v) (number-to-string v))
         (t (format "%s" v))))
 
+(defconst org-clipper--guard "\u200b"
+  "Inserted after % in clip text so `org-capture' leaves it alone.
+Removed again by `org-clipper--tidy-capture-buffer' before the entry is filed.")
+
 (defun org-clipper--protect (s)
-  "Escape S so `org-capture' does not expand %^ prompts in it."
-  (replace-regexp-in-string
-   "\\(\\\\*\\)%\\^"
-   (lambda (m) (concat (make-string (1+ (* 2 (length (match-string 1 m)))) ?\\) "%^"))
-   s t t))
+  "Guard %^, %? and %\\ in clip text S against `org-capture' expansion."
+  (replace-regexp-in-string "%\\([?^\\\\]\\)" (concat "%" org-clipper--guard "\\1") s t))
 
 (defun org-clipper-shift-headings (org level)
   "Return ORG with its top-most heading moved to LEVEL."
@@ -341,12 +342,16 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
   (when (org-capture-get :org-clipper t)
     (save-excursion
       (goto-char (point-min))
+      (while (search-forward (concat "%" org-clipper--guard) nil t)
+        (replace-match "%" t t))
+      (goto-char (point-min))
       (while (re-search-forward "\n\\([ \t]*\n\\)\\{2,\\}" nil t)
         (replace-match "\n\n"))
       (goto-char (point-min))
       ;; no blank line between a heading / drawer end and what follows
       (while (re-search-forward "^\\(\\*+ .*\\|[ \t]*:END:\\)\n\\([ \t]*\n\\)+" nil t)
-        (replace-match "\\1\n")))))
+        (replace-match "\\1\n"))
+      (ignore-errors (org-align-tags t)))))
 
 (add-hook 'org-capture-prepare-finalize-hook #'org-clipper--tidy-capture-buffer)
 
@@ -386,7 +391,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
          (list :file (abbreviate-file-name (or (buffer-file-name (buffer-base-buffer)) (buffer-name)))
                :heading (or (ignore-errors
                               (unless (org-before-first-heading-p)
-                                (org-get-heading t t t t)))
+                                (org-link-display-format (org-get-heading t t t t))))
                             "")
                :line (line-number-at-pos)))))))
 

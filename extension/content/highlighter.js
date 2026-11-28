@@ -38,6 +38,15 @@
     return NodeFilter.FILTER_ACCEPT;
   }
 
+  const BLOCKS = new Set(['P', 'DIV', 'LI', 'UL', 'OL', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TD', 'TH', 'TR',
+    'BLOCKQUOTE', 'PRE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'ASIDE', 'NAV', 'FIGURE',
+    'FIGCAPTION', 'DT', 'DD', 'DL', 'TABLE', 'CAPTION', 'BR', 'HR', 'BODY', 'DETAILS', 'SUMMARY']);
+
+  function blockOf(n) {
+    for (let p = n.parentNode; p; p = p.parentNode) if (p.nodeType === 1 && BLOCKS.has(p.nodeName.toUpperCase())) return p;
+    return null;
+  }
+
   function buildIndex() {
     const nodes = [];
     const ni = [];  // per normalized char: node index
@@ -46,11 +55,16 @@
     let lastSpace = true;
     const w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, { acceptNode });
     const chunks = [];
+    let lastBlock = null;
     for (let n = w.nextNode(); n; n = w.nextNode()) {
       const idx = nodes.length;
       nodes.push(n);
       const d = n.data;
       let buf = '';
+      // a block boundary reads as a space (offset -1 = virtual char before this node)
+      const blk = blockOf(n);
+      if (blk !== lastBlock && !lastSpace) { buf += ' '; lastSpace = true; ni.push(idx); off.push(-1); }
+      lastBlock = blk;
       for (let i = 0; i < d.length; i++) {
         const c = d[i];
         if (c === ' ' || c === '\n' || c === '\t' || c === '\r' || c === '\f' || c === '\u00a0') {
@@ -147,7 +161,7 @@
     const segs = [];
     for (let n = first; n <= last; n++) {
       const node = ix.nodes[n];
-      const a = (n === first) ? ix.off[s] : 0;
+      const a = (n === first) ? Math.max(0, ix.off[s]) : 0;
       const b = (n === last) ? ix.off[e - 1] + 1 : node.data.length;
       if (b <= a) continue;
       if (!node.data.slice(a, b).trim()) continue;
@@ -300,8 +314,13 @@
     let core;
     if (text.length <= 80 || words.length < 8) core = encFrag(text);
     else core = encFrag(words.slice(0, 4).join(' ')) + ',' + encFrag(words.slice(-4).join(' '));
-    const pre = (h.prefix || '').trim().split(' ').slice(-3).join(' ');
-    const suf = (h.suffix || '').trim().split(' ').slice(0, 3).join(' ');
+    // context words must be whole words: drop the one cut off by the CTX window
+    const preWords = (h.prefix || '').trim().split(' ').filter(Boolean);
+    const sufWords = (h.suffix || '').trim().split(' ').filter(Boolean);
+    if ((h.prefix || '').length >= CTX) preWords.shift();
+    if ((h.suffix || '').length >= CTX) sufWords.pop();
+    const pre = preWords.slice(-3).join(' ');
+    const suf = sufWords.slice(0, 3).join(' ');
     return `${base}#:~:text=${pre ? encFrag(pre) + '-,' : ''}${core}${suf ? ',-' + encFrag(suf) : ''}`;
   }
 

@@ -28,9 +28,9 @@
 
 (defconst org-clipper-test--data
   '(:url "https://example.com/post" :title "A [test] post" :author "Ada" :site "Example"
-    :published "2026-01-02" :description "Desc" :note "My note %^{evil}"
+    :published "2026-01-02" :description "Desc" :note "My note %^{evil} and %? and %\\1"
     :tags ["emacs" "web"] :mode "article"
-    :content "* Heading\nBody text.\n** Sub\nMore."
+    :content "* Heading\nBody text.\n** Sub\nMore.\n#+begin_example\n,* TODO not a heading %?\n#+end_example"
     :selection "" :highlights [(:id "h1" :text "Body text." :org "Body text." :color "green"
                                 :note "Why it matters" :link "https://example.com/post#:~:text=Body%20text.")
                                (:id "h2" :text "More." :org "More." :color "yellow" :note "" :link "")]))
@@ -40,7 +40,9 @@
   (should (equal (org-clipper-shift-headings "no headings" 3) "no headings")))
 
 (ert-deftest org-clipper-test-protect ()
-  (should (equal (org-clipper--protect "a %^{x} b") "a \\%^{x} b")))
+  (should (equal (org-clipper--protect "a %^{x} %? %\\1 %U b")
+                 (concat "a %" org-clipper--guard "^{x} %" org-clipper--guard "? %"
+                         org-clipper--guard "\\1 %U b"))))
 
 (ert-deftest org-clipper-test-fields ()
   (let ((org-clipper-data org-clipper-test--data))
@@ -71,7 +73,8 @@
      (should (string-match-p "^\\*\\*\\*\\* A \\[test\\] post +:clip:emacs:web:" text))
      (should (string-match-p "^\\*\\*\\*\\*\\* Highlights" text))
      (should (string-match-p "^\\*\\*\\*\\*\\*\\* Heading" text))
-     (should (string-match-p "My note %\\^{evil}" text))
+     (should (string-match-p (regexp-quote "My note %^{evil} and %? and %\\1") text))
+     (should-not (string-match-p "\u200b" text))
      (should-not (string-match-p "\n\n\n" text)))))
 
 (ert-deftest org-clipper-test-clip-bookmark-and-reading ()

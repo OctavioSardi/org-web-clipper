@@ -80,10 +80,12 @@ async function quickClip(tab, forcedMode) {
   const s = await oclSettings();
   try {
     const t = await templates();
-    const key = s.quickTemplate || (t.ok && t.default) || (t.templates && t.templates[0] && t.templates[0].key);
+    const list = t.templates || [];
+    const byMode = forcedMode && list.find(x => x.mode === forcedMode && !x.interactive);
+    const key = (byMode && byMode.key) || s.quickTemplate || (t.ok && t.default) || (list[0] && list[0].key);
     if (!key) throw new Error(t.error || 'No templates from Emacs');
     const page = await extract(tab.id, { inlineHighlights: s.inlineHighlights });
-    const tpl = (t.templates || []).find(x => x.key === key) || {};
+    const tpl = list.find(x => x.key === key) || {};
     const mode = forcedMode || (page.selection_html ? 'selection' : (tpl.mode || 'article'));
     await notifyTab(tab.id, 'Clipping to Org…');
     const res = await clip(buildClip(page, { template: key, mode, includeHighlights: s.includeHighlights, inlineHighlights: s.inlineHighlights }));
