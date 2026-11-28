@@ -1,0 +1,27 @@
+* Sec
+Para in span in div.
+
+Loose text in div
+
+Next para
+
+*Bold with /italic/ inside* and /emph =code=/
+
+- Item with *bold*
+
+  #+begin_example
+  code in list
+  #+end_example
+
+- Item two
+
+  #+begin_quote
+  quote in list
+  #+end_quote
+
+*** Fourth
+**** Fifth
+***** Sixth
+Text^{1} with footnote.
+
+1. The footnote. ↩

@@ -1,0 +1,11 @@
+[
+ "A plain highlight",
+ "*bold* part and [[https://example.com/x][a link]]",
+ "line one\\\\\nline two",
+ "Text & more <tags>",
+ "para one\n\npara two",
+ "** heading in hl",
+ "a very long highlight that would normally be wrapped at eighty columns but highlights stay on one line per paragraph always",
+ "=x = 1= --- dash",
+ ""
+]

@@ -1,0 +1,11 @@
+body.onb { max-width: 880px; }
+.lead { font-size: 15px; }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.choice p { margin: 0; }
+button.big { padding: 10px 16px; font-size: 14px; min-height: 44px; }
+.onb input[type=text], .onb input[type=password] { min-height: 40px; }
+#reconnect button.big { align-self: flex-start; }
+#serverResult.ok, #reResult.ok { color: var(--green); } #serverResult.err, #reResult.err { color: var(--red); }
+@media (max-width: 520px) { body.onb { padding: 12px; } .choices { grid-template-columns: 1fr; } }
+#pickWrap .hint { margin-top: 8px; }
+.choice > button.big { margin-top: 4px; }

@@ -93,7 +93,7 @@ test('selection clip with nothing selected: highlights instead, or a clear error
 });
 
 test('templates: a failing or busy server never empties the list', async () => {
-  const store = {};
+  const store = { settings: { mode: 'server' } };
   let reply = json(200, { ok: true, templates: TPLS, default: 'wa', cached: false });
   const { templates } = load((...a) => reply(...a), store);
   const fresh = await templates(true);
@@ -115,7 +115,7 @@ test('templates: a failing or busy server never empties the list', async () => {
 });
 
 test('templates: a timeout returns the cached list quickly', async () => {
-  const store = {};
+  const store = { settings: { mode: 'server' } };
   let reply = json(200, { ok: true, templates: TPLS, cached: false });
   const { templates } = load((u, o) => reply(u, o), store);
   await templates(true);
@@ -125,4 +125,16 @@ test('templates: a timeout returns the cached list quickly', async () => {
   assert.ok(Date.now() - t0 < 1500);
   assert.equal(r.templates.length, 3);
   assert.equal(r.state, 'stale');
+});
+
+test('templates: a cached list from the other mode is never used (0.9 mode switch)', async () => {
+  const local = { ok: true, local: true, templates: [{ key: 'wn', label: 'Local article' }], state: 'ok' };
+  const store = { settings: { serverUrl: 'http://x', token: 't' }, templates: { at: Date.now(), mode: 'local', data: local } };
+  const { templates } = load(json(200, { ok: true, templates: TPLS, default: 'wa', cached: false }), store);
+  const r = await templates(false);
+  assert.deepEqual(r.templates.map(t => t.key), ['wa', 'wr', 'wb'], 'Server mode asks the server, not the Local cache');
+  assert.equal(store.templates.mode, 'server');
+  const old = { settings: { token: 't' }, templates: { at: Date.now(), data: { ok: true, templates: TPLS, state: 'ok' } } };
+  const { templates: t2 } = load(async () => { throw new Error('must not fetch'); }, old);
+  assert.equal((await t2(false)).templates.length, 3, 'a pre-0.9 cache (no mode) still counts as a Server cache');
 });

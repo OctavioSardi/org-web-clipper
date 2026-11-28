@@ -394,7 +394,7 @@ test('defaults, manifest and builds', () => {
     { q: true, i: 50, m: 6, o: 'refuse' });
   const m = JSON.parse(read('manifest.json'));
   assert.ok(m.permissions.includes('alarms'));
-  assert.match(fs.readFileSync(new URL('../scripts/build-extension.py', import.meta.url), 'utf8'), /"common\.js", "queue\.js", "background\.js"/);
+  assert.match(fs.readFileSync(new URL('../scripts/build-extension.py', import.meta.url), 'utf8'), /"common\.js", "queue\.js", "org-convert\.js", "local-templates\.js", "local\.js", "background\.js"/);
   assert.match(read('background.js'), /importScripts\('queue\.js'\)/);
 });
 

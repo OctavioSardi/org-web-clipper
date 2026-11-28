@@ -128,7 +128,7 @@ async function init() {
   const origin = new URL(chrome.runtime.getURL('/')).origin;
   $('extOrigin').textContent = origin; $('extOrigin2').textContent = origin;
   renderRules(s.siteRules || []);
-  if (s.token) fillTemplates(s.quickTemplate).catch(() => {});
+  if (s.token || oclIsLocal(s)) fillTemplates(s.quickTemplate).catch(() => {});
   renderHighlights();
   renderQueueSettings(s);
   renderQueueList();

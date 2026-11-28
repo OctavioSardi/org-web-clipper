@@ -1,0 +1,53 @@
+1. a
+2. b
+3. c
+4. d
+5. e
+6. f
+7. g
+8. h
+9. i
+10. j
+11. k
+
+1. a
+2. b
+
+4. [@4] x
+
+=a=b= =x~y= =both = ~ = Ctrl =s= =v= =tt=
+
+*spaced* x/a/ b **c
+
+#+begin_example
+x
+#+end_example
+
+#+begin_example
+y
+#+end_example
+
+#+begin_example
+z
+#+end_example
+
+#+begin_src shell
+w
+#+end_src
+
+#+begin_src emacs-lisp
+(a)
+#+end_src
+
+| wide |   |
+|------+---|
+| a    | b |
+
+| p1 | b |
+|    |   |
+| p2 |   |
+#+caption: Cap
+
+a inner b d +s+ +k+
+
+para in custom

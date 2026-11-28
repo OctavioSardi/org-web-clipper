@@ -10,8 +10,104 @@
 </head>
 <body class="opts">
 <h1><span class="logo">✎</span> Org Web Clipper</h1>
-<section>
-  <h2>Server</h2>
+<section id="modeSection">
+  <h2>Where clips go</h2>
+  <div class="seg modes" role="radiogroup" aria-label="Mode">
+    <label><input type="radio" name="mode" value="local"><span><b>Local</b> · .org files on this device, no server</span></label>
+    <label><input type="radio" name="mode" value="server"><span><b>Server</b> · Emacs through the receiver (Advanced)</span></label>
+  </div>
+  <p class="hint" id="modeHint"></p>
+</section>
+<section id="localSection">
+  <h2>Local mode</h2>
+  <div id="folderBox">
+    <div class="row wrap">
+      <span class="lbl">Folder</span> <b id="folderName">none</b> <span id="folderState" class="pill"></span>
+      <span class="grow"></span>
+      <button id="pickFolder" class="primary">Choose folder…</button>
+      <button id="reconnectFolder" hidden>Reconnect</button>
+      <button id="forgetFolder" class="danger" hidden>Forget folder</button>
+    </div>
+    <p class="hint" id="folderHint">Pick the folder your notes live in (for example <code>~/org</code> or a Syncthing folder; not your whole home folder).
+      Templates write a file per clip in a subfolder, or add the clip under a heading of a file there.</p>
+    <p class="hint" id="noFsaHint" hidden>This browser cannot write to a folder from an extension (Firefox, Firefox for Android, or no File System Access API),
+      so every clip is <b>downloaded</b> as its own <code>.org</code> file.</p>
+  </div>
+  <div class="row wrap">
+    <label class="sel">Without a folder, download to <code>Downloads/</code><input id="localDownloadsDir" type="text" spellcheck="false" size="16"></label>
+    <label class="chk"><input type="checkbox" id="forceDownloads"> Always download (ignore the folder)</label>
+    <button id="saveLocal">Save</button><span id="localResult"></span>
+  </div>
+  <p class="hint">Server-only features: saving images next to the clip, Emacs-side (interactive) templates and Lisp in templates. Everything else —
+    highlights, tags, template fields, the offline queue, reader view, themes — works the same in both modes.</p>
+
+  <h3>Local templates</h3>
+  <p class="hint">The same template text as in Emacs: <code>%(org-clipper :title)</code>, <code>%(org-clipper :section "Highlights" :highlights)</code>,
+    <code>%(org-clipper :var "status")</code>, <code>%U</code>… It is read as data, never evaluated: only <code>(org-clipper :field …)</code> calls with
+    strings, numbers and keywords are allowed.</p>
+  <table id="ltList"><thead><tr><th>Key</th><th>Template</th><th>Writes to</th><th></th></tr></thead><tbody></tbody></table>
+  <div class="row wrap">
+    <button id="ltNew">New template</button>
+    <label class="sel">Default <select id="ltDefault"></select></label>
+    <span class="grow"></span>
+    <button id="ltExport">Export JSON</button>
+    <label class="filebtn"><input id="ltImport" type="file" accept="application/json,.json" hidden><span>Import JSON</span></label>
+    <button id="ltFromServer" title="Copy the templates your receiver exposes (key, options, fields, destination) as local templates">Import from receiver</button>
+    <button id="ltReset" class="danger">Reset to built-ins</button>
+  </div>
+  <div id="ltMsg" class="hint" role="status"></div>
+  <div id="ltEditor" class="editor" hidden>
+    <h3>Edit template <small id="ltEdKey" class="hint"></small></h3>
+    <div class="row wrap">
+      <label class="sel">Key <input id="ltKey" type="text" size="6" maxlength="20" spellcheck="false"></label>
+      <label class="sel grow">Label <input id="ltLabel" type="text" maxlength="80"></label>
+      <label class="sel">Mode <select id="ltMode"><option value="article">article</option><option value="selection">selection</option><option value="bookmark">bookmark</option><option value="highlights">highlights</option></select></label>
+    </div>
+    <label class="field"><span class="lbl">Description</span><input id="ltDesc" type="text" maxlength="300"></label>
+    <div class="row wrap">
+      <label class="sel">Content <select id="ltContent"><option value="auto">auto (from mode)</option><option value="full">full page</option><option value="selection">selection</option><option value="none">link only</option></select></label>
+      <label class="sel">Highlights as <select id="ltStyle"><option value="quote">quote blocks</option><option value="subheading">subheadings</option><option value="list">list</option></select></label>
+      <label class="sel">Reader tag <select id="ltReader"><option value="auto">auto (full page)</option><option value="true">yes</option><option value="false">no</option></select></label>
+    </div>
+    <div class="row wrap">
+      <label class="chk"><input type="checkbox" id="ltHl"> include highlights</label>
+      <label class="chk"><input type="checkbox" id="ltColors"> colours</label>
+      <label class="chk"><input type="checkbox" id="ltColorTags"> colours as tags</label>
+    </div>
+    <div class="row wrap">
+      <label class="sel grow">Tags <input id="ltTags" type="text" spellcheck="false" placeholder="clip reading"></label>
+      <label class="sel grow">Sites <input id="ltSites" type="text" spellcheck="false" placeholder="wikipedia.org substack.com"></label>
+    </div>
+    <fieldset class="box"><legend>Writes to (inside the folder)</legend>
+      <div class="row wrap">
+        <label class="sel">Type <select id="ltDestType"><option value="directory">its own file in a subfolder</option><option value="file">under a heading of a file</option></select></label>
+        <label class="sel grow">Path <input id="ltDestPath" type="text" spellcheck="false" placeholder="clips   or   notes/clips.org"></label>
+      </div>
+      <div class="row wrap" id="ltDirOpts">
+        <label class="sel grow">File name <input id="ltFmt" type="text" spellcheck="false" placeholder="%Y%m%d-&lt;slug&gt;.org"></label>
+      </div>
+      <div class="row wrap" id="ltFileOpts">
+        <label class="sel grow">Heading or outline path <input id="ltHeadline" type="text" spellcheck="false" placeholder="Bookmarks   or   Projects/Reading"></label>
+        <label class="chk"><input type="checkbox" id="ltDatetree"> date tree</label>
+        <label class="sel">Blank lines around <select id="ltEmpty"><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></label>
+      </div>
+      <p class="hint">Downloads mode cannot add to an existing file: "under a heading" templates are downloaded as their own file there.</p>
+    </fieldset>
+    <fieldset class="box"><legend>Fields asked at clip time</legend>
+      <table id="ltFields"><thead><tr><th>id</th><th>label</th><th>choices</th><th>default</th><th>from</th><th>req.</th><th>multi</th><th></th></tr></thead><tbody></tbody></table>
+      <div class="row"><button id="ltAddField">Add field</button><span class="hint">Use them with <code>%(org-clipper :var "id")</code>.</span></div>
+    </fieldset>
+    <label class="field"><span class="lbl">Template text (an Org entry)</span>
+      <textarea id="ltText" rows="9" spellcheck="false"></textarea></label>
+    <div id="ltErrors" class="hint err"></div>
+    <details id="ltPreviewBox" open><summary>Preview with a sample page</summary><pre id="ltPreview" class="ltpre"></pre></details>
+    <div class="row wrap"><button id="ltSave" class="primary">Save template</button><button id="ltCancel">Cancel</button><span id="ltEdMsg"></span></div>
+  </div>
+</section>
+<section id="serverSection">
+  <h2>Server mode (Advanced)</h2>
+  <p class="hint">For Emacs users: the small receiver (<code>org-clipper-server</code>, on this machine or a VPS) hands every clip to your own
+    <code>org-capture</code> templates. Setup: README → "Server mode".</p>
   <label class="field"><span class="lbl">Server URL</span>
     <input id="serverUrl" type="text" placeholder="http://127.0.0.1:14580 or https://emacs.example.com/clip" spellcheck="false"></label>
   <label class="field"><span class="lbl">Token</span>
@@ -145,7 +241,7 @@
 <section>
   <h2>Quick clip</h2>
   <label class="field"><span class="lbl">Fallback template for Alt+Shift+K and the context menu (after site rules)</span>
-    <select id="quickTemplate"><option value="">Emacs default</option></select></label>
+    <select id="quickTemplate"><option value="">Default template</option></select></label>
   <label class="chk"><input type="checkbox" id="includeHighlights"> Send highlights with quick clips (when the template includes them)</label>
   <label class="field"><span class="lbl">Highlights inside the clipped page (all clips; the popup can change it)</span>
     <select id="highlightMarks"><option value="org">Org hl: links — [[hl:green][text]][fn:: note], painted by org-reader.el</option>
@@ -177,7 +273,11 @@
 </section>
 <script src="../theme.js"></script>
 <script src="../common.js"></script>
+<script src="../org-convert.js"></script>
+<script src="../local-templates.js"></script>
+<script src="../local.js"></script>
 <script src="options.js"></script>
+<script src="local-options.js"></script>
 <script src="appearance.js"></script>
 </body>
 </html>

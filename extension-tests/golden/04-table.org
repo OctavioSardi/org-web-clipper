@@ -1,0 +1,9 @@
+| Name        | Value |
+|-------------+-------|
+| a           | 1     |
+| longer cell | *2*   |
+
+| no | header |
+| x  | y      |
+
+After table

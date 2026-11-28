@@ -1,0 +1,54 @@
+* This is a very long heading that goes on and on and on past the eighty column limit for sure yes
+x [[https://e.com][spaced link]] y [[https://e.com/]] [[mailto:a@b.c][a@b.c]]
+[[https://e.com/p?a=%5B1%5D][br]]
+
+a\\
+b
+
+=a b c=
+
+x
+
+| a |
+
+y
+
+| one | b |
+
+#+begin_example
+x
+#+end_example
+
+#+begin_example
+ab
+#+end_example
+
+#+begin_example
+
+ two leading
+
+#+end_example
+
+[[https://e/a.png]]
+
+#+caption: two /imgs/
+[[https://e/a.png]][[https://e/b.png]]
+
+#+caption: cap
+text fig
+
+- T1 :: D1
+
+  D2
+
+- T2\\
+  T3 :: x
+
+word - dash and 1. num and x 2) y
+
+[[https://e.com]]
+
+* Heading link
+*a*
+
+b

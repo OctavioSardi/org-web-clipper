@@ -1,0 +1,29 @@
+Before code:
+
+#+begin_src python
+def f(x):
+    return x * 2
+
+# comment
+,* star
+#+end_src
+
+#+begin_example
+plain pre
+  indented
+#+end_example
+
+#+begin_quote
+Quoted text here.
+
+Second quote para.
+
+#+end_quote
+
+#+begin_quote
+Bare quote
+#+end_quote
+
+#+begin_src js
+let a = 1;
+#+end_src

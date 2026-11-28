@@ -1,0 +1,1769 @@
+<div id="readability-page-1" class="page"><div data-hpc="true" containertiming="hpc"><article itemprop="text">
+<p dir="auto">Clip web pages, selections, <strong>persistent highlights</strong> and <strong>per-highlight
+annotations</strong> from the browser straight into Emacs Org mode, through your own
+<code>org-capture-templates</code>. An Org-first take on the idea behind Obsidian Web
+Clipper (reimplemented, MIT). No <code>org-protocol</code>, no AI key, no cloud.
+Chrome/Chromium and Firefox builds; Gruvbox by default and a full <a href="#themes-and-appearance">theme system</a> (Catppuccin, Nord, Dracula, Solarized, Tokyo Night, or your own).</p>
+<p dir="auto">Repository: <a href="https://github.com/OctavioSardi/org-web-clipper">https://github.com/OctavioSardi/org-web-clipper</a></p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Popup (gruvbox dark, template picked by site)</th>
+<th>Popup (light)</th>
+<th>Firefox ESR</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/popup-wikipedia-auto.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/popup-wikipedia-auto.png" alt="popup"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/popup-light.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/popup-light.png" alt="popup light"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/firefox-popup-clipped.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/firefox-popup-clipped.png" alt="firefox"></a></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Highlights and annotations on the page</th>
+<th>Filed in Doom (note under a heading, list-style highlights)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/highlights-on-page.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/highlights-on-page.png" alt="highlights"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/emacs-notes.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/emacs-notes.png" alt="doom"></a></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Leader key menu on the page (which-key style)</th>
+<th>Fuzzy template picker</th>
+<th>Emacs busy: saved list + status line</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/leader-menu.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/leader-menu.png" alt="leader"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/leader-template-picker.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/leader-template-picker.png" alt="picker"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/popup-emacs-busy.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/popup-emacs-busy.png" alt="busy"></a></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Reader view (gruvbox dark, the default theme)</th>
+<th>Focus dimming</th>
+<th>On a phone: touch toolbar</th>
+<th>The clip in Emacs (org-reader.el)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/reader-chromium-dark.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/reader-chromium-dark.png" alt="reader"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/reader-chromium-focus.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/reader-chromium-focus.png" alt="focus"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/reader-mobile-toolbar.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/reader-mobile-toolbar.png" alt="mobile"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/reader-clip-in-org-reader.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/reader-clip-in-org-reader.png" alt="org-reader"></a></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">Options page with site rules: <a href="/OctavioSardi/org-web-clipper/blob/main/docs/img/options-dark.png">docs/img/options-dark.png</a> ·
+standalone clip file: <a href="/OctavioSardi/org-web-clipper/blob/main/docs/img/emacs-standalone.png">docs/img/emacs-standalone.png</a></p>
+<div data-snippet-clipboard-copy-content=" Browser (MV3 extension)                 your machine or VPS
+ ┌──────────────────────────┐  HTTPS/HTTP  ┌───────────────────────────┐ emacsclient ┌──────────────────────┐
+ │ popup: template, options │  Bearer      │ org-clipper-server (py)   │ --eval      │ Emacs / Doom         │
+ │ title, tags, note        ├─────────────►│ GET /templates            ├────────────►│ org-clipper.el       │
+ │ highlighter + notes      │  JSON        │ POST /clip  /convert      │ JSON files  │ → org-capture KEY    │
+ │ Readability extraction   │              │ HTML → Org with pandoc    │             │ → ~/org/*.org        │
+ └──────────────────────────┘              └───────────────────────────┘             └──────────────────────┘"><pre><code> Browser (MV3 extension)                 your machine or VPS
+ ┌──────────────────────────┐  HTTPS/HTTP  ┌───────────────────────────┐ emacsclient ┌──────────────────────┐
+ │ popup: template, options │  Bearer      │ org-clipper-server (py)   │ --eval      │ Emacs / Doom         │
+ │ title, tags, note        ├─────────────►│ GET /templates            ├────────────►│ org-clipper.el       │
+ │ highlighter + notes      │  JSON        │ POST /clip  /convert      │ JSON files  │ → org-capture KEY    │
+ │ Readability extraction   │              │ HTML → Org with pandoc    │             │ → ~/org/*.org        │
+ └──────────────────────────┘              └───────────────────────────┘             └──────────────────────┘
+</code></pre></div>
+<ul dir="auto">
+<li><strong>extension/</strong>: one Manifest V3 source tree; <code>scripts/build-extension.py</code>
+makes the Chrome build and the Firefox (140+) build.
+Mozilla Readability is bundled locally for main-content extraction.</li>
+<li><strong>server/org_clipper_server.py</strong>: Python standard library + <code>pandoc</code>.
+Listens on 127.0.0.1, bearer token, CORS only for the extension origin.</li>
+<li><strong>emacs/org-clipper.el</strong>: <code>%(org-clipper :field)</code> for capture templates,
+<code>org-clipper-add-template</code>, and the <code>org-clipper-server-call</code> entry point.</li>
+</ul>
+<p dir="auto">Why a Python receiver and not an Emacs-native HTTP server: pandoc runs, HTML
+cleaning and slow networks never block Emacs; the receiver keeps working (and
+reports a clear error) when Emacs is busy or restarting; and Emacs only sees
+one short <code>emacsclient --eval</code> per clip, with the payload in a mode-600 JSON
+file instead of on a command line.</p>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Features</h2><a id="user-content-features" aria-label="Permalink: Features" href="#features"></a></p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Content</td>
+<td><strong>Full page</strong> (Readability main content), <strong>Selection</strong>, or <strong>Link only</strong>; per template, overridable per clip</td>
+</tr>
+<tr>
+<td>Clip options</td>
+<td>per template in Elisp, shown as popup toggles you can override per clip: page content, highlights on/off, colours on/off, colours as Org tags, highlight style (quote blocks, subheadings, list), default tags</td>
+</tr>
+<tr>
+<td>Destinations</td>
+<td>per template (<code>:destination</code>) or picked in the popup: an existing or new note (optionally under a heading or in a date tree), or a folder where each clip becomes a standalone <code>.org</code> file with <code>#+title</code>/<code>#+filetags</code>/<code>ROAM_REFS</code>; paths from the browser are confined to <code>org-clipper-allowed-roots</code></td>
+</tr>
+<tr>
+<td>Site rules</td>
+<td>pick the template by site: your rules in the options page (domain, host+path, glob, regex; JSON export/import) and <code>:sites</code> on templates in Elisp; the popup says why it picked one and you can still choose any; "pin to site" in the popup</td>
+</tr>
+<tr>
+<td>Metadata</td>
+<td>title, author, published, site, description, image, language, domain, favicon, canonical URL (meta, OpenGraph, JSON-LD)</td>
+</tr>
+<tr>
+<td>Highlighter</td>
+<td>6 colours (yellow, orange, green, aqua, blue, purple) with optional labels from <code>org-clipper-color-labels</code>, persists per URL in <code>chrome.storage.local</code>, re-anchored on reload by text quote (text + prefix/suffix), works across links/inline markup and paragraphs</td>
+</tr>
+<tr>
+<td>Annotations</td>
+<td>a note per highlight (on-page editor; Ctrl+Enter saves), shown on hover, exported with the clip</td>
+</tr>
+<tr>
+<td>Back-links</td>
+<td>each highlight gets a <code>#:~:text=</code> link that jumps back to it in the browser</td>
+</tr>
+<tr>
+<td>Templates</td>
+<td>any <code>org-capture-templates</code> entry you list in <code>org-clipper-templates</code>; the popup lists them live from Emacs</td>
+</tr>
+<tr>
+<td>Interactive templates</td>
+<td><code>:interactive t</code> opens the capture buffer in Emacs (prompts, <code>%?</code>, refile)</td>
+</tr>
+<tr>
+<td>Conversion</td>
+<td>pandoc HTML→Org; drops div/span/attribute noise, absolute links/images, lazy images, code-block languages, tables, <code>#+begin_example</code> comma-escaping, heading levels rebased into your template</td>
+</tr>
+<tr>
+<td>Keyboard</td>
+<td>browser shortcuts (Alt+Shift+O popup, Alt+Shift+K quick clip, Alt+Shift+H highlighter, Alt+Shift+L key menu), an in-page <strong>leader key</strong> (Alt+Shift+Space) with a which-key style menu, template rotation with a toast naming the target, fuzzy template picker, highlighter keys, popup mnemonics; all configurable, see <a href="#keyboard">Keyboard</a></td>
+</tr>
+<tr>
+<td>Resilience</td>
+<td>the template list is never blank: last good list shown at once, status line (connected / Emacs busy / offline) with Retry and automatic retries; a blocked Emacs makes clips fail in seconds with the reason, see <a href="#troubleshooting-emacs-busy--empty-template-list">Troubleshooting</a></td>
+</tr>
+<tr>
+<td>Per-clip tags</td>
+<td>ad-hoc tags on any clip, regardless of the template (including highlights-only): popup Tags field with autocomplete from your Org tags, leader <code>g</code> / <code>G</code>, phone <em>Tags</em> button. They merge with the template, colour and reader tags. See <a href="#per-clip-tags">Per-clip tags</a></td>
+</tr>
+<tr>
+<td>Template fields</td>
+<td>a template can ask questions in the browser (<code>:fields</code>: text or a choice list, defaults, required or optional): a <em>Template fields</em> box in the popup, a one-field-at-a-time leader step-through, a full-width phone form; quick clips use the defaults and never ask. The answers reach the capture template as <code>%(org-clipper :var "id")</code>. See <a href="#template-fields">Template fields</a></td>
+</tr>
+<tr>
+<td>Offline queue</td>
+<td>a clip that cannot be filed (receiver, VPS, Emacs or network down) is <strong>kept and retried</strong> in order, with a toolbar badge, a popup list (Retry / Discard), leader <code>q</code> / <code>Q</code> and a phone chip; the receiver and Emacs recognise the clip's id, so a retry after a lost answer never files it twice. See <a href="#offline-queue">Offline queue</a></td>
+</tr>
+<tr>
+<td>Local images</td>
+<td>opt-in per template (<code>:save-images</code>) or per clip (popup <em>Save images</em>): the receiver downloads the article's images (public addresses only, real image bytes only, size / count / time caps) and Emacs stores them with <code>org-attach</code> or in an <code>attachments/</code> folder beside a standalone file, with relative links; images behind a login are fetched by the browser as a fallback; anything that fails keeps its web link. See <a href="#local-images">Local images</a></td>
+</tr>
+<tr>
+<td>Themes</td>
+<td>one theme paints everything (popup, options, on-page bar / editor / leader menu / toasts, reader, phone toolbar, queue, the six highlight colours): Gruvbox (default), Catppuccin, Nord, Dracula, Solarized and Tokyo Night, each dark and light; per-surface overrides; a custom theme editor (every colour, radius, spacing, fonts, highlight style / opacity, sanitized CSS), WCAG contrast warnings, JSON import / export, org-reader.el face generator. See <a href="#themes-and-appearance">Themes and appearance</a></td>
+</tr>
+<tr>
+<td>Context menu</td>
+<td>Clip page / Clip selection / Bookmark page / Highlight selection / Highlight with a note</td>
+</tr>
+<tr>
+<td>Preview</td>
+<td>popup “Preview” shows the converted Org before filing</td>
+</tr>
+<tr>
+<td>Reader view</td>
+<td>a clean reading view (in your theme) of the article (Readability on a copy of the page): serif / sans / mono, size, width, line height, dark / light, optional <strong>focus dimming</strong>; highlights and notes work in it and show up on the page; clipping from it clips what you see. See <a href="#reader-view">Reader view</a></td>
+</tr>
+<tr>
+<td>Highlights in the page text</td>
+<td>highlights are marked inside the clipped content as <code>[[hl:green][text]][fn:: note]</code>, which <a href="https://github.com/OctavioSardi/org-reader.el">org-reader.el</a> paints in their colour (or bold, or none: Options / popup)</td>
+</tr>
+<tr>
+<td>Reader tag</td>
+<td><code>:reader-tag</code> per template (on by default for full-page clips): the clip gets the tag <code>reader</code> (a file tag in standalone files) so org-reader.el opens it in reading mode</td>
+</tr>
+<tr>
+<td>Phones</td>
+<td>floating reader button and a touch toolbar (colours, note, clip; 44 px targets) for Firefox on Android, see <a href="#firefox-for-android">Firefox for Android</a></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">Every feature designed in <a href="/OctavioSardi/org-web-clipper/blob/main/ROADMAP.md">ROADMAP.md</a> has shipped: the offline queue in 0.5.0, per-clip tags in 0.5.1, template fields in 0.6.0 and local images in 0.7.0; themes followed in 0.8.0.</p>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Keyboard</h2><a id="user-content-keyboard" aria-label="Permalink: Keyboard" href="#keyboard"></a></p>
+<p dir="auto">Browser shortcuts (they work everywhere, even in text fields). Chrome allows
+four suggested keys per extension; rebind or add more (e.g. <em>Highlight the
+current selection</em>) at <code>chrome://extensions/shortcuts</code>, in Firefox at
+<code>about:addons</code> → ⚙ → <em>Manage Extension Shortcuts</em>.</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Shortcut</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Alt+Shift+O</td>
+<td>open the popup</td>
+</tr>
+<tr>
+<td>Alt+Shift+K</td>
+<td>quick clip with the tab's active template (site rule / quick template / default)</td>
+</tr>
+<tr>
+<td>Alt+Shift+H</td>
+<td>highlighter mode on/off</td>
+</tr>
+<tr>
+<td>Alt+Shift+L</td>
+<td>open the in-page key menu (same as the leader below)</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto"><strong>Leader key</strong> (default <strong>Alt+Shift+Space</strong>, set it in Options → Keyboard):
+press it on any page to open a which-key style menu; then one key does one
+thing. Keys only act inside that menu (and the highlight keys in highlighter
+mode), never while focus is in a text field, so page shortcuts keep working.</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Action</th>
+<th></th>
+<th>Key</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>h</code></td>
+<td>highlighter on/off</td>
+<td></td>
+<td><code>f</code></td>
+<td>clip <strong>full page</strong></td>
+</tr>
+<tr>
+<td><code>y</code></td>
+<td>highlight the selection</td>
+<td></td>
+<td><code>s</code></td>
+<td>clip <strong>selection</strong> (no selection: your highlights, or an error)</td>
+</tr>
+<tr>
+<td><code>1</code>–<code>6</code></td>
+<td>colour (yellow orange green aqua blue purple)</td>
+<td></td>
+<td><code>l</code></td>
+<td>clip <strong>link only</strong></td>
+</tr>
+<tr>
+<td><code>a</code></td>
+<td>annotate the last highlight (or the hovered one)</td>
+<td></td>
+<td><code>H</code></td>
+<td>clip <strong>highlights only</strong></td>
+</tr>
+<tr>
+<td><code>d</code></td>
+<td>delete the hovered highlight, else the last one</td>
+<td></td>
+<td><code>c</code></td>
+<td>clip with the template's own settings</td>
+</tr>
+<tr>
+<td><code>t</code> / <code>T</code></td>
+<td>next / previous template (menu stays open, toast: <em>Template: Reading notes (wr) → ~/org/reading.org</em>)</td>
+<td></td>
+<td><code>p</code></td>
+<td>preview the Org on the page (<code>c</code> clips from there)</td>
+</tr>
+<tr>
+<td><code>/</code></td>
+<td>fuzzy template picker (↑↓ or C-n/C-p, Enter)</td>
+<td></td>
+<td><code>o</code></td>
+<td>options</td>
+</tr>
+<tr>
+<td><code>P</code></td>
+<td>pin the active template to this site (site rule)</td>
+<td></td>
+<td><code>O</code></td>
+<td>open the popup (where the browser allows it)</td>
+</tr>
+<tr>
+<td><code>r</code></td>
+<td><strong>reader view</strong> on/off</td>
+<td></td>
+<td><code>q</code></td>
+<td><strong>offline queue</strong> list (<code>j</code>/<code>k</code>, <code>Enter</code> retry, <code>x</code> <code>x</code> discard, <code>R</code> retry all)</td>
+</tr>
+<tr>
+<td><code>Q</code></td>
+<td>retry the whole queue now</td>
+<td></td>
+<td><code>g</code></td>
+<td><strong>tags</strong> for this tab (type, completions, Tab/Enter add, Backspace drops the last, Esc keeps)</td>
+</tr>
+<tr>
+<td><code>G</code></td>
+<td>clear this tab's tags (template defaults still apply)</td>
+<td></td>
+<td><code>e</code></td>
+<td><strong>template fields</strong> for this tab (see <a href="#template-fields">Template fields</a>)</td>
+</tr>
+<tr>
+<td><code>Esc</code> / <code>C-g</code></td>
+<td>close</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">The active template is per tab (rotation, the picker and the popup all share
+it). If the template you rotated to does not print page content or highlights
+(say a bookmark template and you pressed <code>f</code>), Emacs appends <em>Content</em> /
+<em>Highlights</em> sections so nothing you asked for is dropped.</p>
+<p dir="auto"><strong>Highlighter mode</strong> (Alt+Shift+H or leader <code>h</code>): select text with the mouse
+and it is highlighted; <code>y</code> highlights the selection, <code>1</code>–<code>6</code> colour, <code>a</code>
+annotate, <code>d</code> delete, <code>Esc</code> leaves the mode.</p>
+<p dir="auto"><strong>Popup</strong> (when focus is not in a field; Alt+key works inside fields too):
+<code>f</code> / <code>s</code> / <code>l</code> content, <code>H</code> highlights only, <code>t</code> / <code>T</code> template, <code>/</code> template
+list, <code>P</code> pin, <code>r</code> reload templates, <code>j</code> / <code>k</code> (or ↓ ↑) move between fields,
+<code>i</code> title, <code>g</code> tags, <code>e</code> template fields, <code>n</code> note, <code>h</code> highlighter, <code>m</code> mark selection, <code>q</code> show / hide the queue list, <code>Enter</code> or
+<code>c</code> clip, <code>Ctrl+Enter</code> clip from anywhere, <code>p</code> preview, <code>o</code> options, <code>v</code>
+reader view, <code>?</code> key help, <code>Esc</code> leaves a field and then closes the popup.</p>
+<p dir="auto"><strong>Reader view</strong> (when not typing; the highlighter keys, <code>1</code>–<code>6</code> and the leader
+keep working inside it):</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Action</th>
+<th></th>
+<th>Key</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Esc</code> / <code>q</code></td>
+<td>close</td>
+<td></td>
+<td><code>z</code></td>
+<td>focus dimming on/off</td>
+</tr>
+<tr>
+<td><code>+</code> / <code>-</code></td>
+<td>text size</td>
+<td></td>
+<td><code>j</code> / <code>k</code></td>
+<td>next / previous paragraph</td>
+</tr>
+<tr>
+<td><code>]</code> / <code>[</code></td>
+<td>column width</td>
+<td></td>
+<td><code>F</code></td>
+<td>serif → sans → mono</td>
+</tr>
+<tr>
+<td><code>b</code></td>
+<td>dark / light</td>
+<td></td>
+<td><code>h</code></td>
+<td>highlighter on/off</td>
+</tr>
+<tr>
+<td><code>c</code></td>
+<td>clip with the active template (the selection if there is one)</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">A <em>Reader view on/off</em> browser command exists without a default key (Chrome
+allows four); assign one in the browser's shortcut settings.</p>
+<p dir="auto">Every leader-menu key and the leader itself are configurable in Options →
+Keyboard, the reader-view keys and the popup's reader key in Options → Reader
+view (duplicates, <code>1</code>–<code>6</code> and clashes with the highlighter keys are refused;
+changes apply to open pages at once).</p>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Reader view</h2><a id="user-content-reader-view" aria-label="Permalink: Reader view" href="#reader-view"></a></p>
+<p dir="auto">Open it with the leader key then <code>r</code>, the popup (<code>v</code> or <em>Reader view</em>), the
+context menu, the floating button (phones), or a browser shortcut you assign.</p>
+<ul dir="auto">
+<li><strong>Extraction</strong>: Mozilla Readability runs on a <em>clone</em> of the page, so the
+page itself is not touched; the article is sanitised in an inert document
+(no scripts, frames, forms, event handlers, inline styles or <code>javascript:</code>
+links) and shown in a light-DOM <code>&lt;org-clipper-reader&gt;</code> element. The page's
+stylesheets are switched off and its elements hidden while it is open;
+closing restores both and your scroll position.</li>
+<li><strong>Settings</strong> (toolbar <em>Aa</em>, keys, or Options → Reader view; saved for every
+page): font serif / sans / mono, size, width in characters, line height,
+theme (follows the extension's, or forced dark / light), focus dimming.</li>
+<li><strong>Focus dimming</strong> fades every block except the one at the reading line (a
+band about 40 % down the window); <code>j</code> / <code>k</code> move paragraph by paragraph.</li>
+<li><strong>Highlights</strong> work as on the page (highlighter mode, <code>y</code>, <code>1</code>–<code>6</code>, notes,
+click a highlight to edit it). They are stored per page, so highlights made
+in reader view are anchored on the page when you close it, and the page's
+highlights appear in reader view.</li>
+<li><strong>Clipping from reader view</strong> (toolbar <em>Clip</em>, <code>c</code>, the popup, the leader,
+Alt+Shift+K) clips the reader article, exactly what you see, with your
+highlights marked inline.</li>
+</ul>
+<p dir="auto"><h3 tabindex="-1" dir="auto">Highlights inside the clipped text</h3><a id="user-content-highlights-inside-the-clipped-text" aria-label="Permalink: Highlights inside the clipped text" href="#highlights-inside-the-clipped-text"></a></p>
+<p dir="auto">Options → Quick clip → <em>Highlights inside the clipped page</em> (or <em>Marks</em> in the
+popup):</p>
+<ul dir="auto">
+<li><strong>Org hl: links</strong> (default): each highlight becomes
+<code>[[hl:COLOR][text]][fn:: note]</code>. The extension sends
+<code>&lt;mark data-hl="green" data-hl-id="…" data-note="…"&gt;</code> and the receiver runs
+pandoc with a Lua filter (<code>server/hl-marks.lua</code>) that merges the pieces of
+one highlight across inline markup, moves emphasis inside the link
+(<code>[[hl:aqua][one /two/]]</code>), splits around links (Org cannot nest links),
+never puts a highlight inside a link, and keeps text that Org cannot hold in
+a link description (<code>]]</code>, a trailing <code>]</code>) plain. org-reader.el paints these
+in their colour; without it org-clipper.el registers a plain <code>hl:</code> link
+face so they still look like highlights.</li>
+<li><strong>Bold</strong>: <code>*text*</code> (the 0.3 <em>Inline marks</em> setting).</li>
+<li><strong>None</strong>: plain text; the highlights are still in their own section.</li>
+</ul>
+<p dir="auto">Highlight sections now write <code>- Color :: idea (green)</code> when a colour has a
+label, which org-reader.el reads back to paint the quote.</p>
+<p dir="auto"><h3 tabindex="-1" dir="auto">Firefox for Android</h3><a id="user-content-firefox-for-android" aria-label="Permalink: Firefox for Android" href="#firefox-for-android"></a></p>
+<p dir="auto">The Firefox build declares <code>gecko_android</code> (Firefox 142+). The phone UI turns
+on by itself on touch screens (Options → Reader view to force or hide it):</p>
+<ul dir="auto">
+<li>a round <strong>reader button</strong> at the bottom right on pages that look like
+articles (Readability's <code>isProbablyReaderable</code>);</li>
+<li>selecting text brings up a bottom <strong>touch toolbar</strong>: six colours (tap one to
+highlight), <em>Note</em>, <em>Clip</em> (clips the selection) and close; every target is
+at least 44 px and the toolbar acts on <code>pointerdown</code>, so the selection is
+not lost;</li>
+<li>in reader view the top bar hides while you scroll down.</li>
+</ul>
+<p dir="auto">What it needs:</p>
+<ol dir="auto">
+<li><strong>A signed build.</strong> Release Firefox for Android only installs signed
+add-ons. The <code>.xpi</code> attached to the releases here is <strong>unsigned</strong> (it works
+in Firefox ESR / Developer Edition / Nightly with
+<code>xpinstall.signatures.required = false</code>, or as a temporary add-on). Sign
+your own copy on addons.mozilla.org as an <em>unlisted</em> (self-distributed)
+add-on, e.g. <code>web-ext sign --channel=unlisted --source-dir dist/firefox --api-key … --api-secret …</code>, then on the phone: Settings → About Firefox →
+tap the logo five times → back → <em>Install add-on from file</em>. (Nightly can
+also use a custom add-on collection.)</li>
+<li><strong>A server the phone can reach.</strong> <code>127.0.0.1</code> on the phone is the phone:
+use the VPS route, <code>https://YOUR-DOMAIN/clip</code> (see <a href="#vps-remote-emacs">VPS</a>),
+with your token.</li>
+<li><strong>The phone's extension origin allowed.</strong> Each Firefox install has its own
+<code>moz-extension://UUID</code>; the options page shows it under <em>This extension's
+origin</em>. Add it with <code>--allow-origin</code> (or use <code>--allow-any-extension-origin</code>).</li>
+</ol>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Per-clip tags</h2><a id="user-content-per-clip-tags" aria-label="Permalink: Per-clip tags" href="#per-clip-tags"></a></p>
+<p dir="auto">Since 0.5.1 you can put your own tags on any clip, including a highlights-only
+clip (<code>H</code>) or a standalone file — they are not limited to the template's
+<code>:tags</code>. Template defaults are the starting point, not a ceiling. Colour tags
+and the <code>reader</code> tag still append after yours.</p>
+<ul dir="auto">
+<li><strong>Popup.</strong> The Tags field (<code>g</code> focuses it) autocompletes from <code>GET /tags</code>
+(see below). Space or comma adds a tag; invalid characters are rewritten to
+<code>_</code> and the hint says so. The hint also tells you whether the tags will be
+heading tags or <code>#+filetags</code> (standalone folder).</li>
+<li><strong>Leader.</strong> <code>g</code> opens a prompt in the overlay (same style as the template
+picker): type, completions, Tab/Enter add, Backspace drops the last tag,
+Esc keeps the set. A toast shows <code>Tags: reading research</code>. The set is
+remembered <strong>per tab</strong> and is sent with the next <code>c</code> / <code>f</code> / <code>s</code> / <code>l</code> / <code>H</code>
+(and the phone <em>Clip</em> button). <code>G</code> clears it; the template's own tags still
+apply.</li>
+<li><strong>Phone.</strong> A <em>Tags</em> button on the touch toolbar (44 px) opens the same
+prompt. <em>Clip</em> is never hidden behind tags: if you skip the prompt, the
+template defaults go through as before.</li>
+<li><strong>Quick clip</strong> (Alt+Shift+K, context menu) does not prompt and does not
+use the per-tab set: only the template's <code>:tags</code>.</li>
+<li><strong>Suggestions.</strong> <code>GET /tags</code> (same token and origin rules as <code>/templates</code>)
+returns a sorted, de-duplicated list from <code>org-tag-alist</code>,
+<code>org-tag-persistent-alist</code>, and (by default) tags found in
+<code>org-agenda-files</code>, capped by <code>org-clipper-suggest-tags-limit</code> (500). Set
+<code>org-clipper-suggest-agenda-tags</code> to <code>nil</code> to skip the agenda scan. The
+list is cached; if Emacs is busy the last good list (or an empty list) is
+served, so the clip UI never goes blank. <code>/templates</code> is not delayed by this.</li>
+<li><strong>Where they land.</strong> Unchanged: <code>%(org-clipper :tags)</code> writes <code>":a:b:"</code> on a
+heading; a standalone file gets <code>#+filetags: :a:b:</code>.</li>
+<li><strong>Offline queue.</strong> The tags are part of the clip payload, so they survive a
+retry.</li>
+</ul>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Popup</th>
+<th>Leader <code>g</code></th>
+<th>Phone</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/tags-popup.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/tags-popup.png" alt="popup tag autocomplete"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/tags-leader.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/tags-leader.png" alt="leader tag prompt"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/tags-phone.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/tags-phone.png" alt="phone tags"></a></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto"><strong>Update steps for 0.5.1:</strong> restart the receiver (so <code>GET /tags</code> exists),
+reload <code>org-clipper.el</code> in Emacs (<code>M-x load-file</code> or restart), reload or
+update the add-on.</p>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Template fields</h2><a id="user-content-template-fields" aria-label="Permalink: Template fields" href="#template-fields"></a></p>
+<p dir="auto">Since 0.6.0 a template can ask questions <strong>in the browser</strong> instead of in
+Emacs. Declare them with <code>:fields</code>, print the answers with
+<code>%(org-clipper :var "id")</code>:</p>
+<div dir="auto" data-snippet-clipboard-copy-content="(after! org-clipper
+  (org-clipper-add-template
+   &quot;wf&quot; &quot;Reading list (with fields)&quot;
+   '(entry (file+headline &quot;~/org/reading.org&quot; &quot;Reading list&quot;)
+           &quot;* %(org-clipper :link) %(org-clipper :tags)
+%(org-clipper :properties)
+- Status :: %(org-clipper :var \&quot;status\&quot;)
+- Why :: %(org-clipper :var \&quot;why\&quot;)
+%(org-clipper :note)
+%(org-clipper :section \&quot;Highlights\&quot; :highlights)&quot;)
+   :include-content 'none :tags '(&quot;reading&quot;)
+   :fields '((status &quot;Status&quot; :choices (&quot;to-read&quot; &quot;reading&quot; &quot;done&quot;) :default &quot;to-read&quot;)
+             (why &quot;Why clip this?&quot;)
+             (rating &quot;Rating&quot; :choices (&quot;1&quot; &quot;2&quot; &quot;3&quot;) :required t))))"><pre>(after! org-clipper
+  (org-clipper-add-template
+   <span><span>"</span>wf<span>"</span></span> <span><span>"</span>Reading list (with fields)<span>"</span></span>
+   '(entry (file+headline <span><span>"</span>~/org/reading.org<span>"</span></span> <span><span>"</span>Reading list<span>"</span></span>)
+           <span><span>"</span>* %(org-clipper :link) %(org-clipper :tags)</span>
+<span>%(org-clipper :properties)</span>
+<span>- Status :: %(org-clipper :var <span>\"</span>status<span>\"</span>)</span>
+<span>- Why :: %(org-clipper :var <span>\"</span>why<span>\"</span>)</span>
+<span>%(org-clipper :note)</span>
+<span>%(org-clipper :section <span>\"</span>Highlights<span>\"</span> :highlights)<span>"</span></span>)
+   <span>:include-content</span> <span>'none</span> <span>:tags</span> '(<span><span>"</span>reading<span>"</span></span>)
+   <span>:fields</span> '((status <span><span>"</span>Status<span>"</span></span> <span>:choices</span> (<span><span>"</span>to-read<span>"</span></span> <span><span>"</span>reading<span>"</span></span> <span><span>"</span>done<span>"</span></span>) <span>:default</span> <span><span>"</span>to-read<span>"</span></span>)
+             (why <span><span>"</span>Why clip this?<span>"</span></span>)
+             (rating <span><span>"</span>Rating<span>"</span></span> <span>:choices</span> (<span><span>"</span>1<span>"</span></span> <span><span>"</span>2<span>"</span></span> <span><span>"</span>3<span>"</span></span>) <span>:required</span> <span>t</span>))))</pre></div>
+<p dir="auto">Each field is <code>(ID LABEL . PLIST)</code>:</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ID</code></td>
+<td>symbol or string: letters, digits, <code>-</code> and <code>_</code>, at most 40, starting with a letter. <code>title</code>, <code>tags</code>, <code>note</code> and the other built-in clip names are refused, and so are duplicates (<code>org-clipper-add-template</code> signals an error when you define the template)</td>
+</tr>
+<tr>
+<td><code>LABEL</code></td>
+<td>what the popup, the leader prompt and the phone form show</td>
+</tr>
+<tr>
+<td><code>:choices ("a" "b")</code></td>
+<td>a choice list (a <code>&lt;select&gt;</code>, or a filterable list in the leader). The list comes from Emacs, never from the page; a value that is not on it is refused</td>
+</tr>
+<tr>
+<td><code>:default</code></td>
+<td>a string, or a clip field to start from: <code>:title</code>, <code>:url</code>, <code>:site</code>, <code>:domain</code>, <code>:author</code>, <code>:description</code>, <code>:published</code> (not Lisp: no code runs in a default)</td>
+</tr>
+<tr>
+<td><code>:required t</code></td>
+<td>the clip needs a non-empty value (a default counts)</td>
+</tr>
+<tr>
+<td><code>:multiline t</code></td>
+<td>a text area in the popup (newlines kept); otherwise a value is one line</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto"><code>%(org-clipper :var "id")</code> (or <code>:field</code>) returns the answer, the default when
+the field was skipped, and <code>""</code> for an id the template does not have. Answers
+are <strong>data, never Lisp</strong>: they are length-capped and stripped of NULs by the
+receiver, and a <code>%</code>, <code>%^{…}</code> or <code>%(…)</code> typed into a field is filed literally,
+not expanded.</p>
+<p dir="auto"><strong>Where the questions appear</strong></p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Popup</td>
+<td>a <em>Template fields</em> box under the template (<code>e</code> focuses the first field), defaults prefilled; <strong>Clip</strong> with a required field empty marks it, focuses it and says <em>Fill in: Rating</em>; <strong>Preview</strong> lists the values. Change the template and the answers whose ids still exist (and whose value is still a choice) are kept, the rest dropped</td>
+</tr>
+<tr>
+<td>Leader (<code>c</code>, <code>f</code>, <code>s</code>, <code>l</code>, <code>H</code>)</td>
+<td>if every required field has a default (or the template has only optional fields) the clip goes out at once and the toast names the answers used; if a required field has none, a step-through opens first: one field at a time, type or <code>↑↓</code> / <code>j</code> <code>k</code> / <code>C-n</code> <code>C-p</code> on a choice list, <code>Enter</code> next, <code>Tab</code> take the default, <code>Alt+Enter</code> defaults for the rest, <code>Backspace</code> on an empty box goes back, <code>Esc</code> / <code>C-g</code> cancels (nothing is clipped). The page selection is kept while you answer</td>
+</tr>
+<tr>
+<td>Leader <code>e</code></td>
+<td>set the answers first (same step-through, nothing is clipped); the next leader clip from that tab uses them, then they are cleared</td>
+</tr>
+<tr>
+<td>Phone</td>
+<td><em>Clip</em> opens a full-width form with native selects and 44 px buttons (<em>Clip</em>, <em>Use defaults</em>, <em>Cancel</em>) when a required field has no default; otherwise it clips at once</td>
+</tr>
+<tr>
+<td>Quick clip (Alt+Shift+K) and the context menu</td>
+<td>always the defaults, optional fields skipped; they never open a form or Emacs. A required field with no default makes them stop with a toast: <em>Template “Reading list” needs Rating — open the popup (Alt+Shift+O) or the leader menu to fill it in</em></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">Interactive templates (<code>:interactive t</code>) never block on a required field: the
+answers are passed on and you can finish in the capture buffer.</p>
+<p dir="auto"><strong>Queue and retries.</strong> The answers are part of the clip body, so a clip that
+was queued while Emacs was down is re-sent with them (no second question) and
+the <code>clip_id</code> check still files it once.</p>
+<p dir="auto"><strong>Emacs-side checks, before anything is captured:</strong> a value that is not one of
+the field's <code>:choices</code>, or an empty <code>:required</code> field, fails the clip with a
+message the extension shows; nothing is half-filed.</p>
+<p dir="auto"><strong><code>%^{Prompt}</code> in a non-interactive template</strong> is still refused, now with a
+pointer: <em>Template Reading list asks a question in Emacs (%^{Status}), so it
+cannot be filed from the browser. Set :interactive t to answer in Emacs, or ask
+in the browser with :fields and %(org-clipper :var "id")</em>. Move the question to
+<code>:fields</code> and use <code>:var</code> instead of <code>%^{…}</code>.</p>
+<p dir="auto"><strong>Update steps for 0.6.0:</strong> restart the receiver (it now carries <code>fields</code>
+through <code>/clip</code> and <code>/convert</code>), reload <code>org-clipper.el</code> in Emacs
+(<code>M-x load-file</code> or restart; existing templates need no change), reload or
+update the add-on. Templates without <code>:fields</code> behave exactly as before. The
+phone toolbar <em>Clip</em> button, which did nothing in 0.5.1, works again.</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Popup</th>
+<th>Leader</th>
+<th>Phone</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/fields-popup.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/fields-popup.png" alt="popup template fields"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/fields-leader.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/fields-leader.png" alt="leader field step-through"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/fields-phone.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/fields-phone.png" alt="phone fields form"></a></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Local images</h2><a id="user-content-local-images" aria-label="Permalink: Local images" href="#local-images"></a></p>
+<p dir="auto">Since 0.7.0 a clip can keep the article's images next to the note, so it stays
+readable offline, after the CDN expires, and on every machine that syncs your
+Org directory. It is <strong>off by default</strong>; turn it on per template, globally, or
+per clip with the popup's <em>Save images</em> toggle.</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Popup: <em>Save images</em>, result</th>
+<th>The standalone clip in Doom (org-reader.el, inline images)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/images-popup.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/images-popup.png" alt="images popup"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/images-org-reader.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/images-org-reader.png" alt="images in org-reader"></a></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<div dir="auto" data-snippet-clipboard-copy-content="(after! org-clipper
+  ;; one template that always saves images: they go to the heading's
+  ;; org-attach directory, links are [[attachment:&lt;hash&gt;.png]]
+  (org-clipper-add-template
+   &quot;wi&quot; &quot;Article + local images&quot;
+   '(entry (file+olp+datetree &quot;~/org/clips.org&quot;)
+           &quot;* %(org-clipper :title) %(org-clipper :tags)
+%(org-clipper :properties)
+%(org-clipper :note)
+%(org-clipper :section \&quot;Content\&quot; :body)&quot;)
+   :include-content 'full :tags '(&quot;clip&quot;)
+   :save-images t)              ; or `auto': only for full-page clips
+
+  ;; or for every template that does not say otherwise:
+  ;; (setq org-clipper-save-images 'auto)
+
+  ;; where the files go (per template: :image-method / :image-dir)
+  (setq org-clipper-image-method 'auto       ; attach | directory | auto
+        org-clipper-image-dir &quot;attachments&quot;)) ; for `directory', beside the note"><pre>(after! org-clipper
+  <span><span>;</span>; one template that always saves images: they go to the heading's</span>
+  <span><span>;</span>; org-attach directory, links are [[attachment:&lt;hash&gt;.png]]</span>
+  (org-clipper-add-template
+   <span><span>"</span>wi<span>"</span></span> <span><span>"</span>Article + local images<span>"</span></span>
+   '(entry (file+olp+datetree <span><span>"</span>~/org/clips.org<span>"</span></span>)
+           <span><span>"</span>* %(org-clipper :title) %(org-clipper :tags)</span>
+<span>%(org-clipper :properties)</span>
+<span>%(org-clipper :note)</span>
+<span>%(org-clipper :section <span>\"</span>Content<span>\"</span> :body)<span>"</span></span>)
+   <span>:include-content</span> <span>'full</span> <span>:tags</span> '(<span><span>"</span>clip<span>"</span></span>)
+   <span>:save-images</span> <span>t</span>)              <span><span>;</span> or <span>`auto'</span>: only for full-page clips</span>
+
+  <span><span>;</span>; or for every template that does not say otherwise:</span>
+  <span><span>;</span>; (setq org-clipper-save-images 'auto)</span>
+
+  <span><span>;</span>; where the files go (per template: :image-method / :image-dir)</span>
+  (<span>setq</span> org-clipper-image-method <span>'auto</span>       <span><span>;</span> attach | directory | auto</span>
+        org-clipper-image-dir <span><span>"</span>attachments<span>"</span></span>)) <span><span>;</span> for <span>`directory'</span>, beside the note</span></pre></div>
+<p dir="auto"><strong>Where the files go.</strong></p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Used for (<code>auto</code>)</th>
+<th>Files</th>
+<th>Links</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>attach</code></td>
+<td>entries under a heading in an existing note</td>
+<td>the entry's <code>org-attach</code> folder (<code>org-attach-id-dir</code>, an <code>:ID:</code> is added; <code>:DIR:</code> when the template already set an ID)</td>
+<td><code>[[attachment:3f2a….png]]</code></td>
+</tr>
+<tr>
+<td><code>directory</code></td>
+<td>standalone files (a folder destination such as <code>wn</code>), interactive and non-<code>entry</code> templates</td>
+<td><code>&lt;note's folder&gt;/attachments/</code></td>
+<td><code>[[file:attachments/3f2a….png]]</code> (relative)</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">File names are the first 16 hex digits of the SHA-256 of the bytes, so the same
+picture is stored once per folder (twice in one article = one file, a second clip
+in the same folder reuses it). The folder must be inside
+<code>org-clipper-allowed-roots</code> (symlinks resolved); otherwise nothing is written and
+the links stay remote. The <code>:IMAGE:</code> property is rewritten too when that image
+was saved. <a href="https://github.com/OctavioSardi/org-reader.el">org-reader.el</a> shows
+the images inline while reading (<code>org-reader-inline-images</code>); anywhere else,
+<code>C-c C-x C-v</code> (<code>org-toggle-inline-images</code>).</p>
+<p dir="auto"><strong>Who downloads.</strong> The <strong>receiver</strong> fetches the images, so they land on the
+machine where Emacs writes the note (your VPS, not the phone). Rules:</p>
+<ul dir="auto">
+<li>only <code>http</code>/<code>https</code>, no <code>user:pass@</code> URLs, at most 3 redirects;</li>
+<li>every address the host resolves to must be public: loopback, private
+(RFC 1918, <code>fc00::/7</code>), link-local (<code>169.254.0.0/16</code>, cloud metadata),
+CGNAT, multicast and reserved ranges are refused, also for IPv4-mapped /
+NAT64 forms and on every redirect hop; the connection goes to the address that
+was checked, so a DNS answer cannot change in between;</li>
+<li>the bytes must be a JPEG, PNG, GIF, WebP or AVIF (magic bytes, not the URL or
+<code>Content-Type</code>); SVG keeps its web link in this version;</li>
+<li>caps (receiver flags): <code>--image-max-count 20</code> per clip, <code>--image-max-bytes</code>
+5 MiB per image, <code>--image-max-total</code> 20 MiB per clip, <code>--image-timeout 20</code>
+seconds for all of a clip's images;</li>
+<li>no token and no cookies are sent; logs show URLs without their query string.</li>
+</ul>
+<p dir="auto">An image that fails any of these keeps its remote link; the clip never fails
+because of an image. The popup and the toasts say <em>3 images saved locally (2
+skipped: too large, not an image)</em>; Preview notes how many would be saved but
+downloads nothing.</p>
+<p dir="auto"><strong>Images behind a login.</strong> When the receiver gets 401/403 for an image, it
+answers the extension with <code>409 {need_images: […]}</code> instead of filing; the
+extension fetches just those (at most 10, 5 MiB each, 8 MiB in all) with your
+browser cookies and sends the same clip again with their bytes, which go
+through the same type and size checks. No <code>cookies</code> permission is involved.</p>
+<p dir="auto"><strong>Offline queue and reader view.</strong> Images are downloaded when the clip is
+<em>delivered</em>, so a queued clip gets them once the receiver is back. A clip from
+the reader view saves the images you see there.</p>
+<p dir="auto"><strong>VPS + Syncthing.</strong> Keep the attachment folders in the same synced tree as the
+notes (both <code>org-attach-id-dir</code> and <code>attachments/</code> live under <code>~/org</code> by
+default), or the links will be dead on the other machine. <code>directory</code> links are
+relative, so a different absolute path on the VPS and the laptop does not
+matter. If you sync with git, commit the attachment folders too.</p>
+<p dir="auto"><strong>Testing on a LAN.</strong> <code>--image-allow-host HOST:PORT</code> (repeatable) lets the
+receiver fetch from one private host and port, e.g. a local image server for
+tests; everything else private stays blocked.</p>
+<p dir="auto"><strong>Update steps for 0.7.0:</strong> restart the receiver (it does the downloading; the
+new <code>--image-*</code> flags are optional), reload <code>org-clipper.el</code> in Emacs
+(<code>M-x load-file</code> or restart), and reload or update the add-on (Chrome zip /
+Firefox xpi). Nothing changes until you set <code>:save-images</code> on a template,
+<code>org-clipper-save-images</code>, or tick <em>Save images</em> in the popup. Inline display while
+reading needs an org-reader.el with <code>org-reader-inline-images</code>; any Org buffer
+shows them with <code>C-c C-x C-v</code>. Clips now wait up to 75 s for the
+receiver (was 45 s), so a slow image host cannot make a filed clip look failed.</p>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Offline queue</h2><a id="user-content-offline-queue" aria-label="Permalink: Offline queue" href="#offline-queue"></a></p>
+<p dir="auto">Since 0.5.0 a clip is never lost because something was down. Every clip is
+first written to the extension's <code>storage.local</code> (the <em>write-ahead queue</em>) and
+then sent from there, so there is one code path and the clip survives the
+browser or the service worker dying mid-send.</p>
+<ul dir="auto">
+<li><strong>When it files at once</strong> nothing changes: <em>Clipped → file · heading</em>.</li>
+<li><strong>When it cannot</strong> (no network, VPS down, receiver stopped, Emacs busy or
+gone: connection errors, timeouts, HTTP 408 / 425 / 429 / 502 / 503 / 504)
+the clip stays queued and the message says so (<em>Saved to the queue (N
+waiting), it will be filed when Emacs is reachable. Cause…</em>). The toolbar
+badge shows the number (yellow, red if the server refused one), the leader
+toast says <em>Queued (N waiting)</em>, the popup has a <em>⏳ N clips waiting</em> box
+(<em>Retry now</em>, <em>Review</em>: per clip <em>Retry</em> / <em>Discard</em>), and on phones a
+<em>⏳ N</em> chip sits above the reader button and opens the same list with 44 px
+buttons.</li>
+<li><strong>Order.</strong> Strictly first in, first out: a transient failure stops the run
+(later clips would fail too and must not overtake it). A clip the server
+<em>refuses</em> for good (400 / 401 / 403 / 404 / 413 / 422 / 500, no server URL set)
+is marked <em>refused</em> with the reason; it does not block the others, and you
+can retry or discard it. A new clip made while others wait goes to the back
+and the older ones are sent first.</li>
+<li><strong>Retries.</strong> Backoff after the n-th failure: 5 s, 15 s, 1 min, 5 min, then every
+15 min, from a timer, a <code>chrome.alarms</code> alarm, worker start, browser start, the
+browser coming online, opening the popup or the leader menu, and (phones) the
+tab becoming visible. Before re-sending a stored clip the extension asks
+<code>GET /health?deep=1</code>, so no large upload goes to a down or busy Emacs.
+Auth errors (401 / 403) stop the run until you fix the token.</li>
+<li><strong>No duplicates, end to end.</strong> Each clip carries a <code>clip_id</code> (a UUID made when
+you clip, the same on every attempt). The receiver keeps a ledger
+(<code>clip-ids.json</code> next to <code>templates-cache.json</code>: mode 600, 2000 ids, 30 days)
+and answers a repeat with <code>200 {"duplicate": true, file, heading…}</code> <em>without</em>
+asking Emacs, even when Emacs is down. Emacs itself remembers the last
+<code>org-clipper-clip-id-limit</code> (500) ids and refuses a second filing with the
+same id (<code>:duplicate t</code>), which covers a receiver restart with an empty
+ledger. So the case "the server filed it but the answer never reached the
+browser" ends as <em>Clipped … (already filed)</em>, not as a second heading.
+Interactive and failed clips are not recorded. <code>:clip-id</code> is also a template
+field (<code>%(org-clipper-field :clip-id)</code> style, see the docstring).</li>
+<li><strong>Quota.</strong> Defaults 50 clips and 6 MB (browsers give <code>storage.local</code> 10 MB
+in all, and highlights live there too); change them in Options → <em>Offline
+queue</em>. When full: first the page body is dropped from the new clip (title,
+link, note, highlights and the selection stay; the message says so), then the
+selection, and then the clip is <strong>refused</strong> (default) or the <strong>oldest queued
+clip is dropped</strong> (<code>drop-oldest</code>). A storage error leaves no half-saved
+clip; if a clip cannot be stored at all it is sent directly as before (the
+error then adds <em>not queued: reason</em>).</li>
+<li><strong>Not queued:</strong> interactive templates (they open Emacs and need you there)
+and everything when Options → <em>Offline queue</em> is switched off.</li>
+<li><strong>Phones / Fennec and the VPS.</strong> The Firefox for Android MV3 background may be
+unloaded at any time, so the queue lives in <code>storage.local</code> and is kicked
+whenever you open a page, the popup or the menu; alarms are never the only
+trigger (their minimum is about 30 s). <code>127.0.0.1</code> on the phone is the phone:
+use the VPS URL. If the VPS answers 502/503/504 behind Caddy or the tunnel is
+down, those are retried like a down receiver.</li>
+</ul>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Popup</th>
+<th>Leader <code>q</code></th>
+<th>Phone</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/queue-popup.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/queue-popup.png" alt="popup queue box"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/queue-leader.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/queue-leader.png" alt="leader queue list"></a></td>
+<td><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/queue-phone.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/queue-phone.png" alt="phone queue list"></a></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto"><strong>Update steps for 0.5.0:</strong> restart the receiver (so it has the ledger; an old
+receiver would let a retry after a lost answer duplicate), reload <code>org-clipper.el</code>
+in Emacs (<code>M-x load-file</code> or restart), reload or update the add-on (it adds the
+<code>alarms</code> permission, which shows no install warning). Options → <em>Test connection</em>
+warns when the receiver is too old.</p>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Themes and appearance</h2><a id="user-content-themes-and-appearance" aria-label="Permalink: Themes and appearance" href="#themes-and-appearance"></a></p>
+<p dir="auto">Since 0.8 the whole extension is painted from <strong>one theme</strong>: the popup, the options page, the on-page
+highlighter bar, annotation editor, leader (which-key) menu and toasts, the reader view, the phone toolbar and
+floating button, the offline-queue list, and the six highlight colours (the marks on the page, in the reader, and
+the swatches). <strong>Gruvbox is the default</strong> and looks as before; pick another theme, or make your own, in
+<em>Options → Appearance</em>. Theming only changes how things look: highlights keep their semantic names
+(<code>yellow</code>, <code>orange</code>, <code>green</code>, <code>aqua</code>, <code>blue</code>, <code>purple</code>; <code>red</code> for old clips), so the Org output
+(<code>[[hl:green][…]]</code>, colour tags, labels) is identical in every theme.</p>
+<p dir="auto"><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/themes-options-appearance.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/themes-options-appearance.png" alt="Options → Appearance with the custom theme editor"></a></p>
+<p dir="auto"><h3 tabindex="-1" dir="auto">Bundled themes</h3><a id="user-content-bundled-themes" aria-label="Permalink: Bundled themes" href="#bundled-themes"></a></p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Theme</th>
+<th>Variants</th>
+<th>Why it is here</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Gruvbox</strong> (default)</td>
+<td>dark, light</td>
+<td>What the clipper always looked like; warm, low-contrast, Doom-friendly</td>
+</tr>
+<tr>
+<td><strong>Catppuccin</strong></td>
+<td>Mocha, Latte</td>
+<td>The most popular pastel theme today; very well known in Emacs (<code>catppuccin-theme</code>)</td>
+</tr>
+<tr>
+<td><strong>Nord</strong></td>
+<td>dark, light</td>
+<td>The classic cool, muted theme; has no official light theme, so the light variant is built from the Snow Storm colours (documented in its card)</td>
+</tr>
+<tr>
+<td><strong>Dracula</strong></td>
+<td>dark, Alucard-style light</td>
+<td>The most installed dark theme anywhere (<code>dracula-theme</code> in Emacs); the light variant approximates Dracula Pro's Alucard</td>
+</tr>
+<tr>
+<td><strong>Solarized</strong></td>
+<td>dark, light</td>
+<td>The reference for scientifically chosen contrast pairs; both variants are official</td>
+</tr>
+<tr>
+<td><strong>Tokyo Night</strong></td>
+<td>Night, Day</td>
+<td>Popular modern theme with both variants; crisp blues and purples</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">Six themes, not four: the first four are the most widely used in editors; Solarized is the one people with
+readability needs ask for; Tokyo Night rounds out the "modern" end. Every one has a dark and a light variant, and each
+card says where a variant was adapted. Where an official text colour fell below WCAG AA (4.5:1) on its
+background, the text colour was darkened or lightened a little (the highlight fill colours keep the canonical hues);
+the one exception is Gruvbox light, kept exactly as it has always been, whose dim text, accent and accent-button text
+are 4.3:1, 3.3:1 and 3.3:1 (the contrast panel says so; duplicate it and darken the accent if that matters to you).</p>
+<p dir="auto"><h3 tabindex="-1" dir="auto">Picking a theme</h3><a id="user-content-picking-a-theme" aria-label="Permalink: Picking a theme" href="#picking-a-theme"></a></p>
+<ul dir="auto">
+<li><strong>Mode</strong>: follow the system (dark / light), or force dark or light. The popup's ◐ button still cycles
+auto / dark / light (for the popup only if you gave it its own mode below).</li>
+<li><strong>Cards</strong>: click one; everything repaints at once, also open pages (no reload). The preview strip shows the popup,
+the reader (with all six highlight colours), and the on-page bar, leader menu and a toast. <em>Preview</em> flips it
+between dark and light.</li>
+<li><strong>Per-surface overrides</strong> (<em>Per-surface overrides</em>): give the popup, the options page, the on-page UI and highlights, or the
+reader view their own theme and/or mode, for example Catppuccin Latte in the reader and Gruvbox everywhere else.
+The reader view's own <code>b</code> key (dark / light) still wins for the reader.</li>
+<li><strong>Reset to Gruvbox</strong> puts back Gruvbox, follow the system and no overrides (your custom themes are kept).</li>
+</ul>
+<p dir="auto"><h3 tabindex="-1" dir="auto">Making your own</h3><a id="user-content-making-your-own" aria-label="Permalink: Making your own" href="#making-your-own"></a></p>
+<p dir="auto">Select any theme and press <strong>Duplicate selected as a custom theme</strong> (built-in themes are read-only).
+The editor changes the copy live, in every open page, and saves as you type:</p>
+<ul dir="auto">
+<li>every colour token (below) with a colour picker and a hex field, for the dark and the light variant separately;</li>
+<li><strong>corner radius</strong> (0 to 24 px), <strong>spacing</strong> (0.6× to 1.6×), <strong>interface font</strong> and <strong>monospace font</strong>;</li>
+<li><strong>highlights</strong>: <em>background</em> fill, <em>underline</em>, or <em>both</em>; fill opacity; underline width;</li>
+<li>a <strong>custom CSS</strong> box (rules below);</li>
+<li>a <strong>contrast checker</strong>: text pairings are measured with the WCAG 2.x formula (4.5:1 for text, 3:1 for hints and
+accent colours) and shown with ⚠ next to the token and in a list; body text over each highlight fill is checked
+too (advisory, orange: lower the opacity or use the underline style);</li>
+<li><strong>Export selected</strong> writes a <code>.json</code> file, <strong>Import theme</strong> reads one (also from a friend), <strong>Delete</strong> removes a
+custom theme (two clicks).</li>
+</ul>
+<p dir="auto">The colour tokens:</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Token</th>
+<th>Name in the editor</th>
+<th>Used for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Surfaces</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>bg0</code></td>
+<td>Deepest surface</td>
+<td>header, footer, panels, code blocks</td>
+</tr>
+<tr>
+<td><code>bg</code></td>
+<td>Background</td>
+<td>popup, page overlays, reader page</td>
+</tr>
+<tr>
+<td><code>bg1</code></td>
+<td>Raised surface</td>
+<td>inputs, buttons, chips</td>
+</tr>
+<tr>
+<td><code>bg2</code></td>
+<td>Border / hover</td>
+<td>borders of overlays, quotes</td>
+</tr>
+<tr>
+<td><code>bg3</code></td>
+<td>Strong border</td>
+<td>rarely used</td>
+</tr>
+<tr>
+<td><code>line</code></td>
+<td>Divider line</td>
+<td>separators in the popup and options</td>
+</tr>
+<tr>
+<td><strong>Text and accent</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>fg</code></td>
+<td>Text</td>
+<td>main text</td>
+</tr>
+<tr>
+<td><code>fg2</code></td>
+<td>Text (soft)</td>
+<td>quotes, secondary text</td>
+</tr>
+<tr>
+<td><code>dim</code></td>
+<td>Text (dim)</td>
+<td>labels, hints, bylines</td>
+</tr>
+<tr>
+<td><code>gray</code></td>
+<td>Muted</td>
+<td>status dot when idle</td>
+</tr>
+<tr>
+<td><code>accent</code></td>
+<td>Accent</td>
+<td>logo, primary button, active states</td>
+</tr>
+<tr>
+<td><code>on-accent</code></td>
+<td>Text on accent</td>
+<td>text on the accent colour</td>
+</tr>
+<tr>
+<td><code>focus</code></td>
+<td>Focus ring</td>
+<td>focused input border</td>
+</tr>
+<tr>
+<td><strong>Colours</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>red</code></td>
+<td>Red</td>
+<td>errors</td>
+</tr>
+<tr>
+<td><code>green</code></td>
+<td>Green</td>
+<td>success</td>
+</tr>
+<tr>
+<td><code>yellow</code></td>
+<td>Yellow</td>
+<td>headings, warnings</td>
+</tr>
+<tr>
+<td><code>blue</code></td>
+<td>Blue</td>
+<td>links, focus</td>
+</tr>
+<tr>
+<td><code>purple</code></td>
+<td>Purple</td>
+<td>visited links</td>
+</tr>
+<tr>
+<td><code>aqua</code></td>
+<td>Aqua</td>
+<td>hints, h4-h6, code</td>
+</tr>
+<tr>
+<td><code>orange</code></td>
+<td>Orange</td>
+<td>reader headings</td>
+</tr>
+<tr>
+<td><strong>Highlight colours</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>hl-yellow</code></td>
+<td>Highlight: yellow</td>
+<td>marks, swatches</td>
+</tr>
+<tr>
+<td><code>hl-orange</code></td>
+<td>Highlight: orange</td>
+<td>marks, swatches</td>
+</tr>
+<tr>
+<td><code>hl-green</code></td>
+<td>Highlight: green</td>
+<td>marks, swatches</td>
+</tr>
+<tr>
+<td><code>hl-aqua</code></td>
+<td>Highlight: aqua</td>
+<td>marks, swatches</td>
+</tr>
+<tr>
+<td><code>hl-blue</code></td>
+<td>Highlight: blue</td>
+<td>marks, swatches</td>
+</tr>
+<tr>
+<td><code>hl-purple</code></td>
+<td>Highlight: purple</td>
+<td>marks, swatches (also "pink")</td>
+</tr>
+<tr>
+<td><code>hl-red</code></td>
+<td>Highlight: red</td>
+<td>marks of older clips</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">(The <code>hl-*</code> tokens are the highlight colours themselves; <code>yellow</code>, <code>blue</code>, … are the UI's accent hues. They are
+separate so that text colours can be adjusted for contrast without changing the hue of your highlights.)</p>
+<p dir="auto"><strong>Theme file format</strong> (<code>org-web-clipper-theme</code>, version 1). Missing tokens come from the theme it is based on;
+unknown ones, bad colours and out-of-range numbers are ignored with a note, so a hand-written file cannot break the UI:</p>
+<div dir="auto" data-snippet-clipboard-copy-content="{
+  &quot;format&quot;: &quot;org-web-clipper-theme&quot;, &quot;version&quot;: 1,
+  &quot;name&quot;: &quot;Midnight&quot;, &quot;basedOn&quot;: &quot;gruvbox&quot;,
+  &quot;dark&quot;:  { &quot;bg&quot;: &quot;#101820&quot;, &quot;fg&quot;: &quot;#e8eef5&quot;, &quot;accent&quot;: &quot;#ff3366&quot;, &quot;on-accent&quot;: &quot;#101820&quot;, &quot;hl-yellow&quot;: &quot;#00ff88&quot; },
+  &quot;light&quot;: { &quot;bg&quot;: &quot;#fbf7ee&quot; },
+  &quot;shape&quot;: { &quot;radius&quot;: 6, &quot;space&quot;: 1.1, &quot;fontUi&quot;: &quot;Inter, sans-serif&quot;, &quot;fontMono&quot;: &quot;\&quot;Fira Code\&quot;, monospace&quot; },
+  &quot;highlight&quot;: { &quot;opacity&quot;: 0.4, &quot;style&quot;: &quot;background&quot;, &quot;lineWidth&quot;: 2 },
+  &quot;css&quot;: &quot;.bar { border-width: 2px; }&quot;
+}"><pre>{
+  <span>"format"</span>: <span><span>"</span>org-web-clipper-theme<span>"</span></span>, <span>"version"</span>: <span>1</span>,
+  <span>"name"</span>: <span><span>"</span>Midnight<span>"</span></span>, <span>"basedOn"</span>: <span><span>"</span>gruvbox<span>"</span></span>,
+  <span>"dark"</span>:  { <span>"bg"</span>: <span><span>"</span>#101820<span>"</span></span>, <span>"fg"</span>: <span><span>"</span>#e8eef5<span>"</span></span>, <span>"accent"</span>: <span><span>"</span>#ff3366<span>"</span></span>, <span>"on-accent"</span>: <span><span>"</span>#101820<span>"</span></span>, <span>"hl-yellow"</span>: <span><span>"</span>#00ff88<span>"</span></span> },
+  <span>"light"</span>: { <span>"bg"</span>: <span><span>"</span>#fbf7ee<span>"</span></span> },
+  <span>"shape"</span>: { <span>"radius"</span>: <span>6</span>, <span>"space"</span>: <span>1.1</span>, <span>"fontUi"</span>: <span><span>"</span>Inter, sans-serif<span>"</span></span>, <span>"fontMono"</span>: <span><span>"</span><span>\"</span>Fira Code<span>\"</span>, monospace<span>"</span></span> },
+  <span>"highlight"</span>: { <span>"opacity"</span>: <span>0.4</span>, <span>"style"</span>: <span><span>"</span>background<span>"</span></span>, <span>"lineWidth"</span>: <span>2</span> },
+  <span>"css"</span>: <span><span>"</span>.bar { border-width: 2px; }<span>"</span></span>
+}</pre></div>
+<p dir="auto"><strong>Custom CSS.</strong> Plain style rules, <code>@media</code>, <code>@supports</code> and <code>@keyframes</code>, nothing else. Everything that could load a
+resource or run code is removed when you type and again when it is applied: <code>url()</code>, <code>image-set()</code>, <code>@import</code>,
+<code>@font-face</code>, <code>expression()</code>, <code>behavior</code>, <code>-moz-binding</code>, backslash escapes, <code>javascript:</code> and <code>data:</code> values; the box
+tells you what it dropped. So a theme file can never fetch anything from the network. The snippet applies only to the
+clipper's own surfaces and never to the web page: <code>:host</code>, <code>:root</code>, <code>html</code> and <code>body</code> mean each surface's root, and
+the selectors that matter are the on-page UI's <code>.bar</code>, <code>.pop</code>, <code>.toast</code>, <code>.wk</code> (leader menu), <code>.sw</code> (swatches), <code>.t</code> (buttons),
+the reader's <code>.ocl-r-top</code>, <code>.ocl-r-head</code>, <code>.ocl-r-body</code>, <code>.ocl-r-panel</code>, <code>.ocl-r-foot</code> (scoped to the reader element for you),
+and the popup's and options page's own classes. Custom properties you can also read or override:
+<code>--ocl-radius</code>, <code>--ocl-radius-sm</code>, <code>--ocl-radius-lg</code>, <code>--ocl-space</code>, <code>--ocl-font-ui</code>, <code>--ocl-font-mono</code>, <code>--ocl-selection</code>,
+<code>--ocl-hl-&lt;colour&gt;</code> (solid) and <code>--ocl-hl-&lt;colour&gt;-bg</code> (fill).</p>
+<p dir="auto"><strong>How it is applied (so you know it will not fight a page).</strong> A theme is a set of CSS custom properties. The popup
+and options page get them on <code>&lt;html&gt;</code>; the on-page UI and the phone toolbar live in closed shadow roots and get them on
+their host element; the reader element gets them inline. The marks on a page are the only thing that touches a page:
+<code>--ocl-hl-*</code> are set on that page's <code>&lt;html&gt;</code> through the CSS object model (so a strict Content-Security-Policy cannot block
+it) and only once the page has a highlight. Where a page's own CSS wins, nothing changes from before 0.8.</p>
+<p dir="auto"><h3 tabindex="-1" dir="auto">Matching org-reader.el in Emacs</h3><a id="user-content-matching-org-readerel-in-emacs" aria-label="Permalink: Matching org-reader.el in Emacs" href="#matching-org-readerel-in-emacs"></a></p>
+<p dir="auto">org-reader.el paints <code>[[hl:COLOR][…]]</code> with the faces <code>org-reader-hl-yellow</code> … <code>org-reader-hl-red</code> (Gruvbox
+backgrounds by default). To make Emacs look like your browser theme, generate the faces from the same theme:</p>
+<div dir="auto" data-snippet-clipboard-copy-content="node scripts/theme-to-elisp.mjs nord &gt; nord.el            # a built-in theme
+node scripts/theme-to-elisp.mjs ~/Downloads/org-web-clipper-theme-custom-midnight.json &gt; midnight.el   # an exported one"><pre>node scripts/theme-to-elisp.mjs nord <span>&gt;</span> nord.el            <span><span>#</span> a built-in theme</span>
+node scripts/theme-to-elisp.mjs <span>~</span>/Downloads/org-web-clipper-theme-custom-midnight.json <span>&gt;</span> midnight.el   <span><span>#</span> an exported one</span></pre></div>
+<div dir="auto" data-snippet-clipboard-copy-content="(with-eval-after-load 'org-reader (load &quot;/path/to/nord.el&quot;))"><pre>(<span>with-eval-after-load</span> <span>'org-reader</span> (<span>load</span> <span><span>"</span>/path/to/nord.el<span>"</span></span>))</pre></div>
+<p dir="auto">Each file is a <code>custom-set-faces</code> form with a dark and a light face spec (Emacs picks by <code>background-mode</code>); the
+background is the browser's mark fill flattened over the theme's background, an underline theme becomes an underlined
+face, and <code>org-reader-note</code> takes the theme's dim text colour. Ready-made files for the six built-in themes are in
+<a href="/OctavioSardi/org-web-clipper/blob/main/docs/org-reader-themes">docs/org-reader-themes/</a>. Your Emacs theme still owns the default face, so pick the
+matching Emacs theme too (<code>catppuccin-theme</code>, <code>nord-theme</code>, <code>dracula-theme</code>, <code>solarized-theme</code>, <code>doom-tokyo-night</code>, <code>gruvbox-theme</code>).</p>
+<p dir="auto">Reader view and popup in every bundled theme, in this order (left to right, top to bottom): Gruvbox, Catppuccin, Nord, Dracula, Solarized, Tokyo Night.</p>
+<p dir="auto"><a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/themes-reader-dark.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/themes-reader-dark.png" alt="Reader view in every bundled theme (dark)"></a>
+<a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/themes-reader-light.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/themes-reader-light.png" alt="Reader view in every bundled theme (light)"></a>
+<a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/themes-popup-dark.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/themes-popup-dark.png" alt="Popup in every bundled theme (dark)"></a>
+<a target="_blank" rel="noopener noreferrer" href="/OctavioSardi/org-web-clipper/blob/main/docs/img/themes-popup-light.png"><img src="/OctavioSardi/org-web-clipper/raw/main/docs/img/themes-popup-light.png" alt="Popup in every bundled theme (light)"></a></p>
+<p dir="auto"><strong>Update steps for 0.8.0:</strong> install the new extension build (reload it in <code>chrome://extensions</code>, or install the
+<code>.xpi</code>). Nothing changes on the receiver or in Emacs (the version string moves to 0.8.0, a restart is optional). Your existing
+settings are kept; the theme setting is <code>Gruvbox</code> + whatever dark / light / auto you had.</p>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Troubleshooting: Emacs busy / empty template list</h2><a id="user-content-troubleshooting-emacs-busy--empty-template-list" aria-label="Permalink: Troubleshooting: Emacs busy / empty template list" href="#troubleshooting-emacs-busy--empty-template-list"></a></p>
+<p dir="auto">A clip is an <code>emacsclient --eval</code> that runs inside your Emacs. If anything in
+it asks a question in the minibuffer, Emacs waits for your answer and does not
+answer the receiver, so later requests queue behind it. The usual one is
+<em>"clips.org changed on disk; really edit the buffer? (y, n, r or C-h)"</em>: the
+file was edited elsewhere (Syncthing, git, another Emacs) while its buffer was
+open. In 0.2 that made the clip hang, the template list waited behind it, the
+popup timed out with nothing cached and showed an empty dropdown; it "fixed
+itself" the moment the prompt was answered.</p>
+<p dir="auto">Since 0.3:</p>
+<ul dir="auto">
+<li>Emacs side: before filing, an unmodified buffer whose file changed on disk
+is reverted silently; a buffer with unsaved edits <em>and</em> a changed file is
+refused with a clear error. During a browser clip any prompt
+(<code>yes-or-no-p</code>, <code>y-or-n-p</code>, <code>read-string</code>, lock and supersession questions)
+becomes an error the popup shows instead of a wait; the debugger is off; the
+window-system clipboard is not read (<code>org-clipper-read-clipboard</code>; reading it
+cost ~22 s per clip with a slow clipboard owner).</li>
+<li>Receiver: <code>/templates</code> never queues behind a clip (1 s lock wait, 3 s Emacs
+timeout) and falls back to its last good list on disk; clips check that
+Emacs answers (2.5 s ping) before filing and fail with <em>Emacs is not
+answering: it is probably waiting for you in the minibuffer…</em> (503).
+<code>GET /health?deep=1</code> (with the token) reports <code>emacs_state</code>.</li>
+<li>Popup: shows the last good list at once, then asks Emacs (6 s timeout),
+retries automatically (1, 2, 3, then every 5 s) and has a Retry button;
+the status line says <em>Connected</em>, <em>Emacs is busy…</em>, or <em>Server offline</em>.</li>
+</ul>
+<p dir="auto">If you see <em>Emacs is busy</em>: look at Emacs, answer the question or press
+<code>C-g</code>. The popup recovers within a few seconds without reopening.</p>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Install on your computer</h2><a id="user-content-install-on-your-computer" aria-label="Permalink: Install on your computer" href="#install-on-your-computer"></a></p>
+<ol dir="auto">
+<li>
+<p dir="auto"><strong>Receiver</strong> (needs <code>python3</code> ≥ 3.9 and <code>pandoc</code>; installs pandoc with apt if missing):</p>
+<div dir="auto" data-snippet-clipboard-copy-content="bash scripts/install-org-clipper.sh            # as your user"><pre>bash scripts/install-org-clipper.sh            <span><span>#</span> as your user</span></pre></div>
+<p dir="auto">It copies the receiver to <code>~/.local/share/org-clipper</code>, creates
+<code>~/.config/org-clipper/token</code> (mode 600, never printed), starts it
+(systemd user unit, or <code>~/.local/bin/org-clipper-server start</code> without
+systemd) and builds the Chrome and Firefox packages into <code>dist/</code>.
+Emacs must be running a server (<code>(server-start)</code>, Doom: on by default with
+<code>emacsclient</code>). Use <code>--port</code>, <code>--prefix</code>, <code>--allow-origin</code> as needed.</p>
+</li>
+<li>
+<p dir="auto"><strong>Doom config</strong>. <code>config.el</code> (no <code>package!</code> needed, it is a local file):</p>
+<div dir="auto" data-snippet-clipboard-copy-content="(use-package! org-clipper
+  :load-path &quot;~/.local/share/org-clipper/emacs&quot;
+  :commands (org-clipper-server-call org-clipper org-clipper-add-template)
+  :config
+  (org-clipper-use-example-templates))   ; the examples below, or your own"><pre>(use-package! org-clipper
+  <span>:load-path</span> <span><span>"</span>~/.local/share/org-clipper/emacs<span>"</span></span>
+  <span>:commands</span> (org-clipper-server-call org-clipper org-clipper-add-template)
+  <span>:config</span>
+  (org-clipper-use-example-templates))   <span><span>;</span> the examples below, or your own</span></pre></div>
+<p dir="auto">The <code>:load-path</code> form is what was tested. A <code>packages.el</code> variant such as
+<code>(package! org-clipper :recipe (:local-repo "~/apps/org-clipper" :files ("emacs/org-clipper.el")))</code></p>
+<ul dir="auto">
+<li><code>doom sync</code> should also work from a git checkout, but was not tested here.</li>
+</ul>
+</li>
+<li>
+<p dir="auto"><strong>Extension</strong>. Download the Chrome zip or the Firefox <code>.xpi</code> from the
+<a href="https://github.com/OctavioSardi/org-web-clipper/releases">releases</a>, or
+build both with <code>python3 scripts/build-extension.py</code> (writes <code>dist/</code>, which
+is rebuildable output and not committed).</p>
+<p dir="auto"><strong>Chrome / Chromium / Brave / Edge</strong>: <code>chrome://extensions</code> → Developer
+mode → <strong>Load unpacked</strong> → pick <code>dist/chrome/</code> (or unzip
+<code>org-web-clipper-chrome-0.2.0.zip</code>, or pick <code>extension/</code> directly). The
+manifest pins the extension ID <code>kjdbnlhlippbdnfaepnohaikmpdidgoj</code>, which
+the receiver allows by default.</p>
+<p dir="auto"><strong>Firefox</strong>: the <code>.xpi</code> is <strong>not signed by Mozilla</strong>. Regular Firefox
+release/beta only installs signed add-ons permanently, so pick one of:</p>
+<ul dir="auto">
+<li><strong>Temporary add-on (any Firefox)</strong>: <code>about:debugging#/runtime/this-firefox</code>
+→ <em>Load Temporary Add-on…</em> → the <code>.xpi</code> (or <code>dist/firefox/manifest.json</code>).
+It stays until Firefox restarts.</li>
+<li><strong>Permanent, unsigned (Firefox ESR, Developer Edition or Nightly only)</strong>:
+set <code>xpinstall.signatures.required</code> to <code>false</code> in <code>about:config</code>, then
+<code>about:addons</code> → ⚙ → <em>Install Add-on From File…</em> → the <code>.xpi</code>. (Tested on
+ESR 153: refused with the default pref, installed with it off.)</li>
+<li><strong>Signed for regular Firefox</strong>: sign it yourself as a self-distributed
+(unlisted) add-on on addons.mozilla.org with your own AMO API key/secret:
+<code>npx web-ext sign --channel=unlisted --source-dir dist/firefox --api-key $AMO_JWT_ISSUER --api-secret $AMO_JWT_SECRET</code>.
+That needs your AMO account and keys; the releases here are not signed.</li>
+</ul>
+<p dir="auto">Firefox gives every install its own <code>moz-extension://UUID</code> origin. The
+options page shows it; start the receiver with <code>--allow-origin moz-extension://UUID</code> (installer: <code>--allow-origin</code>, deployer:
+<code>--org-clipper-allow-origin</code>), or <code>--allow-any-extension-origin</code> (the token
+still protects it). Firefox 140+ grants the <code>&lt;all_urls&gt;</code> site access at
+install; if you revoked it, re-enable it in <code>about:addons</code> → Permissions.</p>
+</li>
+<li>
+<p dir="auto">Open the extension <strong>Options</strong>: server URL <code>http://127.0.0.1:14580</code>, paste
+the token, <strong>Save</strong> (it tests the connection and lists your templates).</p>
+</li>
+</ol>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Writing templates (config.el)</h2><a id="user-content-writing-templates-configel" aria-label="Permalink: Writing templates (config.el)" href="#writing-templates-configel"></a></p>
+<p dir="auto">Templates are ordinary <code>org-capture-templates</code> entries. Read the clip with
+<code>%(org-clipper FIELD ...)</code>, then expose the key to the extension. The helper
+does both and replaces earlier definitions of the same key:</p>
+<div dir="auto" data-snippet-clipboard-copy-content="(after! org-clipper
+  (org-clipper-add-template
+   &quot;wl&quot; &quot;Lore source (Dominion Chains)&quot;
+   '(entry (file+headline &quot;~/org/worldbuilding.org&quot; &quot;Sources&quot;)
+           &quot;* %(org-clipper :title) %(org-clipper :tags \&quot;lore\&quot;)
+%(org-clipper :properties)
+%(org-clipper :note)
+%(org-clipper :section \&quot;Quotes\&quot; :highlights)
+%(org-clipper :section \&quot;Text\&quot; :body)&quot;
+           :empty-lines 1)
+   :mode 'selection                ; legacy shortcut for :include-content
+   :description &quot;Quotes + excerpt into worldbuilding.org&quot;))"><pre>(after! org-clipper
+  (org-clipper-add-template
+   <span><span>"</span>wl<span>"</span></span> <span><span>"</span>Lore source (Dominion Chains)<span>"</span></span>
+   '(entry (file+headline <span><span>"</span>~/org/worldbuilding.org<span>"</span></span> <span><span>"</span>Sources<span>"</span></span>)
+           <span><span>"</span>* %(org-clipper :title) %(org-clipper :tags <span>\"</span>lore<span>\"</span>)</span>
+<span>%(org-clipper :properties)</span>
+<span>%(org-clipper :note)</span>
+<span>%(org-clipper :section <span>\"</span>Quotes<span>\"</span> :highlights)</span>
+<span>%(org-clipper :section <span>\"</span>Text<span>\"</span> :body)<span>"</span></span>
+           <span>:empty-lines</span> <span>1</span>)
+   <span>:mode</span> <span>'selection</span>                <span><span>;</span> legacy shortcut for :include-content</span>
+   <span>:description</span> <span><span>"</span>Quotes + excerpt into worldbuilding.org<span>"</span></span>))</pre></div>
+<p dir="auto"><h3 tabindex="-1" dir="auto">Clip options, destinations and site rules (per template)</h3><a id="user-content-clip-options-destinations-and-site-rules-per-template" aria-label="Permalink: Clip options, destinations and site rules (per template)" href="#clip-options-destinations-and-site-rules-per-template"></a></p>
+<p dir="auto">Everything after the capture spec is a plist. All of it is optional; the
+popup shows the options as toggles prefilled from the template, and whatever
+you change there applies to that clip only.</p>
+<div dir="auto" data-snippet-clipboard-copy-content="(after! org-clipper
+  ;; colour names → labels (shown in the popup, used for colour tags and &quot;- Color ::&quot;)
+  (setq org-clipper-color-labels '((&quot;green&quot; . &quot;idea&quot;) (&quot;purple&quot; . &quot;question&quot;)
+                                   (&quot;blue&quot; . &quot;reference&quot;) (&quot;orange&quot; . &quot;todo&quot;)))
+  ;; where the popup may send clips (default: org-directory only)
+  (setq org-clipper-allowed-roots '(&quot;~/org/&quot; &quot;~/notes/&quot;))
+
+  ;; highlights only, one subheading per highlight, colours as tags,
+  ;; preselected on these sites
+  (org-clipper-add-template
+   &quot;wr&quot; &quot;Reading notes&quot;
+   '(entry (file+headline &quot;~/org/reading.org&quot; &quot;Reading notes&quot;)
+           &quot;* %(org-clipper :title) %(org-clipper :tags)
+%(org-clipper :properties)
+%(org-clipper :note)
+%(org-clipper :section \&quot;Highlights\&quot; :highlights)&quot;)
+   :include-content 'none          ; full | selection | none | auto (from :mode)
+   :include-highlights t
+   :include-colors t               ; &quot;- Color :: idea&quot; lines
+   :color-as-tags t                ; :idea:question: on the entry and on each subheading
+   :highlight-style 'subheading    ; quote | subheading | list
+   :tags '(&quot;reading&quot;)              ; prefilled in the popup's Tags field
+   :sites '(&quot;substack.com&quot; &quot;https://*.medium.com/*&quot; &quot;/arxiv\\.org\\/abs\\//&quot;))
+
+  ;; bookmark storage that also archives the full page
+  (org-clipper-add-template
+   &quot;wk&quot; &quot;Bookmark + page archive&quot;
+   '(entry (file+headline &quot;~/org/clips.org&quot; &quot;Bookmarks&quot;)
+           &quot;* %(org-clipper :link) %(org-clipper :tags)
+%(org-clipper :properties)
+%(org-clipper :note)
+%(org-clipper :section \&quot;Archived page\&quot; :content)&quot;)
+   :include-content 'full :include-highlights nil :tags '(&quot;bookmark&quot;))
+
+  ;; every clip is its own file: ~/org/clips/20261128-some-title.org
+  (org-clipper-add-template
+   &quot;wn&quot; &quot;Standalone article&quot;
+   '(entry (file &quot;~/org/clips.org&quot;)  ; target replaced by :destination
+           &quot;* %(org-clipper :title)
+%(org-clipper :properties)
+%(org-clipper :section \&quot;Highlights\&quot; :highlights)
+%(org-clipper :section \&quot;Content\&quot; :body)&quot;)
+   :destination '(directory &quot;~/org/clips/&quot; :filename-format &quot;%Y%m%d-&lt;slug&gt;.org&quot;))
+
+  ;; always into one note, under a heading (created if missing)
+  (org-clipper-add-template
+   &quot;wm&quot; &quot;Org manual notes&quot;
+   '(entry (file &quot;~/org/clips.org&quot;)
+           &quot;* %(org-clipper :link) %(org-clipper :tags)\n%(org-clipper :section \&quot;Highlights\&quot; :highlights)&quot;)
+   :include-content 'none :highlight-style 'list :tags '(&quot;org&quot; &quot;manual&quot;)
+   :sites '(&quot;orgmode.org/manual/&quot;)
+   :destination '(file &quot;~/org/notes/org-manual.org&quot; :headline &quot;Capture&quot;)))"><pre>(after! org-clipper
+  <span><span>;</span>; colour names → labels (shown in the popup, used for colour tags and "- Color ::")</span>
+  (<span>setq</span> org-clipper-color-labels '((<span><span>"</span>green<span>"</span></span> <span>.</span> <span><span>"</span>idea<span>"</span></span>) (<span><span>"</span>purple<span>"</span></span> <span>.</span> <span><span>"</span>question<span>"</span></span>)
+                                   (<span><span>"</span>blue<span>"</span></span> <span>.</span> <span><span>"</span>reference<span>"</span></span>) (<span><span>"</span>orange<span>"</span></span> <span>.</span> <span><span>"</span>todo<span>"</span></span>)))
+  <span><span>;</span>; where the popup may send clips (default: org-directory only)</span>
+  (<span>setq</span> org-clipper-allowed-roots '(<span><span>"</span>~/org/<span>"</span></span> <span><span>"</span>~/notes/<span>"</span></span>))
+
+  <span><span>;</span>; highlights only, one subheading per highlight, colours as tags,</span>
+  <span><span>;</span>; preselected on these sites</span>
+  (org-clipper-add-template
+   <span><span>"</span>wr<span>"</span></span> <span><span>"</span>Reading notes<span>"</span></span>
+   '(entry (file+headline <span><span>"</span>~/org/reading.org<span>"</span></span> <span><span>"</span>Reading notes<span>"</span></span>)
+           <span><span>"</span>* %(org-clipper :title) %(org-clipper :tags)</span>
+<span>%(org-clipper :properties)</span>
+<span>%(org-clipper :note)</span>
+<span>%(org-clipper :section <span>\"</span>Highlights<span>\"</span> :highlights)<span>"</span></span>)
+   <span>:include-content</span> <span>'none</span>          <span><span>;</span> full | selection | none | auto (from :mode)</span>
+   <span>:include-highlights</span> <span>t</span>
+   <span>:include-colors</span> <span>t</span>               <span><span>;</span> "- Color :: idea" lines</span>
+   <span>:color-as-tags</span> <span>t</span>                <span><span>;</span> :idea:question: on the entry and on each subheading</span>
+   <span>:highlight-style</span> <span>'subheading</span>    <span><span>;</span> quote | subheading | list</span>
+   <span>:tags</span> '(<span><span>"</span>reading<span>"</span></span>)              <span><span>;</span> prefilled in the popup's Tags field</span>
+   <span>:sites</span> '(<span><span>"</span>substack.com<span>"</span></span> <span><span>"</span>https://*.medium.com/*<span>"</span></span> <span><span>"</span>/arxiv<span>\\</span>.org<span>\\</span>/abs<span>\\</span>//<span>"</span></span>))
+
+  <span><span>;</span>; bookmark storage that also archives the full page</span>
+  (org-clipper-add-template
+   <span><span>"</span>wk<span>"</span></span> <span><span>"</span>Bookmark + page archive<span>"</span></span>
+   '(entry (file+headline <span><span>"</span>~/org/clips.org<span>"</span></span> <span><span>"</span>Bookmarks<span>"</span></span>)
+           <span><span>"</span>* %(org-clipper :link) %(org-clipper :tags)</span>
+<span>%(org-clipper :properties)</span>
+<span>%(org-clipper :note)</span>
+<span>%(org-clipper :section <span>\"</span>Archived page<span>\"</span> :content)<span>"</span></span>)
+   <span>:include-content</span> <span>'full</span> <span>:include-highlights</span> <span>nil</span> <span>:tags</span> '(<span><span>"</span>bookmark<span>"</span></span>))
+
+  <span><span>;</span>; every clip is its own file: ~/org/clips/20261128-some-title.org</span>
+  (org-clipper-add-template
+   <span><span>"</span>wn<span>"</span></span> <span><span>"</span>Standalone article<span>"</span></span>
+   '(entry (file <span><span>"</span>~/org/clips.org<span>"</span></span>)  <span><span>;</span> target replaced by :destination</span>
+           <span><span>"</span>* %(org-clipper :title)</span>
+<span>%(org-clipper :properties)</span>
+<span>%(org-clipper :section <span>\"</span>Highlights<span>\"</span> :highlights)</span>
+<span>%(org-clipper :section <span>\"</span>Content<span>\"</span> :body)<span>"</span></span>)
+   <span>:destination</span> '(directory <span><span>"</span>~/org/clips/<span>"</span></span> <span>:filename-format</span> <span><span>"</span>%Y%m%d-&lt;slug&gt;.org<span>"</span></span>))
+
+  <span><span>;</span>; always into one note, under a heading (created if missing)</span>
+  (org-clipper-add-template
+   <span><span>"</span>wm<span>"</span></span> <span><span>"</span>Org manual notes<span>"</span></span>
+   '(entry (file <span><span>"</span>~/org/clips.org<span>"</span></span>)
+           <span><span>"</span>* %(org-clipper :link) %(org-clipper :tags)<span>\n</span>%(org-clipper :section <span>\"</span>Highlights<span>\"</span> :highlights)<span>"</span></span>)
+   <span>:include-content</span> <span>'none</span> <span>:highlight-style</span> <span>'list</span> <span>:tags</span> '(<span><span>"</span>org<span>"</span></span> <span><span>"</span>manual<span>"</span></span>)
+   <span>:sites</span> '(<span><span>"</span>orgmode.org/manual/<span>"</span></span>)
+   <span>:destination</span> '(file <span><span>"</span>~/org/notes/org-manual.org<span>"</span></span> <span>:headline</span> <span><span>"</span>Capture<span>"</span></span>)))</pre></div>
+<p dir="auto"><code>:destination</code> forms: <code>(file F)</code> (end of file), <code>(file F :headline H)</code>,
+<code>(file F :olp ("A" "B"))</code>, <code>(file F :datetree t)</code>, <code>(directory D [:filename-format FMT])</code>. Without it, the capture template's own target is
+used. Standalone files start with a header from
+<code>org-clipper-standalone-header-function</code> (<code>:ROAM_REFS:</code> drawer when
+<code>org-clipper-standalone-roam-refs</code>, <code>#+title</code>, <code>#+filetags</code>, <code>#+date</code>,
+<code>#+source</code>), then the entry; names collide safely (<code>-2</code>, <code>-3</code>…).</p>
+<p dir="auto">In the popup, <strong>Destination</strong> offers <em>Template default</em> (shows where that
+is), <em>Existing / new note…</em> (autocompletes the <code>.org</code> files under the allowed
+roots via <code>GET /destinations</code>; optional heading and date tree) and
+<em>Standalone .org in folder…</em>. Anything the browser sends is resolved with
+symlinks in Emacs and refused unless it is inside <code>org-clipper-allowed-roots</code>
+(and is an <code>.org</code> file for notes); destinations written in <code>config.el</code> are
+trusted as is.</p>
+<p dir="auto"><strong>Site rules</strong>: the popup picks the template in this order: an unsent draft
+for the tab, your rules (Options → Site rules, first match wins), the
+templates' <code>:sites</code>, the last template you used, <code>org-clipper-default-template</code>.
+It shows the reason under the template menu (e.g. <em>Auto: Emacs :sites
+“wikipedia.org”</em>), and choosing another template always works; <em>pin to site</em>
+saves a domain rule for the current one. Pattern forms: <code>wikipedia.org</code>
+(domain + subdomains), <code>github.com/emacs-mirror/</code> (host + path prefix),
+<code>https://*.substack.com/p/*</code> (glob on the whole URL), <code>/regex/flags</code>. Rules
+are stored in the extension (<code>chrome.storage.local</code>), with JSON export/import:
+<code>[{"pattern": "gnu.org/software/emacs", "template": "wn"}]</code>.</p>
+<p dir="auto">Or keep your own <code>(setq org-capture-templates ...)</code> and just list keys:</p>
+<div dir="auto" data-snippet-clipboard-copy-content="(setq org-clipper-templates
+      '((&quot;wa&quot; &quot;Article&quot;)                         ; key must exist in org-capture-templates
+        (&quot;wj&quot; &quot;Journal clip&quot; :mode bookmark)
+        (&quot;wi&quot; &quot;Edit before filing&quot; :interactive t)))
+(setq org-clipper-default-template &quot;wa&quot;)"><pre>(<span>setq</span> org-clipper-templates
+      '((<span><span>"</span>wa<span>"</span></span> <span><span>"</span>Article<span>"</span></span>)                         <span><span>;</span> key must exist in org-capture-templates</span>
+        (<span><span>"</span>wj<span>"</span></span> <span><span>"</span>Journal clip<span>"</span></span> <span>:mode</span> bookmark)
+        (<span><span>"</span>wi<span>"</span></span> <span><span>"</span>Edit before filing<span>"</span></span> <span>:interactive</span> <span>t</span>)))
+(<span>setq</span> org-clipper-default-template <span><span>"</span>wa<span>"</span></span>)</pre></div>
+<p dir="auto">Fields (all return strings; empty fields return ""):</p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>:title :url :site :domain :author :published :description :image :lang :note :mode :words :selection-text</code></td>
+<td>plain metadata / your popup note</td>
+</tr>
+<tr>
+<td><code>:link</code></td>
+<td><code>[[url][title]]</code></td>
+</tr>
+<tr>
+<td><code>:tags [EXTRA…]</code></td>
+<td><code>:a:b:</code> from the popup (prefilled with the template's <code>:tags</code>), EXTRA strings, and colour-label tags when <em>colours as tags</em> is on</td>
+</tr>
+<tr>
+<td><code>:color-tags</code></td>
+<td>only the colour-label tags</td>
+</tr>
+<tr>
+<td><code>:tags-list</code></td>
+<td><code>a, b</code></td>
+</tr>
+<tr>
+<td><code>:date :date-active :time</code></td>
+<td>clip time (<code>org-clipper-timestamp-format</code>)</td>
+</tr>
+<tr>
+<td><code>:properties</code></td>
+<td>drawer with URL, SITE, AUTHOR, PUBLISHED, DESCRIPTION, IMAGE, CLIPPED</td>
+</tr>
+<tr>
+<td><code>:content [LEVEL]</code></td>
+<td>main content as Org, top heading at LEVEL (default <code>org-clipper-content-level</code> = 2)</td>
+</tr>
+<tr>
+<td><code>:selection [LEVEL]</code></td>
+<td>the selection as Org</td>
+</tr>
+<tr>
+<td><code>:body [LEVEL]</code></td>
+<td>the selection when the content option is <em>Selection</em>, otherwise content; empty for <em>Link only</em></td>
+</tr>
+<tr>
+<td><code>:highlights [LEVEL]</code></td>
+<td>every highlight in the chosen style: quote (via <code>org-clipper-highlight-function</code>: quote block + Note/Color/Source), subheading (<code>*** text :tag:</code> + quote), or list; empty when highlights are off</td>
+</tr>
+<tr>
+<td><code>:highlight-list</code></td>
+<td>compact <code>- quote</code> list with notes as sub-items</td>
+</tr>
+<tr>
+<td><code>:annotations</code></td>
+<td>only annotated highlights: <code>- /quote/ :: note</code></td>
+</tr>
+<tr>
+<td><code>:highlight-count</code></td>
+<td>number</td>
+</tr>
+<tr>
+<td><code>:section TITLE FIELD [LEVEL]</code></td>
+<td><code>** TITLE</code> + FIELD, or nothing when FIELD is empty</td>
+</tr>
+<tr>
+<td><code>:if FIELD PREFIX [SUFFIX]</code></td>
+<td>PREFIX FIELD SUFFIX, or nothing</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">Heading levels are relative to the template: write the entry as <code>* …</code> with
+sub-sections <code>** …</code>; <code>org-capture</code> demotes it to the target (date tree, headline).
+Clip text is protected from capture expansion: <code>%?</code>, <code>%^{…}</code> or <code>%\1</code> inside a
+web page are filed literally. Other knobs: <code>org-clipper-template-defaults</code>
+(options for templates that set none), <code>org-clipper-highlight-links</code>,
+<code>org-clipper-save-buffers</code> (saves the target file after each clip, good for
+Syncthing), and your own <code>org-clipper-highlight-function</code>.</p>
+<p dir="auto"><h3 tabindex="-1" dir="auto">Example templates (<code>org-clipper-use-example-templates</code>)</h3><a id="user-content-example-templates-org-clipper-use-example-templates" aria-label="Permalink: Example templates (org-clipper-use-example-templates)" href="#example-templates-org-clipper-use-example-templates"></a></p>
+<markdown-accessiblity-table><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Label</th>
+<th>Target</th>
+<th>Options</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>wa</code></td>
+<td>Article (full page)</td>
+<td><code>~/org/clips.org</code> date tree</td>
+<td>full page, highlights as quotes, tag <code>clip</code></td>
+</tr>
+<tr>
+<td><code>wb</code></td>
+<td>Bookmark</td>
+<td><code>clips.org</code> → <code>Bookmarks</code></td>
+<td>link only, no highlights, tag <code>bookmark</code></td>
+</tr>
+<tr>
+<td><code>wk</code></td>
+<td>Bookmark + page archive</td>
+<td><code>clips.org</code> → <code>Bookmarks</code></td>
+<td>full page under <em>Archived page</em>, highlights as a list, no colours</td>
+</tr>
+<tr>
+<td><code>wn</code></td>
+<td>Standalone article</td>
+<td><code>~/org/clips/DATE-slug.org</code> (one file per clip)</td>
+<td>full page, tag <code>article</code></td>
+</tr>
+<tr>
+<td><code>wr</code></td>
+<td>Reading notes (highlights)</td>
+<td><code>~/org/reading.org</code> → <code>Reading notes</code></td>
+<td>link only, subheadings with colour tags; <code>:sites</code> wikipedia.org, substack.com, medium.com</td>
+</tr>
+<tr>
+<td><code>ww</code></td>
+<td>Worldbuilding reference</td>
+<td><code>~/org/worldbuilding.org</code> → <code>References</code></td>
+<td>selection, <strong>interactive</strong>: opens in Doom for editing (<code>C-c C-c</code>)</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p dir="auto">All live under a <code>w</code> “Web clips” prefix in <code>SPC X</code>.</p>
+<p dir="auto"><h2 tabindex="-1" dir="auto">VPS (remote Emacs)</h2><a id="user-content-vps-remote-emacs" aria-label="Permalink: VPS (remote Emacs)" href="#vps-remote-emacs"></a></p>
+<p dir="auto"><code>deploy-doom-xpra.sh --org-clipper [--org-clipper-src PATH|GIT_URL] [--org-clipper-allow-origin moz-extension://UUID|any]</code> runs this
+installer for the Doom user (system unit <code>doom-org-clipper.service</code>, same
+<code>XDG_RUNTIME_DIR</code> as <code>doom-xpra.service</code> so <code>emacsclient</code> finds the Emacs
+socket) and, with <code>--public</code>, adds to the Caddy site. Without
+<code>--org-clipper-src</code> it uses an <code>org-clipper/</code> folder next to the script, else
+clones <code>https://github.com/OctavioSardi/org-web-clipper.git</code>.</p>
+<div dir="auto" data-snippet-clipboard-copy-content="handle_path /clip/* {
+    reverse_proxy 127.0.0.1:14580
+}"><pre><span>handle_path</span> <span>/clip/*</span> {
+<span>    reverse_proxy</span> <span>127.0.0.1:14580</span>
+}</pre></div>
+<p dir="auto">Extension server URL: <code>https://YOUR-DOMAIN/clip</code>. Without <code>--public</code>:
+<code>ssh -L 14580:127.0.0.1:14580 you@vps</code> and keep <code>http://127.0.0.1:14580</code>.</p>
+<p dir="auto"><strong>Why the token and not SSO for <code>/clip</code></strong>: the oauth2-proxy session is a
+cookie for your domain; the extension calls the server from its own origin
+(service worker / popup), so the cookie isn't sent (<code>credentials: 'omit'</code> and
+third-party cookie rules), and an expired session would answer with an HTML
+redirect to Google instead of JSON. The route therefore sits outside the SSO
+gate and is protected by a 256-bit bearer token over HTTPS, compared in
+constant time; nothing else on the domain changes (Doom itself stays behind SSO).</p>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Security notes</h2><a id="user-content-security-notes" aria-label="Permalink: Security notes" href="#security-notes"></a></p>
+<ul dir="auto">
+<li>Receiver binds 127.0.0.1 only; reach it via Caddy (HTTPS) or an SSH tunnel.</li>
+<li>Token: <code>~/.config/org-clipper/token</code>, mode 600, never logged or printed;
+stored in the extension's <code>chrome.storage.local</code> (not synced). Rotate it by
+deleting the file and restarting the receiver.</li>
+<li>CORS: only <code>chrome-extension://kjdbnlhlippbdnfaepnohaikmpdidgoj</code> plus any
+<code>--allow-origin</code>; requests from web pages are rejected (403) before auth.</li>
+<li>Emacs gets file paths only (<code>(org-clipper-server-call "req.json" "resp.json")</code>);
+clip data never becomes Lisp code. Only keys listed in <code>org-clipper-templates</code>
+can be triggered. Spool files are mode 600 and deleted after each call.</li>
+<li>Extracted HTML is parsed in an inert document (no script or image loads) and
+sanitised again on the server before pandoc.</li>
+<li>Destinations from the browser: Emacs expands them, resolves symlinks
+(<code>file-truename</code>) and refuses anything outside <code>org-clipper-allowed-roots</code>
+(default <code>org-directory</code>), non-<code>.org</code> note files, and directories as notes.
+The receiver also rejects empty paths, NULs/newlines and non-<code>.org</code> files.</li>
+<li>Highlights stay in your browser profile (Options → Export JSON / delete).</li>
+<li>Local images (0.7, opt-in): the receiver only fetches <code>http(s)</code> URLs whose every
+resolved address is public (no loopback, private, link-local, CGNAT, multicast
+or reserved ranges, also after redirects), connects to the address it checked,
+keeps only real image bytes under count / size / time caps, sends no token or
+cookies, and spools them mode 600. Emacs writes them only inside
+<code>org-clipper-allowed-roots</code>, under hash names. The extension fetches an image
+itself only when the receiver asks (401/403), and posts the bytes only to the
+configured receiver.</li>
+</ul>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Development and tests</h2><a id="user-content-development-and-tests" aria-label="Permalink: Development and tests" href="#development-and-tests"></a></p>
+<div dir="auto" data-snippet-clipboard-copy-content="scripts/test.sh                       # server unittest + ERT + node --test + build (+ web-ext lint with WEB_EXT_DIR)
+python3 scripts/build-extension.py    # dist/chrome/, dist/firefox/, dist/*.zip|*.xpi, dist/SHA256SUMS
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e.mjs /tmp/shots   # Chromium + live Emacs (0.2 features)
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e3.mjs /tmp/shots  # Chromium: Emacs-busy fix + keyboard (0.3)
+python3 scripts/e2e_firefox.py /tmp/shots                                            # Firefox ESR + live Emacs
+python3 scripts/e2e3_firefox.py /tmp/shots                                           # Firefox: Emacs-busy fix + keyboard
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e4.mjs /tmp/shots  # Chromium: reader view, hl: marks, phone UI (0.4)
+python3 scripts/e2e4_firefox.py /tmp/shots                                           # Firefox: reader view + clip with hl: marks
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e5.mjs /tmp/shots  # Chromium: offline queue (0.5), isolated receiver + scripts/lossy_proxy.py
+python3 scripts/e2e5_firefox.py /tmp/shots                                           # Firefox: offline queue
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e51.mjs /tmp/shots # Chromium: per-clip tags (0.5.1)
+python3 scripts/e2e51_firefox.py /tmp/shots                                          # Firefox: per-clip tags
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e6.mjs /tmp/shots  # Chromium: template fields (0.6)
+python3 scripts/e2e6_firefox.py /tmp/shots                                           # Firefox: template fields
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e7.mjs /tmp/shots  # Chromium: local images (0.7), isolated receiver + local image site
+python3 scripts/e2e7_firefox.py /tmp/shots                                           # Firefox: local images
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e8.mjs /tmp/shots  # Chromium: themes (0.8), writes /tmp/shots/themes/*.png
+python3 scripts/e2e8_firefox.py /tmp/shots                                           # Firefox: themes
+node scripts/theme-to-elisp.mjs --all docs/org-reader-themes                        # regenerate the org-reader.el face files
+scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out of ~/org"><pre>scripts/test.sh                       <span><span>#</span> server unittest + ERT + node --test + build (+ web-ext lint with WEB_EXT_DIR)</span>
+python3 scripts/build-extension.py    <span><span>#</span> dist/chrome/, dist/firefox/, dist/*.zip|*.xpi, dist/SHA256SUMS</span>
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e.mjs /tmp/shots   <span><span>#</span> Chromium + live Emacs (0.2 features)</span>
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e3.mjs /tmp/shots  <span><span>#</span> Chromium: Emacs-busy fix + keyboard (0.3)</span>
+python3 scripts/e2e_firefox.py /tmp/shots                                            <span><span>#</span> Firefox ESR + live Emacs</span>
+python3 scripts/e2e3_firefox.py /tmp/shots                                           <span><span>#</span> Firefox: Emacs-busy fix + keyboard</span>
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e4.mjs /tmp/shots  <span><span>#</span> Chromium: reader view, hl: marks, phone UI (0.4)</span>
+python3 scripts/e2e4_firefox.py /tmp/shots                                           <span><span>#</span> Firefox: reader view + clip with hl: marks</span>
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e5.mjs /tmp/shots  <span><span>#</span> Chromium: offline queue (0.5), isolated receiver + scripts/lossy_proxy.py</span>
+python3 scripts/e2e5_firefox.py /tmp/shots                                           <span><span>#</span> Firefox: offline queue</span>
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e51.mjs /tmp/shots <span><span>#</span> Chromium: per-clip tags (0.5.1)</span>
+python3 scripts/e2e51_firefox.py /tmp/shots                                          <span><span>#</span> Firefox: per-clip tags</span>
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e6.mjs /tmp/shots  <span><span>#</span> Chromium: template fields (0.6)</span>
+python3 scripts/e2e6_firefox.py /tmp/shots                                           <span><span>#</span> Firefox: template fields</span>
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e7.mjs /tmp/shots  <span><span>#</span> Chromium: local images (0.7), isolated receiver + local image site</span>
+python3 scripts/e2e7_firefox.py /tmp/shots                                           <span><span>#</span> Firefox: local images</span>
+PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e8.mjs /tmp/shots  <span><span>#</span> Chromium: themes (0.8), writes /tmp/shots/themes/*.png</span>
+python3 scripts/e2e8_firefox.py /tmp/shots                                           <span><span>#</span> Firefox: themes</span>
+node scripts/theme-to-elisp.mjs --all docs/org-reader-themes                        <span><span>#</span> regenerate the org-reader.el face files</span>
+scripts/reset-e2e-org.sh              <span><span>#</span> test box only: move the e2e outputs out of ~/org</span></pre></div>
+<ul dir="auto">
+<li><code>server/tests</code>: HTML cleaning, pandoc, HTTP auth/CORS/base path, clip
+options and destination sanitising, <code>/destinations</code>.</li>
+<li><code>emacs/test</code>: fields, option precedence (clip &gt; template &gt; defaults),
+highlight styles, colour tags, standalone files, headline targets,
+<code>/destinations</code> listing, and path traversal (<code>../</code>, absolute paths,
+<code>~/../..</code>, symlinks out of the root, non-<code>.org</code>).</li>
+<li><code>extension-tests</code>: site-rule matching (domains, path prefixes, globs,
+regexes, precedence), rule import validation, option defaults; leader
+combos, keymap conflicts, typing detection, template rotation and fuzzy
+matching, "nothing selected" handling, and the template list surviving an
+offline / busy / timed-out server.</li>
+<li><code>server/tests</code> (0.3): a fake Emacs that hangs like one stuck in a prompt:
+<code>/templates</code> answers from the saved list in under 4 s, clips fail fast with
+503 and the reason, <code>/templates</code> does not queue behind a running clip.</li>
+<li><code>emacs/test</code> (0.3): changed-on-disk target reverted, modified + changed
+refused, a prompting template errors instead of blocking, forced content
+not dropped.</li>
+<li><code>scripts/e2e3.mjs</code> / <code>scripts/e2e3_firefox.py</code>: changed-on-disk clips.org
+plus a selection clip; Emacs blocked by a real <code>y-or-n-p</code> (dropdown filled
+from the saved list at once, busy status line, clip error in ~2.6 s, <code>C-g</code>
+pressed in Doom through the xpra HTML5 client, popup heals by itself);
+leader menu, <code>t</code>/<code>T</code>, fuzzy picker, highlighter keys, <code>p</code>/<code>H</code>/<code>l</code>/<code>f</code>,
+popup keys, Options → Keyboard (duplicate refused, new leader live), and
+page keys / text fields left alone.</li>
+<li><code>server/tests</code> (0.4): <code>hl:</code> marks (notes, emphasis inside, split text
+nodes merged, links win / split, unsafe text kept plain, colours, headings
+and lists, mark modes in the payload). <code>emacs/test</code> (0.4): <code>:reader-tag</code>
+(auto / t / nil / popup override / old defaults plist), <code>label (colour)</code>,
+the <code>hl:</code> link fallback. <code>extension-tests/reader.test.mjs</code>: the content
+scripts' copies of the defaults, reader settings clamping, reader keys vs
+highlighter keys, popup key, mark modes, the reader tag in clips, manifest.</li>
+<li><code>scripts/e2e4.mjs</code> / <code>scripts/e2e4_firefox.py</code>: a page highlight, leader <code>r</code>
+→ reader view (page styles off, ads/sidebar dropped, highlight re-anchored,
+nothing executable in the article), <code>+ ] z j</code> and focus dimming, highlight
+<ul dir="auto">
+<li>note made in reader view, light theme / fonts, clip from reader view into
+a standalone file with <code>#+filetags: :reader:</code> and <code>[[hl:…]]</code> marks, <code>Esc</code>
+→ the new highlights are on the page, popup <code>v</code>, Options → Reader view
+(clash refused, key saved), and under phone emulation the floating button
+and touch toolbar (all targets ≥ 44 px, tap a colour to highlight).</li>
+</ul>
+</li>
+<li><code>server/tests</code> (0.5.1): <code>GET /tags</code> shape and auth, mode-600 cache, busy Emacs serves the cache (or an empty list) without hanging <code>/templates</code>. <code>emacs/test</code> (0.5.1): merge order (ad-hoc + template + colour + reader), heading tags vs <code>#+filetags</code> on a standalone file, suggestions from alists and agenda files, cap, and <code>org-clipper-suggest-agenda-tags</code> nil. <code>extension-tests</code>: <code>oclTagsOf</code> / clean / merge / completion filter, <code>g</code>/<code>G</code> keymap, queued clip keeps its tags.</li>
+<li><code>scripts/e2e51.mjs</code> / <code>scripts/e2e51_firefox.py</code>: popup types a new tag (autocomplete from <code>GET /tags</code>), the heading contains it plus the template defaults; leader <code>g</code> then <code>H</code> files a highlights-only clip with the tab's tags; Chromium also checks the phone <em>Tags</em> button (≥ 44 px).</li>
+<li><code>server/tests</code> (0.6): field sanitising (id shape, NULs, caps, junk types, count cap), fields reach Emacs and <code>/convert</code>, a retried clip with fields files once. <code>emacs/test</code> (0.6): <code>/templates</code> lists <code>:fields</code>, <code>:var</code> and defaults (including <code>:site</code>), values are data (<code>%^{}</code>, Lisp-looking text, newlines), required missing fails before capture (nothing written), a bad choice is refused, a non-interactive <code>%^{}</code> template is refused clearly, definition errors (reserved or duplicate ids, bad defaults), an interactive template leaves a required field open. <code>extension-tests/fields.test.mjs</code>: normalising, defaults / skipped optionals / required validation, carrying answers across a template change, <code>buildClip</code>, quick clip defaults, the blocked quick clip's toast, the leader asking only when needed, leader <code>e</code>, interactive templates; <code>queue.test.mjs</code>: queued clips keep their fields.</li>
+<li><code>scripts/e2e6.mjs</code> / <code>scripts/e2e6_firefox.py</code>: popup fills a choice and a text field (the filed Org contains them, Preview shows them), a required field blocks Clip, answers carry across a template change; leader step-through with a required text field and leader <code>e</code> with a choice list; quick clip files the defaults and opens no form; a required field with no default blocks the quick clip with a visible toast. Chromium also: fields survive the offline queue (server down → queued → filed later with its answers), <code>%^{}</code> refused over HTTP with the clear message, and under phone emulation <em>Clip</em> opens the full-width form (44 px buttons, required check, typed value filed).</li>
+<li><code>server/tests/test_images.py</code> (0.7): the address check (loopback, private, link-local, CGNAT, IPv4-mapped, NAT64, 6to4, multicast), literal private hosts and numeric IP forms, <code>file:</code> / <code>data:</code> / <code>ftp:</code> / <code>javascript:</code> and userinfo URLs, a host whose DNS answer includes a private address (mocked <code>getaddrinfo</code>, never connects), the connection pinned to the checked address, magic-byte sniffing, candidates taken from the Org links; against a local image server: JPEG/PNG/GIF/WebP/AVIF saved mode 600 in a mode-700 spool, same bytes once, HTML served as <code>image/png</code>, SVG, too large with and without <code>Content-Length</code>, 404, 403, redirect loops, a redirect to a private host, count / total caps, a slow image that hits the time cap without stalling the rest, browser-provided bytes; <code>POST /clip</code>: off by default (nothing fetched), Emacs gets the files, the spool is cleaned, 401/403 → 409 <code>need_images</code> without calling Emacs, the retry with <code>image_data</code>, the receiver's own port blocked, <code>/convert</code> lists candidates without downloading. <code>emacs/test</code> (0.7): standalone <code>[[file:attachments/…]]</code> and <code>:IMAGE:</code>, linked images, hash reuse across clips, org-attach (ID added, <code>org-attach-dir</code> finds the files), method and folder settings, a bad folder or a symlink out of the roots keeps the remote links, rollback when the capture fails, the option's <code>auto</code>. <code>extension-tests/images.test.mjs</code>: the option and <code>auto</code>, <code>buildClip</code>, the 409 round with cookies (non-images and <code>file:</code> dropped), browser caps, status text.</li>
+<li><code>scripts/e2e7.mjs</code> / <code>scripts/e2e7_firefox.py</code>: a local image site (a PNG, a JPEG, a copy of the PNG, a 6 MiB image, HTML served as an image, an image on the receiver's own port, and a cookie-only image); a template with <code>:save-images t</code> files <code>[[attachment:…]]</code> links with the files in the entry's attach folder (the cookie-only one via the browser), the rest stay remote; the popup toggle on a standalone template writes <code>[[file:attachments/…]]</code> and a second clip reuses the files; a queued clip downloads its images at delivery; a reader-view clip keeps its images; the spool is empty afterwards.</li>
+<li><code>server/tests</code> (0.5): <code>clip_id</code> validation, the ledger (record, expiry, size
+cap, mode 600, survives a restart, corrupt file ignored), a repeat answered
+<code>duplicate</code> without Emacs, once under concurrency, interactive and failed
+clips not recorded. <code>emacs/test</code> (0.5): the clip-id ring (duplicate returns
+the first location, limit, ids per template, no id = no dedupe).
+<code>extension-tests/queue.test.mjs</code> (26): a fake receiver and a fake <code>chrome</code>:
+write-ahead, FIFO, retryable vs refused, auth stop, backoff schedule, health
+probe, lost answer, restart persistence, quota (slimming, refuse,
+drop-oldest, storage errors), badge, interactive and <code>queue:false</code> direct.</li>
+<li><code>scripts/e2e5.mjs</code> / <code>scripts/e2e5_firefox.py</code>: an isolated receiver (own
+port, token and state) behind <code>scripts/lossy_proxy.py</code>, real Emacs. Receiver
+stopped → selection, full page and link clips from the popup, a link clip with
+the leader key (and, in Chromium under touch emulation, a selection clip from
+the phone toolbar) are queued; badge, popup box, leader <code>q</code> list and the phone
+chip show them; Retry / Discard; receiver started → each filed <strong>exactly once,
+in order</strong>; then the <strong>lost answer</strong> (proxy forwards the clip and drops the
+response): the retry is answered <em>duplicate</em>, one heading; and once more with
+the receiver ledger deleted (Emacs' own id memory). Chromium also checks the
+Options page and the 44 px phone targets.</li>
+<li><code>scripts/e2e.mjs</code> (Chromium, <code>dist/chrome</code>): options-page site rules and
+rule tester, gruvbox dark/light screenshots, mouse-drag highlighting,
+annotations, reload persistence, <code>:sites</code> preselection with the reason
+shown, toggles prefilled from the template and overridden, destination
+override into a note under a heading, traversal refused, <code>:destination</code>
+file target, <em>pin to site</em>, quick-clip bookmark, standalone <code>.org</code> file.</li>
+<li><code>scripts/e2e_firefox.py</code> (Selenium + geckodriver, Firefox ESR): temporary
+add-on install of the <code>.xpi</code>, host permission check, options page filled in
+through the UI, highlights + an annotation typed into the on-page editor,
+reload persistence, popup clip with overrides into a standalone folder,
+traversal refused, site rule, and the unsigned-install check (refused by
+default, accepted with <code>xpinstall.signatures.required=false</code> on ESR).
+Marionette cannot navigate to <code>moz-extension://</code> URLs, so the test opens
+extension pages as tabs through the browser chrome context
+(<code>geckodriver --allow-system-access</code>); the popup is tested as a tab
+(<code>popup.html?tab=ID</code>), not as the toolbar panel.</li>
+</ul>
+<p dir="auto"><h2 tabindex="-1" dir="auto">Known gaps vs Obsidian Web Clipper</h2><a id="user-content-known-gaps-vs-obsidian-web-clipper" aria-label="Permalink: Known gaps vs Obsidian Web Clipper" href="#known-gaps-vs-obsidian-web-clipper"></a></p>
+<p dir="auto">Themes (0.8): the reader's article font stays the reader's own serif / sans / mono setting (a theme sets UI and mono fonts, not the
+article font); the reader view and the on-page menus use their own surface's theme, so a mixed per-surface setup can look mixed;
+custom CSS cannot use <code>url()</code> (so no background images or web fonts, by design); web pages that restyle every element with <code>!important</code>
+can still override marks; fonts are only used if installed (no font loading); the org-reader face files are generated, not live,
+so after editing a theme you re-run the script and reload; Gruvbox light is kept as shipped and does not pass AA for dim text and accent
+(see the contrast panel).</p>
+<p dir="auto">No <code>{{var|filter}}</code> pipeline (use Elisp in
+<code>%(...)</code> instead), no side panel, no AI interpreter, no
+undo/redo for highlights, highlights on dynamic pages may not re-anchor if the
+text changes. See <code>docs/obsidian-clipper-study.md</code> for the study of the original.</p>
+<p dir="auto">Local images (0.7): SVG images keep their web link; image caps are receiver
+flags, not Emacs options; images are not deduplicated across folders (each
+attach folder has its own copy); an interactive clip that you abort in Emacs
+leaves its saved images behind. The roadmap's optional leader <code>I</code> (toggle
+images for one clip) is not implemented: use a template with <code>:save-images</code> or
+the popup toggle.</p>
+</article></div></div>

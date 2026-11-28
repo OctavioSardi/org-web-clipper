@@ -1,0 +1,10 @@
+Plain text has outlived every word processor format of the last forty years.
+[[hl:yellow][A file written in 1985 opens today in any editor]][fn:: the core claim],
+on any machine, without a converter.
+
+An outline is a tree.
+[[hl:green][Headings nest; text hangs off the /headings/; and a good outliner lets you fold.]]
+
+- [[hl:blue][Links to where the idea came from]], so you can go back.
+- The /quote/ itself, [[hl:red][verbatim, see]] [[https://orgmode.org][the
+  manual]] [[hl:red][for blocks]][fn:: multi line note].

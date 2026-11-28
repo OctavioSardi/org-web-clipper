@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Org Web Clipper · Welcome</title>
+<link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="../popup/popup.css">
+<link rel="stylesheet" href="../options/options.css">
+<link rel="stylesheet" href="onboarding.css">
+</head>
+<body class="opts onb">
+<h1><span class="logo">✎</span> Org Web Clipper</h1>
+<div id="welcome">
+  <p class="lead">Clip pages, selections and highlights as Org mode. Where should clips go?</p>
+  <div class="choices">
+    <section class="choice" id="cardLocal">
+      <h2>Local <span class="pill ok">recommended</span></h2>
+      <p>Clips become <code>.org</code> files on this device. Nothing else to install: no server, no Emacs, no token.</p>
+      <div id="pickWrap">
+        <button id="pick" class="primary big">Choose a folder…</button>
+        <p class="hint">Your notes folder, for example <code>~/org</code> or a Syncthing folder (not your whole home folder). Articles become one file each in
+          <code>clips/</code>; bookmarks and reading notes are added to <code>clips.org</code> and <code>reading.org</code>. Change it all later in Options.</p>
+      </div>
+      <p class="hint" id="noPick" hidden>This browser cannot write to a folder from an extension (Firefox, or a Chromium without the File System Access API),
+        so each clip is <b>downloaded</b> as its own <code>.org</code> file.</p>
+      <button id="useDownloads" class="big">Download clips to <code>Downloads/org-clips/</code></button>
+    </section>
+    <section class="choice" id="cardServer">
+      <h2>Server <span class="pill">advanced</span></h2>
+      <p>For Emacs users: the small receiver (on this machine or a VPS) hands each clip to <b>your own org-capture templates</b>, can save images
+        next to the clip, and reads tags from your agenda files. Setup: README → “Server mode”.</p>
+      <label class="field"><span class="lbl">Server URL</span><input id="serverUrl" type="text" spellcheck="false" placeholder="http://127.0.0.1:14580"></label>
+      <label class="field"><span class="lbl">Token</span><input id="token" type="password" autocomplete="off" placeholder="~/.config/org-clipper/token on the server"></label>
+      <div class="row"><button id="useServer">Test and use the server</button><span id="serverResult"></span></div>
+    </section>
+  </div>
+</div>
+<section id="reconnect" hidden>
+  <h2>Reconnect your folder</h2>
+  <p>The browser asks again after it restarts (on Android, every time). Clips you made meanwhile are waiting in the queue and are filed right after.</p>
+  <button id="reconnectBtn" class="primary big">Allow access to “<span id="reName"></span>”</button>
+  <p class="hint" id="reResult"></p>
+</section>
+<section id="done" hidden>
+  <h2>✓ You are set</h2>
+  <p id="doneText"></p>
+  <p>Try it: open an article and press <kbd>Alt+Shift+O</kbd> (or tap the extension's button; on a phone, pin it to the toolbar).
+    <kbd>Alt+Shift+H</kbd> starts the highlighter, <kbd>Alt+Shift+K</kbd> clips without the popup.</p>
+  <div class="row"><button id="openOptions">Options: templates, keys, themes</button></div>
+</section>
+<script src="../theme.js"></script>
+<script src="../common.js"></script>
+<script src="../org-convert.js"></script>
+<script src="../local-templates.js"></script>
+<script src="../local.js"></script>
+<script src="onboarding.js"></script>
+</body>
+</html>

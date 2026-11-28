@@ -336,6 +336,8 @@ async function oclQueueAction(msg) {
     await oclQueueSchedule();
   } else if (act === 'kick') {
     oclQueueProcess().catch(() => {});   // due items only; answer now
+  } else if (act === 'flush') {
+    oclQueueProcess({ force: true }).catch(() => {});   // everything waiting, now (the folder was just reconnected); answer now
   } else if (act !== 'state') {
     return { ok: false, error: 'unknown queue action' };
   }

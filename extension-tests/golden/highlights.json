@@ -1,0 +1,1 @@
+["A plain highlight", "<b>bold</b> part and <a href=\"/x\">a link</a>", "line one<br>line two", "Text &amp; more &lt;tags&gt;", "<p>para one</p><p>para two</p>", "<h2>heading in hl</h2>", "a very long highlight that would normally be wrapped at eighty columns but highlights stay on one line per paragraph always", "<code>x = 1</code> — dash", ""]

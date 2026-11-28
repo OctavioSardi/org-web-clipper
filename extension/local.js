@@ -1,0 +1,337 @@
+// Local mode (0.9): the extension files clips itself, no receiver, no Emacs.
+//
+// oclFetch (common.js) sends every receiver call here when settings.mode is 'local', and
+// this answers the same paths with the same JSON shapes as server/org_clipper_server.py:
+//   GET  /health  /templates  /tags  /destinations      POST /clip  /convert
+// so the popup, leader, phone toolbar, reader view and offline queue need no second path.
+//
+// Writing files:
+//   folder     File System Access API (Chromium, desktop and Android 132+): a folder the user
+//              picked once; its handle lives in IndexedDB. The browser may forget the grant when
+//              it restarts (Android always does): clips then wait in the queue (HTTP-like 503)
+//              until "Reconnect folder" is tapped (a user gesture is required).
+//   downloads  chrome.downloads into Downloads/<subfolder>/, one file per clip (Firefox, or no folder).
+//
+// Loaded after common.js, org-convert.js and local-templates.js (service worker, Firefox
+// background, options/onboarding pages).
+var OCL_LOCAL = {
+  VERSION: '0.9.0',
+  TEMPLATES: 'local:templates', LEDGER: 'local:ledger', RECENT_TAGS: 'local:recentTags', TAG_CACHE: 'local:tagCache',
+  LEDGER_MAX: 500, DB: 'org-clipper-local', STORE: 'handles', ROOT: 'root',
+  SCAN_FILES: 300, SCAN_BYTES: 2 * 1024 * 1024,
+};
+
+// ---- IndexedDB: the picked folder's handle ----------------------------------------------
+function oclLocalDb() {
+  return new Promise((res, rej) => {
+    if (typeof indexedDB === 'undefined') { rej(new Error('IndexedDB is not available')); return; }
+    const r = indexedDB.open(OCL_LOCAL.DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(OCL_LOCAL.STORE);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function oclLocalIdb(mode, fn) {
+  const db = await oclLocalDb();
+  try {
+    return await new Promise((res, rej) => {
+      const t = db.transaction(OCL_LOCAL.STORE, mode);
+      const req = fn(t.objectStore(OCL_LOCAL.STORE));
+      t.oncomplete = () => res(req && req.result);
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error);
+    });
+  } finally { db.close(); }
+}
+async function oclLocalGetFolder() {
+  try { return (await oclLocalIdb('readonly', s => s.get(OCL_LOCAL.ROOT))) || null; } catch (_) { return null; }
+}
+async function oclLocalSetFolder(handle) {
+  if (handle) await oclLocalIdb('readwrite', s => s.put(handle, OCL_LOCAL.ROOT));
+  else await oclLocalIdb('readwrite', s => s.delete(OCL_LOCAL.ROOT));
+}
+function oclLocalHasFsa() {
+  return typeof FileSystemHandle !== 'undefined' && typeof FileSystemHandle.prototype.queryPermission === 'function';
+}
+// in a page: can this browser pick a folder at all?
+function oclLocalCanPickFolder() {
+  return typeof globalThis.showDirectoryPicker === 'function';
+}
+
+async function oclLocalPermission(handle) {
+  if (!handle) return 'none';
+  try { return await handle.queryPermission({ mode: 'readwrite' }); } catch (_) { return 'prompt'; }
+}
+
+// {writer: 'folder'|'downloads', folder, permission, fsa}
+async function oclLocalState(settings) {
+  const s = settings || await oclSettings();
+  const handle = s.localWriter === 'downloads' ? null : await oclLocalGetFolder();
+  const permission = handle ? await oclLocalPermission(handle) : 'none';
+  const writer = handle ? 'folder' : 'downloads';
+  return { writer, folder: handle ? handle.name : '', permission, fsa: oclLocalHasFsa(), downloadsDir: oclLocalDownloadsDir(s),
+    downloads: !!(typeof chrome !== 'undefined' && chrome.downloads && chrome.downloads.download) };
+}
+function oclLocalDownloadsDir(s) {
+  const v = String((s && s.localDownloadsDir) || 'org-clips').replace(/\\/g, '/').split('/')
+    .map(x => x.trim().replace(/[\0:*?"<>|]/g, '_')).filter(x => x && x !== '.' && x !== '..').join('/');
+  return v || 'org-clips';
+}
+
+// ---- templates ---------------------------------------------------------------------------
+async function oclLocalTemplates() {
+  const got = (await chrome.storage.local.get(OCL_LOCAL.TEMPLATES))[OCL_LOCAL.TEMPLATES];
+  if (Array.isArray(got) && got.length) {
+    const out = [];
+    for (const t of got) { try { out.push(OclLocalTpl.normalizeTemplate(t)); } catch (_) { /* skipped; the editor shows why */ } }
+    if (out.length) return out;
+  }
+  return OclLocalTpl.DEFAULT_TEMPLATES.map(t => OclLocalTpl.normalizeTemplate(t));
+}
+async function oclLocalSaveTemplates(list) {
+  const norm = OclLocalTpl.normalizeTemplates(list);
+  if (!norm.length) throw new Error('keep at least one template');
+  await chrome.storage.local.set({ [OCL_LOCAL.TEMPLATES]: norm });
+  await chrome.storage.local.remove(['templates']);   // the popup's cached list
+  return norm;
+}
+
+// ---- small fs helpers (File System Access) ---------------------------------------------------
+async function oclLocalDir(root, rel, create) {
+  let d = root;
+  for (const seg of String(rel || '').split('/').filter(Boolean)) d = await d.getDirectoryHandle(seg, { create });
+  return d;
+}
+async function oclLocalExists(dir, name) {
+  try { await dir.getFileHandle(name); return true; } catch (e) { if (e && e.name === 'TypeMismatchError') return true; return false; }
+}
+async function oclLocalRead(fh) { return (await fh.getFile()).text(); }
+async function oclLocalWrite(fh, text) {
+  const w = await fh.createWritable();
+  try { await w.write(text); } finally { await w.close(); }
+}
+let oclLocalChain = Promise.resolve();
+function oclLocalSerial(fn) {     // one write at a time: two clips must not read-modify-write one file together
+  const run = oclLocalChain.then(fn, fn);
+  oclLocalChain = run.catch(() => {});
+  return run;
+}
+
+// ---- downloads ----------------------------------------------------------------------------------
+async function oclLocalDownload(relName, text, s) {
+  if (!(chrome.downloads && chrome.downloads.download)) throw Object.assign(new Error('This browser has no downloads API for extensions; pick a folder in Options → Local mode'), { status: 500 });
+  const filename = oclLocalDownloadsDir(s) + '/' + relName;
+  let url, revoke = null;
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined') {
+    url = URL.createObjectURL(new Blob([text], { type: 'text/x-org;charset=utf-8' }));
+    revoke = () => URL.revokeObjectURL(url);
+  } else {
+    url = 'data:text/x-org;charset=utf-8,' + encodeURIComponent(text);   // text/plain would make Chrome rename it .txt
+  }
+  let id;
+  try {
+    id = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
+  } catch (e) {
+    if (revoke) revoke();
+    throw Object.assign(new Error('Download failed: ' + ((e && e.message) || e)), { status: 500 });
+  }
+  // wait (briefly) for the final name: "uniquify" may have added " (1)"
+  let final = filename;
+  for (let i = 0; i < 40; i++) {
+    const [d] = await chrome.downloads.search({ id });
+    if (d && d.state === 'complete') { final = d.filename || final; break; }
+    if (d && d.state === 'interrupted') { if (revoke) revoke(); throw Object.assign(new Error('Download interrupted: ' + (d.error || 'unknown')), { status: 503 }); }
+    await new Promise(r => setTimeout(r, 150));
+  }
+  if (revoke) setTimeout(revoke, 60000);
+  return { id, file: final };
+}
+
+// ---- the clip ----------------------------------------------------------------------------------
+async function oclLocalLedgerGet(id) {
+  if (!id) return null;
+  const l = (await chrome.storage.local.get(OCL_LOCAL.LEDGER))[OCL_LOCAL.LEDGER] || [];
+  const hit = l.find(x => x[0] === id);
+  return hit ? hit[1] : null;
+}
+async function oclLocalLedgerPut(id, res) {
+  if (!id) return;
+  const l = (await chrome.storage.local.get(OCL_LOCAL.LEDGER))[OCL_LOCAL.LEDGER] || [];
+  l.unshift([id, { file: res.file, heading: res.heading || '', notice: res.notice || '' }, Date.now()]);
+  await chrome.storage.local.set({ [OCL_LOCAL.LEDGER]: l.slice(0, OCL_LOCAL.LEDGER_MAX) });
+}
+async function oclLocalRememberTags(tags) {
+  if (!tags || !tags.length) return;
+  const cur = (await chrome.storage.local.get(OCL_LOCAL.RECENT_TAGS))[OCL_LOCAL.RECENT_TAGS] || [];
+  await chrome.storage.local.set({ [OCL_LOCAL.RECENT_TAGS]: [...new Set([...tags, ...cur])].slice(0, 300) });
+}
+
+const OCL_LOCAL_RECONNECT = 'Folder access needs a tap: open the clipper popup and choose "Reconnect folder" (the browser forgets it after a restart). The clip waits in the queue.';
+
+async function oclLocalClip(body, s) {
+  const id = typeof body.clip_id === 'string' ? body.clip_id : '';
+  const hit = await oclLocalLedgerGet(id);
+  if (hit) return { ...hit, ok: true, interactive: false, duplicate: true, local: true, message: 'Already filed (a retry of a clip that went through)' };
+  if (!body.template) return { ok: false, status: 400, error: 'template key missing' };
+  const templates = await oclLocalTemplates();
+  const tpl = templates.find(t => t.key === body.template);
+  if (!tpl) return { ok: false, status: 422, error: `No local template "${body.template}" (Options → Local templates)` };
+  const now = new Date();
+  const payload = OclLocalTpl.buildPayload(body, now);
+  let dest = tpl.destination;
+  if (payload.destination && (payload.destination.type === 'file' || payload.destination.type === 'directory')) {
+    try { dest = OclLocalTpl.normalizeDestination({ ...payload.destination, filename_format: payload.destination.filename_format || tpl.destination.filename_format }); }
+    catch (e) { return { ok: false, status: 422, error: e.message }; }
+  }
+  let r;
+  try { r = OclLocalTpl.renderEntry(tpl, payload, { now }); } catch (e) { return { ok: false, status: 422, error: e.message }; }
+  const st = await oclLocalState(s);
+  const notes = [];
+  if (payload.options && payload.options.save_images) notes.push('images stay web links (saving images is a Server-mode feature)');
+  let res;
+  try {
+    if (st.writer === 'folder') {
+      if (st.permission !== 'granted') return { ok: false, status: 503, local_permission: true, emacs_state: 'offline', error: OCL_LOCAL_RECONNECT };
+      const root = await oclLocalGetFolder();
+      res = await oclLocalSerial(() => oclLocalWriteFolder(root, dest, r, now));
+    } else {
+      res = await oclLocalWriteDownloads(dest, r, now, s, notes);
+    }
+  } catch (e) {
+    if (e && e.name === 'NotAllowedError') return { ok: false, status: 503, local_permission: true, emacs_state: 'offline', error: OCL_LOCAL_RECONNECT };
+    const status = e && e.status ? e.status : 503;   // a folder that vanished or a full disk: keep it queued
+    return { ok: false, status, error: 'Could not write the clip: ' + ((e && e.message) || e) };
+  }
+  if (notes.length) res.notice = notes.join('; ');
+  res = { ok: true, interactive: false, message: 'Clipped', local: true, ...res };
+  await oclLocalLedgerPut(id, res);
+  await oclLocalRememberTags(OclLocalTpl.field(r.ctx, 'tags', []).split(':').filter(Boolean));
+  return res;
+}
+
+async function oclLocalWriteFolder(root, dest, r, now) {
+  if (dest.type === 'directory') {
+    const dir = await oclLocalDir(root, dest.path, true);
+    let n = 1, name;
+    do { name = OclLocalTpl.standaloneName(dest.filename_format, r.title, now, n++); } while (await oclLocalExists(dir, name) && n < 1000);
+    const fh = await dir.getFileHandle(name, { create: true });
+    await oclLocalWrite(fh, OclLocalTpl.standaloneHeader(r.ctx) + r.entry);
+    return { file: [root.name, dest.path, name].filter(Boolean).join('/'), heading: r.title };
+  }
+  const parts = dest.path.split('/');
+  const fname = parts.pop();
+  const dir = await oclLocalDir(root, parts.join('/'), true);
+  const fh = await dir.getFileHandle(fname, { create: true });
+  const before = await oclLocalRead(fh);
+  const ins = OclLocalTpl.insertEntry(before, r.entry, dest, now, r.emptyLines);
+  await oclLocalWrite(fh, ins.text);
+  return { file: [root.name, dest.path].filter(Boolean).join('/'), heading: [ins.heading, r.title].filter(Boolean).join(' / ') };
+}
+
+async function oclLocalWriteDownloads(dest, r, now, s, notes) {
+  if (dest.type === 'directory') {
+    const name = OclLocalTpl.standaloneName(dest.filename_format, r.title, now);
+    const d = await oclLocalDownload([dest.path, name].filter(Boolean).join('/'), OclLocalTpl.standaloneHeader(r.ctx) + r.entry, s);
+    return { file: d.file, heading: r.title, download_id: d.id };
+  }
+  // a download cannot append to an existing file: the entry becomes its own file
+  const name = OclLocalTpl.standaloneName(OclLocalTpl.STANDALONE_FORMAT, r.title, now);
+  const d = await oclLocalDownload(name, r.entry, s);
+  notes.push(`saved as its own file (downloads cannot add to ${dest.path}; ${oclLocalHasFsa() ? 'pick a folder in Options to append' : 'this browser cannot write into a folder: Server mode appends'})`);
+  return { file: d.file, heading: r.title, download_id: d.id };
+}
+
+// ---- tags and destinations from the folder ------------------------------------------------------------
+async function oclLocalWalk(root, onFile, limit) {
+  let n = 0;
+  const dirs = [];
+  const walk = async (d, rel, depth) => {
+    for await (const [name, h] of d.entries()) {
+      if (name.startsWith('.') || name === 'node_modules') continue;
+      if (h.kind === 'directory') { if (depth < 6) { dirs.push(rel + name + '/'); await walk(h, rel + name + '/', depth + 1); } }
+      else if (/\.org$/i.test(name) && n < limit) { n++; await onFile(rel + name, h); }
+    }
+  };
+  await walk(root, '', 0);
+  return dirs;
+}
+async function oclLocalTags(s) {
+  const tags = new Set();
+  for (const t of await oclLocalTemplates()) for (const x of (t.options.tags || [])) tags.add(x);
+  for (const x of (await chrome.storage.local.get(OCL_LOCAL.RECENT_TAGS))[OCL_LOCAL.RECENT_TAGS] || []) tags.add(x);
+  const st = await oclLocalState(s);
+  if (st.writer === 'folder' && st.permission === 'granted') {
+    try {
+      const root = await oclLocalGetFolder();
+      await oclLocalWalk(root, async (rel, fh) => {
+        const f = await fh.getFile();
+        if (f.size > OCL_LOCAL.SCAN_BYTES) return;
+        const text = await f.text();
+        for (const m of text.matchAll(/^[ \t]*#\+filetags:[ \t]*(.+)$/gim)) m[1].split(':').map(x => x.trim()).filter(Boolean).forEach(x => tags.add(x));
+        for (const m of text.matchAll(/^\*+ .*[ \t](:[\p{L}\p{N}_@#%:]+:)[ \t]*$/gmu)) m[1].split(':').filter(Boolean).forEach(x => tags.add(x));
+      }, OCL_LOCAL.SCAN_FILES);
+    } catch (_) { /* a partial list is fine */ }
+  }
+  return [...tags].filter(t => /^[\p{L}\p{N}_@#%]+$/u.test(t)).sort().slice(0, 500);
+}
+async function oclLocalDestinations(s) {
+  const st = await oclLocalState(s);
+  if (st.writer !== 'folder') return { ok: true, local: true, writer: st.writer, downloadsDir: st.downloadsDir, roots: [], files: [], dirs: [], note: 'Downloads mode: every clip is its own file in Downloads/' + st.downloadsDir };
+  if (st.permission !== 'granted') return { ok: false, status: 503, local_permission: true, error: OCL_LOCAL_RECONNECT };
+  const root = await oclLocalGetFolder();
+  const files = [];
+  const dirs = await oclLocalWalk(root, async (rel) => { files.push(rel); }, OCL_LOCAL.SCAN_FILES);
+  return { ok: true, local: true, writer: 'folder', folder: root.name, roots: [root.name + '/'], files: files.sort(), dirs: ['', ...dirs.sort()] };
+}
+
+// ---- the receiver's API, answered locally ------------------------------------------------------------
+async function oclLocalFetch(path, { method = 'GET', body } = {}) {
+  const s = await oclSettings();
+  try {
+    const p = path.split('?')[0];
+    if (method === 'GET' && p === '/health') {
+      const st = await oclLocalState(s);
+      const ready = st.writer === 'downloads' ? st.downloads : st.permission === 'granted';
+      const out = { ok: true, version: OCL_LOCAL.VERSION, local: true, idempotent_clips: true, ...st, status: 200 };
+      if (/deep=1/.test(path)) {
+        out.emacs_state = ready ? 'ok' : 'down';
+        if (!ready && st.writer === 'folder') out.local_permission = true;
+        if (!ready) out.hint = st.writer === 'folder' ? OCL_LOCAL_RECONNECT : 'This browser cannot download files from an extension';
+      }
+      return out;
+    }
+    if (method === 'GET' && p === '/templates') {
+      const list = await oclLocalTemplates();
+      const def = list.find(t => t.key === s.localDefaultTemplate) ? s.localDefaultTemplate : list[0].key;
+      const st = await oclLocalState(s);
+      return { ok: true, local: true, templates: list.map(OclLocalTpl.templateJson), default: def, emacs_state: 'ok', cached: false, status: 200,
+        writer: st.writer, folder: st.folder, permission: st.permission, downloadsDir: st.downloadsDir };
+    }
+    if (method === 'GET' && p === '/tags') return { ok: true, local: true, tags: await oclLocalTags(s), emacs_state: 'ok', cached: false, status: 200 };
+    if (method === 'GET' && p === '/destinations') return { status: 200, ...(await oclLocalDestinations(s)) };
+    if (method === 'POST' && p === '/convert') {
+      // the payload (like the receiver) plus, here, the exact entry that /clip would write
+      const now = new Date();
+      const payload = OclLocalTpl.buildPayload(body || {}, now);
+      const out = { ok: true, local: true, payload, status: 200 };
+      const tpl = body && body.template ? (await oclLocalTemplates()).find(t => t.key === body.template) : null;
+      if (tpl) {
+        let dest = tpl.destination;
+        try { if (payload.destination && payload.destination.type) dest = OclLocalTpl.normalizeDestination({ ...payload.destination, filename_format: payload.destination.filename_format || dest.filename_format }); } catch (_) { /* /clip reports it */ }
+        try {
+          const r = OclLocalTpl.renderEntry(tpl, payload, { now });
+          out.entry = r.entry;
+          out.target = dest.type === 'directory' ? [dest.path, OclLocalTpl.standaloneName(dest.filename_format, r.title, now)].filter(Boolean).join('/') : OclLocalTpl.destinationDesc(dest);
+        } catch (e) { out.entry_error = e.message; }
+      }
+      return out;
+    }
+    if (method === 'POST' && p === '/clip') {
+      const res = await oclLocalClip(body || {}, s);
+      return { status: res.ok ? 200 : (res.status || 422), ...res };
+    }
+    return { ok: false, status: 404, error: 'not found' };
+  } catch (e) {
+    return { ok: false, status: 500, error: (e && e.message) || String(e) };
+  }
+}

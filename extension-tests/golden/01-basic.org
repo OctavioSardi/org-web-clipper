@@ -1,0 +1,16 @@
+* Main title
+This is a *bold* and /italic/ paragraph with a
+[[https://example.com/rel/link?x=1][relative link]], some =inline code=, and a
+very long sentence that should be wrapped by pandoc at eighty columns because
+that is the default setting.
+
+** Second /level/
+Line one\\
+Line two
+
+*** Third
+Text with +strike+, ^{sup} and _{sub}, *b* /i/.
+
+--------------
+
+After rule.

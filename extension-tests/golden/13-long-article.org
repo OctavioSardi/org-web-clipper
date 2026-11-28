@@ -1,0 +1,61 @@
+* On Writing Plain Text Notes
+By A. Writer · March 3, 2026
+
+Plain text has outlived every word processor format of the last forty years. A
+file written in 1985 opens today in any editor, on any machine, without a
+converter, a subscription or a cloud account. That is the whole argument, and
+most of what follows is a footnote to it.^{1}
+
+** Why outlines
+An outline is a tree. Headings nest; text hangs off the headings; and a good
+outliner lets you fold, move and refile whole subtrees with a keystroke. Org
+mode adds /TODO keywords/, *tags*, timestamps, properties, tables that
+recalculate, and source blocks you can run --- see
+[[https://orgmode.org/manual/Working-with-Source-Code.html][Working with Source
+Code]].
+
+#+caption: Figure 1. A file is a tree of headings.
+[[https://example.com/img/tree.png]]
+
+*** What to keep
+- *Links* to where the idea came from, so you can go back.
+
+- The /quote/ itself, verbatim, in a quote block:
+
+  #+begin_quote
+  The palest ink is better than the best memory.
+
+  #+end_quote
+
+- Your own note, clearly marked as yours.
+
+*** What to drop
+1. Navigation, ads, share buttons.
+2. Comment sections (usually).
+3. Tracking parameters in links: =?utm_source=…=
+
+*Tip:* clip the selection, not the page, when only one paragraph matters.
+
+** A small example
+#+begin_src elisp
+(setq org-capture-templates
+      '(("w" "Web clip" entry (file+olp+datetree "~/org/clips.org")
+         "* %:description\n%:link\n%i")))
+#+end_src
+
+And the same data as a table:
+
+| Template      | Target          | Content    |
+|---------------+-----------------+------------|
+| Article       | own file        | full       |
+| Bookmark      | =bookmarks.org= | none       |
+| Reading notes | reading.org     | highlights |
+
+** Closing
+Write it down, in a format you will still be able to read. Everything else ---
+sync, search, the app of the year --- is replaceable.\\
+Thanks for reading.
+
+--------------
+
+1. Some formats did survive: RTF mostly does. ↩︎

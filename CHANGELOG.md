@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.9.0 (2026-11-28)
+
+Local first: the clipper works without a server. The receiver + Emacs path is now **Server mode** (Advanced).
+
+* **Mode setting** (Options → *Where clips go*): **Local** (the default for new installs) or **Server**. Installs that
+  already have a receiver token stay in Server mode. A first-run **Welcome** page asks: choose a folder, download clips,
+  or connect a server (URL + token, tested before it is saved). Every receiver call still goes through one gateway
+  (`oclFetch`). In Local mode `local.js` answers the same paths with the same JSON, so the popup, leader key, phone
+  toolbar, reader view and offline queue run unchanged in both modes.
+* **HTML→Org in the extension** (`org-convert.js`, no dependencies): a port of the receiver's cleaner, pandoc's HTML
+  reader and Org writer, `hl-marks.lua` and `tidy_org`. It handles lists and nesting, code blocks with languages,
+  tables (header rules, captions, spans), figures, definition lists, escapes, 80-column wrapping, the
+  `[[hl:COLOR][…]][fn:: note]` marks and Python-style `urljoin`. **Golden tests** compare it with pandoc 3.1 on 17 fixtures
+  (regenerate with `scripts/gen-golden.py`). Ten real pages matched byte for byte during development.
+* **Local templates** (`local-templates.js`): the Emacs field engine ported (`:title :link :tags :properties :body
+  :highlights :annotations :section :if :var …`, highlight styles, colour tags, reader tag, template fields with
+  choices and required values, `%U %u %T %t %?`). The template text is **parsed as data, never evaluated**: only
+  `%(org-clipper :keyword "string" n …)` is accepted, and Lisp, nested and quoted forms are refused. The built-in
+  templates `wn wa wb wk wr` mirror the Emacs examples. `scripts/parity-local.py` files the same clips through Emacs and
+  through Local mode and requires identical files (it is part of `scripts/test.sh`).
+* **Options → Local templates**: list, editor (fields, tags, destination, content, reader tag, highlight style, sites
+  for site rules, blank lines around, template text) with **live preview** and validation, default template,
+  **JSON export / import** (validated), **Import from receiver** (one-shot; the template text is generated because
+  the receiver does not send Elisp), reset to built-ins.
+* **Writing files**:
+  * Chromium (File System Access API, desktop and Android 132+): a picked folder, its handle kept in IndexedDB. A
+    template writes either one file per clip (`clips/YYYYMMDD-slug.org` with `#+title` / `#+filetags` / `ROAM_REFS`;
+    an existing name gets `-2`) or into a file: at the end, under a heading, under an outline path or in a date tree,
+    with headings created as needed and tags realigned. Writes are serialized. The clip id ledger means a retried clip
+    is never filed twice.
+  * When folder access is lost (after a restart, and always on Android): the clip waits in the queue (503), the
+    popup shows **Reconnect folder**, and a one-tap page restores access and files the queue at once (new
+    `flush` queue action).
+  * Fallback: `chrome.downloads` into `Downloads/<subfolder>/` (default `org-clips`), with conflict-safe names. A
+    template that writes under a heading saves the entry as its own file, with a notice. Firefox always uses this.
+* **Popup**: a Local status line (folder or downloads), the exact entry and target file in *Preview*, *Save images*
+  disabled with a "(Server mode)" note, neutral wording ("Clipped → org/clips/…", "filed when the folder is
+  reachable"), and destination hints relative to the folder. Tag suggestions come from recent clips, template tags
+  and the folder's `.org` files.
+* **Vivaldi on Android** documented: load the unpacked folder, pin it, the Welcome page, reconnecting after a restart.
+  Onboarding buttons have 44 px touch targets. The popup and onboarding fit a 412 px screen.
+* **README** restructured: Quick start (Local, no Emacs) first, then Local mode, with Server mode as *Advanced*.
+* `downloads` permission added (Local mode's fallback writer).
+* Receiver: the spooled images of a clip are removed *before* the answer is sent (a test saw the spool still there
+  now and then).
+* Cached template lists and tag suggestions remember which mode produced them, so a list from Local mode is
+  never used in Server mode (or the other way around) right after a switch.
+* Tests: `extension-tests/local.test.mjs` (12: parser safety, entries, fields, insertion, standalone names, server
+  import, the local API with an in-memory folder and fake downloads), `org-convert.test.mjs` (23), the Emacs parity
+  harness, `scripts/e2e9.mjs` (Chromium, 59 checks: onboarding, OPFS folder, every built-in template, fields,
+  quick clip, permission loss → queue → reconnect, downloads, Options editor / import / export, reader view, phone
+  emulation, import from a receiver, switching modes), `scripts/e2e9_firefox.py` (Firefox, 13 checks: downloads).
+
 ## 0.8.0 (2026-11-28)
 
 Deep theme customization. One theme system paints every surface; Gruvbox stays the default.

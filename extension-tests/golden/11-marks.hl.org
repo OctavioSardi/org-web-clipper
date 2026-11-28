@@ -1,0 +1,19 @@
+Before [[hl:green][highlighted text]] after.
+
+Split [[hl:blue][first second]][fn:: a (note) here] end.
+
+[[hl:pink][/italic hl/]] and *bold [[hl:red][partial]]*
+
+[[https://e.com][in link]]
+
+[[hl:purple][has]] [[https://e.com/l][a link]] [[hl:purple][inside it]] ok
+
+[[hl:yellow][spaced edges]] x
+
+bad ]] text and ends]
+
+plain mark stays
+
+A long paragraph with a highlight in the middle
+[[hl:green][that should not be broken across lines by the wrapping]][fn:: note text that is quite long]
+and continues further on.

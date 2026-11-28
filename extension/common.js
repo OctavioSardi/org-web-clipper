@@ -1,5 +1,9 @@
 // Shared settings helpers (popup, options, background).
 const OCL_DEFAULTS = {
+  mode: '',               // 0.9: local | server ('' = not chosen yet: local; existing installs are set to server on update)
+  localWriter: 'auto',    // local mode: auto (the picked folder, else downloads) | downloads
+  localDownloadsDir: 'org-clips', // local mode without a folder: Downloads/<this>/
+  localDefaultTemplate: '', // local mode: template used when nothing else picks one ('' = the first)
   serverUrl: 'http://127.0.0.1:14580',
   token: '',
   quickTemplate: '',
@@ -540,8 +544,40 @@ async function oclSaveSettings(patch) {
   return next;
 }
 
-async function oclFetch(path, { method = 'GET', body, timeoutMs = 60000 } = {}) {
+// 0.9: local (the extension files clips itself, local.js) or server (the receiver + Emacs)
+function oclMode(settings) {
+  if (!settings) return 'local';
+  if (settings.mode === 'server' || settings.mode === 'local') return settings.mode;
+  return settings.token ? 'server' : 'local';   // set up before 0.9 (a receiver token): keep the server
+}
+function oclIsLocal(settings) { return oclMode(settings) === 'local'; }
+// A cached answer (template list, tag suggestions) belongs to the mode that produced it: after a mode
+// switch the other mode's list must not be used, not even for a second. Caches from before 0.9 are Server ones.
+async function oclCacheGet(key) {
+  const got = (await chrome.storage.local.get([key, 'settings']));
+  const c = got[key];
+  const mode = oclMode({ ...OCL_DEFAULTS, ...(got.settings || {}) });
+  return c && (c.mode || 'server') === mode ? c : null;
+}
+async function oclCacheSet(key, data) {   // data.local: answered by local.js (Local mode)
+  await chrome.storage.local.set({ [key]: { at: Date.now(), mode: data && data.local ? 'local' : 'server', data } });
+}
+// where clips go, for messages: "the folder" / "Emacs"
+function oclTargetName(settings) { return oclIsLocal(settings) ? 'the folder' : 'Emacs'; }
+
+// Every receiver call goes through here; in Local mode local.js answers the same paths.
+async function oclFetch(path, opts = {}) {
   const s = await oclSettings();
+  if (oclIsLocal(s)) {
+    if (typeof oclLocalFetch !== 'function') return { ok: false, error: 'Local mode is not available here' };
+    return oclLocalFetch(path, opts);
+  }
+  return oclServerFetch(path, opts, s);
+}
+
+// the receiver itself (Server mode, and "import templates from the receiver" in Options)
+async function oclServerFetch(path, { method = 'GET', body, timeoutMs = 60000 } = {}, settings) {
+  const s = settings || await oclSettings();
   if (!s.serverUrl) throw new Error('Set the server URL in the options page');
   const url = s.serverUrl.replace(/\/+$/, '') + path;
   const ctl = new AbortController();

@@ -1,0 +1,18 @@
+* Keyboard Clipping Field Notes
+Emacs users live on the keyboard. A clipper that needs the mouse for every step
+breaks the flow of reading and filing.
+
+The leader key opens a small menu of single keys, much like which-key in Doom
+Emacs. Each key does one thing and then gets out of the way.
+
+Highlights are the heart of reading notes: mark the sentences worth keeping, add
+a note, and send only those to Org.
+
+** Why rotation matters
+Most people have three or four capture templates they use every day. Rotating
+through them with one key is faster than opening a dropdown.
+
+The page itself may have its own shortcuts, so the clipper only listens while
+its menu is open or the highlighter is on.
+
+Search this page

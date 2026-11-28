@@ -1,14 +1,27 @@
 # Org Web Clipper
 
 Clip web pages, selections, **persistent highlights** and **per-highlight
-annotations** from the browser straight into Emacs Org mode, through your own
-`org-capture-templates`. An Org-first take on the idea behind Obsidian Web
-Clipper (reimplemented, MIT). No `org-protocol`, no AI key, no cloud.
-Chrome/Chromium and Firefox builds; Gruvbox by default and a full [theme system](#themes-and-appearance) (Catppuccin, Nord, Dracula, Solarized, Tokyo Night, or your own).
+annotations** from the browser into Org mode files. An Org-first take on the
+idea behind Obsidian Web Clipper (reimplemented, MIT). No `org-protocol`, no AI
+key, no cloud.
+
+**Local first (0.9):** the extension converts the page to Org itself and writes
+`.org` files into a folder you pick, or into your Downloads folder. You do not
+need a server, Emacs, pandoc or a token. If you run Emacs (on this machine or a
+VPS), **Server mode** is the advanced option: each clip goes through your own
+`org-capture-templates`, with Elisp, image saving and your agenda's tags.
+
+Chrome/Chromium (desktop, and **Vivaldi on Android**) and Firefox builds;
+Gruvbox by default and a full [theme system](#themes-and-appearance)
+(Catppuccin, Nord, Dracula, Solarized, Tokyo Night, or your own).
 
 Repository: <https://github.com/OctavioSardi/org-web-clipper>
 
-| Popup (gruvbox dark, template picked by site) | Popup (light) | Firefox ESR |
+| First run: where should clips go? | Popup in Local mode | Local templates editor (live preview) |
+|---|---|---|
+| ![onboarding](docs/img/local-onboarding.png) | ![popup local](docs/img/local-popup.png) | ![editor](docs/img/local-editor.png) |
+
+| Popup (Server mode, template picked by site) | Popup (light) | Firefox ESR |
 |---|---|---|
 | ![popup](docs/img/popup-wikipedia-auto.png) | ![popup light](docs/img/popup-light.png) | ![firefox](docs/img/firefox-popup-clipped.png) |
 
@@ -25,9 +38,18 @@ Repository: <https://github.com/OctavioSardi/org-web-clipper>
 | ![reader](docs/img/reader-chromium-dark.png) | ![focus](docs/img/reader-chromium-focus.png) | ![mobile](docs/img/reader-mobile-toolbar.png) | ![org-reader](docs/img/reader-clip-in-org-reader.png) |
 
 Options page with site rules: [docs/img/options-dark.png](docs/img/options-dark.png) ·
+local templates list: [docs/img/local-options.png](docs/img/local-options.png) ·
 standalone clip file: [docs/img/emacs-standalone.png](docs/img/emacs-standalone.png)
 
 ```
+ Local mode (default)
+ ┌──────────────────────────────────────────────┐
+ │ extension: Readability → HTML→Org (JS port   │  File System Access      ┌──────────────────┐
+ │ of the pandoc pipeline) → local template     ├─────────────────────────►│ your folder:     │
+ │ (%(org-clipper :title) …) → insert / append  │  or chrome.downloads     │ clips/*.org,     │
+ └──────────────────────────────────────────────┘  (Downloads/org-clips/)  │ clips.org, …     │
+                                                                           └──────────────────┘
+ Server mode (advanced)
  Browser (MV3 extension)                 your machine or VPS
  ┌──────────────────────────┐  HTTPS/HTTP  ┌───────────────────────────┐ emacsclient ┌──────────────────────┐
  │ popup: template, options │  Bearer      │ org-clipper-server (py)   │ --eval      │ Emacs / Doom         │
@@ -40,16 +62,139 @@ standalone clip file: [docs/img/emacs-standalone.png](docs/img/emacs-standalone.
 * **extension/**: one Manifest V3 source tree; `scripts/build-extension.py`
   makes the Chrome build and the Firefox (140+) build.
   Mozilla Readability is bundled locally for main-content extraction.
-* **server/org_clipper_server.py**: Python standard library + `pandoc`.
+  `org-convert.js` (HTML→Org, checked against pandoc by golden tests),
+  `local-templates.js` (the template engine) and `local.js` (the writer) make
+  up Local mode.
+* **server/org_clipper_server.py** (Server mode): Python standard library + `pandoc`.
   Listens on 127.0.0.1, bearer token, CORS only for the extension origin.
-* **emacs/org-clipper.el**: `%(org-clipper :field)` for capture templates,
+* **emacs/org-clipper.el** (Server mode): `%(org-clipper :field)` for capture templates,
   `org-clipper-add-template`, and the `org-clipper-server-call` entry point.
 
-Why a Python receiver and not an Emacs-native HTTP server: pandoc runs, HTML
-cleaning and slow networks never block Emacs; the receiver keeps working (and
-reports a clear error) when Emacs is busy or restarting; and Emacs only sees
-one short `emacsclient --eval` per clip, with the payload in a mode-600 JSON
-file instead of on a command line.
+## Quick start (Local mode, no Emacs needed)
+
+1. **Get the extension**: from the [latest release](https://github.com/OctavioSardi/org-web-clipper/releases/latest),
+   download `org-web-clipper-chrome-VERSION.zip` (Chromium browsers) or
+   `org-web-clipper-firefox-VERSION.xpi` (Firefox), then install it:
+   * **Chrome / Chromium / Brave / Edge / Vivaldi (desktop)**: unzip the file, open `chrome://extensions`, turn on
+     **Developer mode**, click **Load unpacked** and pick the unzipped folder (the one that contains `manifest.json`).
+   * **Vivaldi on Android**: see [Vivaldi on Android](#vivaldi-on-android) below.
+   * **Firefox**: see [Firefox](#firefox-install) (the `.xpi` is not signed by Mozilla).
+2. **First run**: a *Welcome* tab opens. Choose **Local**, then either
+   * **Choose a folder…** (Chromium): your notes folder, for example `~/org` or a Syncthing/Dropbox folder. Choose a
+     notes folder, not your whole home folder. The browser asks once for permission to edit files there. Or:
+   * **Download clips to `Downloads/org-clips/`** (Firefox, or if you don't want to grant folder access). Each clip
+     becomes its own `.org` file.
+3. **Clip**: open an article and click the toolbar button (or **Alt+Shift+O**). Pick a template, add tags or a note,
+   and press **Clip to Org** (Enter). **Alt+Shift+K** clips without the popup. **Alt+Shift+H** turns on the highlighter.
+4. **Templates**: Options → *Local templates* (see [Local mode](#local-mode)). The built-in ones mirror the Emacs examples:
+
+   | Key | Template | Writes to (inside your folder) |
+   |---|---|---|
+   | `wn` | Article (own .org file), the default | `clips/YYYYMMDD-slug.org` with `#+title`, `#+filetags`, `ROAM_REFS` |
+   | `wa` | Article (date tree) | `clips.org` › year › month › day |
+   | `wb` | Bookmark | `clips.org` › *Bookmarks* |
+   | `wk` | Bookmark + page archive | `clips.org` › *Bookmarks* |
+   | `wr` | Reading notes (highlights) | `reading.org` › *Reading notes*, one subheading per highlight |
+
+Everything else works in Local mode exactly as it does in Server mode: highlights and notes, the reader view, tags
+(suggested from your recent clips and the folder's `.org` files), template fields, site rules, the leader key,
+themes, the phone toolbar and the offline queue (a clip that cannot be written waits and is retried). Saving images
+locally and Emacs-side features (interactive capture, Elisp in templates, `org-attach`) need [Server mode](#server-mode-advanced).
+
+## Local mode
+
+Local mode is the default for new installs. Installs set up before 0.9 with a server token stay in Server mode. Switch at
+any time in Options → *Where clips go*; your local templates and server settings are both kept.
+
+**Writing files.**
+
+* **Folder** (Chromium with the File System Access API: Chrome, Edge, Vivaldi and others, desktop and Android 132+;
+  Brave only with `brave://flags/#file-system-access-api` turned on): the
+  folder you picked is remembered (its handle lives in the extension's IndexedDB). A template either writes **one file
+  per clip** into a subfolder (`clips/20261128-title.org`, `-2` added if the name exists), or **adds the clip to a
+  file**: at the end, under a heading (found at any level by its exact title, created if missing), under an outline
+  path (`Projects/Reading`, created as needed) and/or in a **date tree** (`* 2026` / `** 2026-11 November` /
+  `*** 2026-11-28 Saturday`). Entries are demoted to fit and tags are realigned. *Blank lines around* works like
+  org-capture's `:empty-lines`. Paths always stay inside the folder (`..` is refused).
+* **Browsers forget folder access.** After a restart, Chromium may ask again; on Android it always does. The popup then
+  says *the folder needs reconnecting* and shows **Reconnect folder**. One tap opens a small page where the browser
+  asks for access. Clips made in the meantime wait in the queue and are filed right after.
+* **Downloads** (Firefox, or *Always download* in Options): every clip becomes its own file in
+  `Downloads/<subfolder>/` (default `org-clips`, configurable), and the browser adds ` (1)` to a name that exists.
+  A download cannot add to an existing file. A template that writes under a heading therefore saves the entry as
+  its own file and says so. To append, pick a folder (Chromium) or use Server mode.
+
+**Templates.** Options → *Local templates* lists them, with an editor (key, label, mode, content, highlight style,
+reader tag, colours, default tags, sites for site rules, destination, fields asked at clip time, *Blank lines
+around*, and the template text), a **live preview** of the exact entry and target file, **Export / Import JSON**, a
+default template, *Reset to built-ins*, and **Import from receiver**. That last one is a one-shot copy of a server's
+template list (keys, labels, options, fields, destination file names). The receiver never sends the Elisp
+template text, so a matching text is generated. Review it before you rely on it.
+
+The template text uses the same syntax as the Emacs templates, so a template moves between modes unchanged:
+
+```org
+* %(org-clipper :title) %(org-clipper :tags)
+%(org-clipper :properties)
+%(org-clipper :if :author "By ")
+- Status :: %(org-clipper :var "status")
+%(org-clipper :note)
+%(org-clipper :section "Highlights" :highlights)
+%(org-clipper :section "Content" :body)
+```
+
+All the fields from [Writing templates](#writing-templates-configel) work (`:title :url :link :tags :properties
+:note :content :body :selection :highlights :annotations :highlight-list :color-tags :description :author :site
+:published :date :time :words …`, `:section`, `:if`, `:var`), plus `%U %u %T %t` timestamps and `%?` (removed).
+The text is **read as data and never evaluated**. Only `%(org-clipper :keyword "string" 2 …)` calls are allowed.
+Any other `%(…)` (Lisp), nested forms and quoted forms are refused by the editor and on import. Use Server mode if
+you need Elisp. The template must start with a heading (`* …`).
+
+**Conversion.** `extension/org-convert.js` is a port of the receiver's pipeline: the HTML cleaner, pandoc's HTML
+reader and Org writer (lists, nested lists, code blocks with languages, tables, figures, definition lists,
+escapes, 80-column wrapping) and the `[[hl:COLOR][…]]` highlight marks. Golden tests compare it with pandoc
+3.1 output for the fixtures in `extension-tests/golden/`. A second check, `scripts/parity-local.py`, files the same
+clips through Emacs and through Local mode and compares the files. Real pages (Wikipedia, MDN, the Python and Go
+docs and others) matched pandoc byte for byte during development; unusual markup can still differ slightly.
+
+### Vivaldi on Android
+
+Vivaldi for Android runs Chromium extensions and can pin them to the address bar. Extension support arrived in the
+8.2 snapshot (August 2026), so use a current version. This extension is not on the Chrome Web Store, so install
+it by hand:
+
+1. On the phone, download `org-web-clipper-chrome-VERSION.zip` from the
+   [latest release](https://github.com/OctavioSardi/org-web-clipper/releases/latest) and **extract it** (Files app →
+   tap the zip → *Extract*), for example to `Download/org-web-clipper/`.
+2. In Vivaldi, tap the **Extensions** button in the address bar (or Vivaldi menu → *Extensions*) → **Manage
+   Extensions** → turn on **Developer mode** (top right) → **Load unpacked** → open the extracted folder (the one with
+   `manifest.json`) → **Select Folder**.
+3. **Pin it**: Extensions button → ⋮ next to *Org Web Clipper* → **Pin to toolbar**.
+4. The *Welcome* page opens. **Choose a folder…** if Vivaldi offers the folder picker. It is part of Chromium on
+   Android since version 132; pick a folder in your phone storage, e.g. `Documents/org`, or one that Syncthing
+   syncs. Otherwise choose **Download clips to `Downloads/org-clips/`**.
+5. Use it: tap the pinned button on a page to open the popup. Select text to get the **touch toolbar** (colours, note,
+   clip). The round **reader** button appears on articles. Phones have no keyboard shortcuts.
+
+| Welcome page on a phone | After a restart: Reconnect folder (the clip waits in the queue) |
+|---|---|
+| ![phone onboarding](docs/img/local-phone-onboarding.png) | ![reconnect](docs/img/local-popup-reconnect.png) |
+
+Things to know on Android:
+
+* Android never keeps folder access after Vivaldi restarts. The first clip after a restart lands in the queue and
+  the popup shows **Reconnect folder**. One tap and one *Allow*, and it is filed.
+* A known Vivaldi bug (VAB-13576) crashes *Load unpacked* for extensions with a `_locales` folder. This extension has
+  none.
+* Vivaldi asks you to keep *Desktop site* on when installing from the Chrome Web Store. Its help does not say whether
+  *Load unpacked* needs it. If *Manage Extensions* shows no *Developer mode* switch, turn *Desktop site* on (Vivaldi
+  menu) and try again.
+* The Welcome page and Options → *Local mode* tell you whether this browser can pick a folder. If they say it
+  can't, you get the Downloads fallback.
+* **Not verified on a real phone yet.** The Android flow was tested in desktop Chromium with phone emulation
+  (412 px wide, touch events), and the downloads path was tested in Chromium and Firefox. The Vivaldi steps come from
+  [Vivaldi's help page](https://help.vivaldi.com/android/android-tools/extensions-on-android/). Please report what
+  differs on your phone.
 
 ## Features
 
@@ -63,7 +208,8 @@ file instead of on a command line.
 | Highlighter | 6 colours (yellow, orange, green, aqua, blue, purple) with optional labels from `org-clipper-color-labels`, persists per URL in `chrome.storage.local`, re-anchored on reload by text quote (text + prefix/suffix), works across links/inline markup and paragraphs |
 | Annotations | a note per highlight (on-page editor; Ctrl+Enter saves), shown on hover, exported with the clip |
 | Back-links | each highlight gets a `#:~:text=` link that jumps back to it in the browser |
-| Templates | any `org-capture-templates` entry you list in `org-clipper-templates`; the popup lists them live from Emacs |
+| Local mode | the default: no server, no Emacs. HTML→Org in the extension (golden-tested against pandoc), local templates with the same `%(org-clipper …)` syntax (read as data, never evaluated), an editor with live preview, JSON import / export, import from a receiver; writes into a folder (File System Access: standalone files, or under a heading / outline path / date tree) or into Downloads. See [Local mode](#local-mode) |
+| Templates | Local: defined in Options. Server: any `org-capture-templates` entry you list in `org-clipper-templates`; the popup lists them live from Emacs |
 | Interactive templates | `:interactive t` opens the capture buffer in Emacs (prompts, `%?`, refile) |
 | Conversion | pandoc HTML→Org; drops div/span/attribute noise, absolute links/images, lazy images, code-block languages, tables, `#+begin_example` comma-escaping, heading levels rebased into your template |
 | Keyboard | browser shortcuts (Alt+Shift+O popup, Alt+Shift+K quick clip, Alt+Shift+H highlighter, Alt+Shift+L key menu), an in-page **leader key** (Alt+Shift+Space) with a which-key style menu, template rotation with a toast naming the target, fuzzy template picker, highlighter keys, popup mnemonics; all configurable, see [Keyboard](#keyboard) |
@@ -71,7 +217,7 @@ file instead of on a command line.
 | Per-clip tags | ad-hoc tags on any clip, regardless of the template (including highlights-only): popup Tags field with autocomplete from your Org tags, leader `g` / `G`, phone *Tags* button. They merge with the template, colour and reader tags. See [Per-clip tags](#per-clip-tags) |
 | Template fields | a template can ask questions in the browser (`:fields`: text or a choice list, defaults, required or optional): a *Template fields* box in the popup, a one-field-at-a-time leader step-through, a full-width phone form; quick clips use the defaults and never ask. The answers reach the capture template as `%(org-clipper :var "id")`. See [Template fields](#template-fields) |
 | Offline queue | a clip that cannot be filed (receiver, VPS, Emacs or network down) is **kept and retried** in order, with a toolbar badge, a popup list (Retry / Discard), leader `q` / `Q` and a phone chip; the receiver and Emacs recognise the clip's id, so a retry after a lost answer never files it twice. See [Offline queue](#offline-queue) |
-| Local images | opt-in per template (`:save-images`) or per clip (popup *Save images*): the receiver downloads the article's images (public addresses only, real image bytes only, size / count / time caps) and Emacs stores them with `org-attach` or in an `attachments/` folder beside a standalone file, with relative links; images behind a login are fetched by the browser as a fallback; anything that fails keeps its web link. See [Local images](#local-images) |
+| Local images | **Server mode**: opt-in per template (`:save-images`) or per clip (popup *Save images*): the receiver downloads the article's images (public addresses only, real image bytes only, size / count / time caps) and Emacs stores them with `org-attach` or in an `attachments/` folder beside a standalone file, with relative links; images behind a login are fetched by the browser as a fallback; anything that fails keeps its web link. See [Local images](#local-images) |
 | Themes | one theme paints everything (popup, options, on-page bar / editor / leader menu / toasts, reader, phone toolbar, queue, the six highlight colours): Gruvbox (default), Catppuccin, Nord, Dracula, Solarized and Tokyo Night, each dark and light; per-surface overrides; a custom theme editor (every colour, radius, spacing, fonts, highlight style / opacity, sanitized CSS), WCAG contrast warnings, JSON import / export, org-reader.el face generator. See [Themes and appearance](#themes-and-appearance) |
 | Context menu | Clip page / Clip selection / Bookmark page / Highlight selection / Highlight with a note |
 | Preview | popup “Preview” shows the converted Org before filing |
@@ -80,7 +226,7 @@ file instead of on a command line.
 | Reader tag | `:reader-tag` per template (on by default for full-page clips): the clip gets the tag `reader` (a file tag in standalone files) so org-reader.el opens it in reading mode |
 | Phones | floating reader button and a touch toolbar (colours, note, clip; 44 px targets) for Firefox on Android, see [Firefox for Android](#firefox-for-android) |
 
-Every feature designed in [ROADMAP.md](ROADMAP.md) has shipped: the offline queue in 0.5.0, per-clip tags in 0.5.1, template fields in 0.6.0 and local images in 0.7.0; themes followed in 0.8.0.
+Every feature designed in [ROADMAP.md](ROADMAP.md) has shipped: the offline queue in 0.5.0, per-clip tags in 0.5.1, template fields in 0.6.0, local images in 0.7.0, themes in 0.8.0 and Local mode (no server) in 0.9.0.
 
 ## Keyboard
 
@@ -220,10 +366,11 @@ What it needs:
    --api-key … --api-secret …`, then on the phone: Settings → About Firefox →
    tap the logo five times → back → *Install add-on from file*. (Nightly can
    also use a custom add-on collection.)
-2. **A server the phone can reach.** `127.0.0.1` on the phone is the phone:
+2. **Local mode** needs nothing else: Firefox has no folder access for extensions, so clips are downloaded to
+   `Downloads/org-clips/`. For **Server mode**, the phone needs a server it can reach. `127.0.0.1` on the phone is the phone:
    use the VPS route, `https://YOUR-DOMAIN/clip` (see [VPS](#vps-remote-emacs)),
    with your token.
-3. **The phone's extension origin allowed.** Each Firefox install has its own
+3. **Server mode only: the phone's extension origin allowed.** Each Firefox install has its own
    `moz-extension://UUID`; the options page shows it under *This extension's
    origin*. Add it with `--allow-origin` (or use `--allow-any-extension-origin`).
 
@@ -703,7 +850,15 @@ Since 0.3:
 If you see *Emacs is busy*: look at Emacs, answer the question or press
 `C-g`. The popup recovers within a few seconds without reopening.
 
-## Install on your computer
+## Server mode (Advanced)
+
+For Emacs users. Server mode sends each clip to a small receiver on your machine or a VPS. The receiver converts it
+with pandoc and calls Emacs, so your own `org-capture-templates` file it. Compared with Local mode you get Elisp in
+templates, interactive capture (`:interactive t`), [local images](#local-images), tags from your agenda files,
+`org-clipper-allowed-roots`, and one Emacs config shared by every browser and phone. Pick *Server* on the Welcome page
+or in Options → *Where clips go*.
+
+### Install the receiver and Emacs
 
 1. **Receiver** (needs `python3` ≥ 3.9 and `pandoc`; installs pandoc with apt if missing):
 
@@ -732,14 +887,14 @@ If you see *Emacs is busy*: look at Emacs, answer the question or press
    `(package! org-clipper :recipe (:local-repo "~/apps/org-clipper" :files ("emacs/org-clipper.el")))`
    + `doom sync` should also work from a git checkout, but was not tested here.
 
-3. **Extension**. Download the Chrome zip or the Firefox `.xpi` from the
+3. <a id="firefox-install"></a>**Extension**. Download the Chrome zip or the Firefox `.xpi` from the
    [releases](https://github.com/OctavioSardi/org-web-clipper/releases), or
    build both with `python3 scripts/build-extension.py` (writes `dist/`, which
    is rebuildable output and not committed).
 
    **Chrome / Chromium / Brave / Edge**: `chrome://extensions` → Developer
    mode → **Load unpacked** → pick `dist/chrome/` (or unzip
-   `org-web-clipper-chrome-0.2.0.zip`, or pick `extension/` directly). The
+   `org-web-clipper-chrome-VERSION.zip`, or pick `extension/` directly). The
    manifest pins the extension ID `kjdbnlhlippbdnfaepnohaikmpdidgoj`, which
    the receiver allows by default.
 
@@ -765,8 +920,8 @@ If you see *Emacs is busy*: look at Emacs, answer the question or press
    still protects it). Firefox 140+ grants the `<all_urls>` site access at
    install; if you revoked it, re-enable it in `about:addons` → Permissions.
 
-4. Open the extension **Options**: server URL `http://127.0.0.1:14580`, paste
-   the token, **Save** (it tests the connection and lists your templates).
+4. On the *Welcome* page choose **Server** (or Options → *Where clips go* → *Server*): server URL
+   `http://127.0.0.1:14580`, paste the token, **Save** (it tests the connection and lists your templates).
 
 ## Writing templates (config.el)
 
@@ -958,6 +1113,10 @@ constant time; nothing else on the domain changes (Doom itself stays behind SSO)
 
 ## Security notes
 
+* Local mode makes no network requests of its own. The page is converted inside the extension, and files are written
+  only into the folder you picked (paths with `..` are refused) or into Downloads. Template text is parsed as
+  data, so a template, including an imported one, cannot run code. The folder handle stays in the extension's
+  IndexedDB. *Forget folder* in Options removes it, and the browser's site settings can revoke access.
 * Receiver binds 127.0.0.1 only; reach it via Caddy (HTTPS) or an SSH tunnel.
 * Token: `~/.config/org-clipper/token`, mode 600, never logged or printed;
   stored in the extension's `chrome.storage.local` (not synced). Rotate it by
@@ -992,6 +1151,10 @@ PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e.mjs /tmp/shot
 PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e3.mjs /tmp/shots  # Chromium: Emacs-busy fix + keyboard (0.3)
 python3 scripts/e2e_firefox.py /tmp/shots                                            # Firefox ESR + live Emacs
 python3 scripts/e2e3_firefox.py /tmp/shots                                           # Firefox: Emacs-busy fix + keyboard
+PLAYWRIGHT_DIR=… node scripts/e2e9.mjs /tmp/shots     # Chromium, Local mode (0.9): onboarding, OPFS folder, queue + reconnect, downloads, editor, phone
+python3 scripts/e2e9_firefox.py /tmp/shots            # Firefox, Local mode: downloads
+python3 scripts/parity-local.py                       # Local mode vs Emacs: the same clips filed both ways must be identical
+python3 scripts/gen-golden.py                         # regenerate extension-tests/golden/*.org with the receiver + pandoc
 PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e4.mjs /tmp/shots  # Chromium: reader view, hl: marks, phone UI (0.4)
 python3 scripts/e2e4_firefox.py /tmp/shots                                           # Firefox: reader view + clip with hl: marks
 PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e5.mjs /tmp/shots  # Chromium: offline queue (0.5), isolated receiver + scripts/lossy_proxy.py
@@ -1090,6 +1253,13 @@ scripts/reset-e2e-org.sh              # test box only: move the e2e outputs out 
   (`popup.html?tab=ID`), not as the toolbar panel.
 
 ## Known gaps vs Obsidian Web Clipper
+
+Local mode (0.9): no image saving (images stay web links; Server mode saves them); templates cannot run Lisp (by
+design); in Downloads mode a clip cannot be appended to an existing file, so each one is its own file; the browser
+may ask for folder access again after a restart (always on Android); tag suggestions come from recent clips and
+`.org` files in the folder (up to 300 files), not from an Org agenda; *Import from receiver* copies options and
+destinations but regenerates the template text; folder access needs a Chromium browser (Firefox has no File System
+Access API for extensions); the Vivaldi-on-Android flow is untested on a real device.
 
 Themes (0.8): the reader's article font stays the reader's own serif / sans / mono setting (a theme sets UI and mono fonts, not the
 article font); the reader view and the on-page menus use their own surface's theme, so a mixed per-surface setup can look mixed;

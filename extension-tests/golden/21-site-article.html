@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Keyboard Clipping Field Notes</title>
+<meta name="author" content="Test Author"><meta name="description" content="A local page for the clipper's e2e tests.">
+<style>body{font:17px/1.6 Georgia,serif;max-width:720px;margin:40px auto;background:#fdf6e3;color:#222}input{font:inherit;width:100%}</style>
+</head><body>
+<article>
+<h1>Keyboard Clipping Field Notes</h1>
+<p>Emacs users live on the keyboard. A clipper that needs the mouse for every step breaks the flow of reading and filing.</p>
+<p>The leader key opens a small menu of single keys, much like which-key in Doom Emacs. Each key does one thing and then gets out of the way.</p>
+<p>Highlights are the heart of reading notes: mark the sentences worth keeping, add a note, and send only those to Org.</p>
+<h2>Why rotation matters</h2>
+<p>Most people have three or four capture templates they use every day. Rotating through them with one key is faster than opening a dropdown.</p>
+<p>The page itself may have its own shortcuts, so the clipper only listens while its menu is open or the highlighter is on.</p>
+<label>Search this page <input id="pageSearch" type="text" placeholder="type here"></label>
+</article>
+<script>
+  window.pageKeys = [];
+  document.addEventListener('keydown', e => window.pageKeys.push(e.key));
+</script>
+</body></html>

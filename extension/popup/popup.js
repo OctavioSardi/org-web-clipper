@@ -30,6 +30,7 @@ function getOptions() {
   const o = { include_content: (document.querySelector('input[name=content]:checked') || {}).value || 'full',
               highlight_style: $('o_highlight_style').value };
   for (const k of BOOL_OPTS) o[k] = $('o_' + k).checked;
+  if (settings && oclIsLocal(settings)) o.save_images = false;   // a Server-mode feature
   return o;
 }
 
@@ -38,6 +39,7 @@ function setOptions(o) {
   if (c) c.checked = true;
   $('o_highlight_style').value = o.highlight_style || 'quote';
   for (const k of BOOL_OPTS) $('o_' + k).checked = !!o[k];
+  if (settings && oclIsLocal(settings)) $('o_save_images').checked = false;
   markChanged();
 }
 
@@ -80,7 +82,8 @@ async function onDestType() {
   $('destFields').hidden = type === 'template';
   $('destFileOpts').hidden = type !== 'file';
   if (type === 'template') return;
-  $('destPath').placeholder = type === 'file' ? '~/org/notes.org (existing or new)' : '~/org/clips/';
+  $('destPath').placeholder = oclIsLocal(settings) ? (type === 'file' ? 'notes.org (in your folder; existing or new)' : 'clips (a subfolder; empty = the folder)')
+    : type === 'file' ? '~/org/notes.org (existing or new)' : '~/org/clips/';
   const d = await loadDestinations();
   const list = $('destList'); list.innerHTML = '';
   for (const p of (type === 'file' ? d.files : d.dirs) || []) {
@@ -88,8 +91,9 @@ async function onDestType() {
   }
   const td = tplDest();
   if (!$('destPath').value && td.type === type) $('destPath').value = td.path || '';
-  if (!$('destPath').value && type === 'directory' && d.roots && d.roots[0]) $('destPath').value = d.roots[0] + 'clips/';
+  if (!$('destPath').value && type === 'directory' && d.roots && d.roots[0] && !d.local) $('destPath').value = d.roots[0] + 'clips/';
   if (d.error) msg('Could not list Org files: ' + d.error, 'err');
+  else if (d.local) $('destDefault').textContent = d.writer === 'folder' ? `Paths are inside “${d.folder}”` : `Downloads: everything becomes its own file in Downloads/${d.downloadsDir}/`;
   else if (d.roots && d.roots.length) $('destDefault').textContent = 'Allowed roots: ' + d.roots.join(', ');
 }
 
@@ -117,9 +121,9 @@ function chooseTemplate(data) {
   if (draft && keys.has(draft.template)) return { key: draft.template, why: 'Restored from your unsent draft' };
   if (activeKey && keys.has(activeKey)) return { key: activeKey, why: 'Active template for this tab (leader t / T)' };
   const m = page && oclMatchTemplate(page.url, settings.siteRules, tpls);
-  if (m) return { key: m.key, why: `Auto: ${m.source === 'rule' ? 'site rule' : 'Emacs :sites'} “${m.pattern}”` };
+  if (m) return { key: m.key, why: `Auto: ${m.source === 'rule' ? 'site rule' : tplData && tplData.local ? 'template sites' : 'Emacs :sites'} “${m.pattern}”` };
   if (keys.has(settings.lastTemplate)) return { key: settings.lastTemplate, why: 'Last used template' };
-  if (keys.has(data.default)) return { key: data.default, why: 'Emacs default (org-clipper-default-template)' };
+  if (keys.has(data.default)) return { key: data.default, why: data.local ? 'Default template (Options → Local templates)' : 'Emacs default (org-clipper-default-template)' };
   return { key: tpls[0].key, why: '' };
 }
 
@@ -205,6 +209,13 @@ function setConn(state, text) {
 }
 
 function describeState(data) {
+  if (data && data.local) {
+    $('reconnect').hidden = !(data.writer === 'folder' && data.permission !== 'granted');
+    if (data.writer === 'folder') return data.permission === 'granted' ? ['ok', `Local · writing to the folder “${data.folder}”`]
+      : ['busy', `Local · the folder “${data.folder}” needs reconnecting (browsers ask again after a restart). Clips wait in the queue until then.`];
+    return ['ok', `Local · clips are downloaded to Downloads/${data.downloadsDir || 'org-clips'}/`];
+  }
+  $('reconnect').hidden = true;
   const age = data && data.age ? ` (${Math.round(data.age / 60000)} min old)` : '';
   switch (data && data.state) {
     case 'busy': return ['busy', `Emacs is busy: a prompt is probably waiting in its minibuffer. Answer it (or C-g) there. Showing the saved list${age}.`];
@@ -224,7 +235,7 @@ function scheduleRetry() {
 async function loadTemplates(force) {
   if (loading) return loading;
   loading = (async () => {
-    if (!tpls.length) setConn('loading', 'Asking Emacs for templates…');
+    if (!tpls.length) setConn('loading', oclIsLocal(settings) ? 'Loading templates…' : 'Asking Emacs for templates…');
     const data = await send({ type: 'templates', force, timeoutMs: 6000 });
     const [state, text] = describeState(data);
     setConn(state, text);
@@ -237,7 +248,7 @@ async function loadTemplates(force) {
 
 // instant first paint from the last good list
 async function renderCachedTemplates() {
-  const c = (await chrome.storage.local.get('templates')).templates;
+  const c = await oclCacheGet('templates');
   if (c && c.data && (c.data.templates || []).length) renderTemplates({ ...c.data, stale: true });
 }
 
@@ -398,9 +409,10 @@ async function doClip() {
       msg(res.error, 'warn');
       await chrome.storage.local.remove('draft:' + tabId);
       renderQueue();
+      if (oclIsLocal(settings)) loadTemplates(true);   // shows "Reconnect folder" when that is why
     } else if (res.ok) {
       msg((res.notice ? res.notice + '. ' : '') + (res.interactive ? 'Opened in Emacs — finish with C-c C-c there.' :
-        `Clipped → ${res.file || 'Emacs'}${res.heading ? ' · ' + res.heading : ''}${res.duplicate ? ' (already filed)' : ''}${oclImagesText(res.images) ? '. ' + oclImagesText(res.images) : ''}`), 'ok');
+        `Clipped → ${res.file || oclTargetName(settings)}${res.heading ? ' · ' + res.heading : ''}${res.duplicate ? ' (already filed)' : ''}${oclImagesText(res.images) ? '. ' + oclImagesText(res.images) : ''}`), 'ok');
       await chrome.storage.local.remove('draft:' + tabId);
       destCache = null;
     } else {
@@ -420,6 +432,11 @@ async function doPreview() {
   if (!built || !built.ok) { pre.textContent = 'Error: ' + ((built && built.error) || 'could not build the clip'); return; }
   const res = await send({ type: 'convert', clip: built.clip });
   if (!res.ok) { pre.textContent = 'Error: ' + res.error; return; }
+  if (res.local && (res.entry || res.entry_error)) {   // Local mode: the exact entry that will be written
+    pre.textContent = [built.clip.notice && '# ' + built.clip.notice, res.target && '# → ' + res.target,
+      res.entry_error ? '# ' + res.entry_error : res.entry].filter(Boolean).join('\n').slice(0, 20000);
+    return;
+  }
   const p = res.payload;
   const parts = [];
   if (built.clip.notice) parts.push('# ' + built.clip.notice);
@@ -470,6 +487,21 @@ async function cycleTheme() {
   $('themeBtn').title = 'Mode: ' + next + ' (' + OclTheme.find(settings, (ov.themeId || settings.themeId)).name + ')';
 }
 
+// Local mode: no image saving (server-only), neutral wording, a Reconnect button for the folder
+function localUi() {
+  const local = oclIsLocal(settings);
+  document.body.classList.toggle('mode-local', local);
+  const si = $('o_save_images');
+  const lbl = si.closest('label');
+  si.disabled = local;
+  if (local) si.checked = false;
+  lbl.title = local ? 'Server mode only: in Local mode images stay web links' : lbl.dataset.title || lbl.title;
+  if (!lbl.dataset.title && !local) lbl.dataset.title = lbl.title;
+  $('saveImagesNote').hidden = !local;
+  $('refresh').title = local ? 'Reload templates (r)' : 'Reload templates from Emacs (r)';
+  $('retry').title = local ? 'Check again (r)' : 'Ask Emacs again (r)';
+}
+
 async function init() {
   settings = await oclSettings();
   await oclApplyTheme(settings, 'popup');
@@ -499,6 +531,7 @@ async function init() {
     $('title').value = draft && draft.title ? draft.title : page.title;
     $('note').value = draft ? draft.note : '';
   }
+  localUi();
   await renderCachedTemplates();   // instant, from the last good list
   await loadTemplates(true);       // then ask Emacs (short timeout, retries with backoff)
   draft = null;
@@ -510,6 +543,8 @@ async function init() {
 $('template').addEventListener('change', () => onTemplate(false));
 $('refresh').onclick = () => { destCache = null; retryN = 0; loadTemplates(true); };
 $('retry').onclick = () => { retryN = 0; loadTemplates(true); };
+// the permission prompt needs a page that stays open (a popup may close), so it happens in a tab
+$('reconnect').onclick = () => { chrome.tabs.create({ url: chrome.runtime.getURL('onboarding/onboarding.html?reconnect=1') }); window.close(); };
 $('helpBtn').onclick = () => { $('keyHelp').hidden = !$('keyHelp').hidden; };
 $('openOptions').onclick = () => chrome.runtime.openOptionsPage();
 $('themeBtn').onclick = cycleTheme;

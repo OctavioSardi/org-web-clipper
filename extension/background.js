@@ -2,6 +2,7 @@
 // Chrome loads common.js here; Firefox lists it before this file in background.scripts.
 if (typeof OCL_DEFAULTS === 'undefined' && typeof importScripts === 'function') importScripts('common.js');
 if (typeof oclQueueBoot === 'undefined' && typeof importScripts === 'function') importScripts('queue.js');
+if (typeof oclLocalFetch === 'undefined' && typeof importScripts === 'function') importScripts('org-convert.js', 'local-templates.js', 'local.js');
 
 const RESTRICTED = /^(chrome|edge|about|chrome-extension|moz-extension|view-source|devtools):/;
 
@@ -109,7 +110,7 @@ function buildClip(page, { template, title, tags, note, options, destination, in
 // blocked Emacs never empties the template list. `state`: ok | busy | offline | error.
 let templatesInflight = null;
 async function templates(force, timeoutMs = 6000) {
-  const cached = (await chrome.storage.local.get('templates')).templates;
+  const cached = await oclCacheGet('templates');
   if (cached && !force && Date.now() - cached.at < 30000 && cached.data.state === 'ok') return { ...cached.data, age: Date.now() - cached.at };
   if (!templatesInflight) {
     templatesInflight = oclFetch('/templates', { timeoutMs }).finally(() => { templatesInflight = null; });
@@ -118,7 +119,7 @@ async function templates(force, timeoutMs = 6000) {
   if (data.ok && (data.templates || []).length) {
     const state = data.cached ? (data.emacs_state === 'busy' ? 'busy' : 'stale') : 'ok';
     const out = { ...data, state };
-    if (!data.cached) await chrome.storage.local.set({ templates: { at: Date.now(), data: out } });
+    if (!data.cached) await oclCacheSet('templates', out);
     return out;
   }
   const state = data.emacs_state === 'busy' ? 'busy' : data.error === 'Server timed out' ? 'stale'
@@ -135,7 +136,7 @@ async function templates(force, timeoutMs = 6000) {
 //   -> {ok:false, queued:true, count, text, error}   waiting in the queue
 //   -> {ok:false, error, status}                refused / not queued
 async function templateInfo(key) {
-  const c = (await chrome.storage.local.get('templates')).templates;
+  const c = await oclCacheGet('templates');
   return ((c && c.data && c.data.templates) || []).find(t => t.key === key) || null;
 }
 
@@ -175,8 +176,8 @@ async function clip(clipBody) {
   const note = [added.slimmed ? `the ${added.slimmed} was too big to keep: only title, link, note and highlights are queued` : '',
                 added.dropped.length ? `${added.dropped.length} oldest queued clip${added.dropped.length > 1 ? 's were' : ' was'} dropped to make room` : ''].filter(Boolean).join('; ');
   return { ok: false, queued: true, id: body.clip_id, count: n, lastError: why, slimmed: added.slimmed, dropped: added.dropped.length,
-    text: `Queued (${n} waiting): will retry when Emacs is reachable.${note ? ' Note: ' + note + '.' : ''}`,
-    error: `Saved to the queue (${n} waiting), it will be filed when Emacs is reachable. ${why}${note ? ' (' + note + ')' : ''}` };
+    text: `Queued (${n} waiting): will retry when ${oclTargetName(s)} is reachable.${note ? ' Note: ' + note + '.' : ''}`,
+    error: `Saved to the queue (${n} waiting), it will be filed when ${oclTargetName(s)} is reachable. ${why}${note ? ' (' + note + ')' : ''}` };
 }
 
 // clips the queue filed later, with nobody waiting for the answer
@@ -229,15 +230,15 @@ async function pageForFieldDefaults(tab, tpl) {
 
 let tagsInflight = null;
 async function tagSuggestions(force, timeoutMs = 4000) {
-  const cached = (await chrome.storage.local.get('tagSuggestions')).tagSuggestions;
+  const cached = await oclCacheGet('tagSuggestions');
   if (cached && !force && Date.now() - cached.at < 60000) return { ...cached.data, age: Date.now() - cached.at };
   if (!tagsInflight) {
     tagsInflight = oclFetch('/tags', { timeoutMs }).finally(() => { tagsInflight = null; });
   }
   const data = await tagsInflight;
   if (data && data.ok && Array.isArray(data.tags)) {
-    const out = { ok: true, tags: data.tags.map(String).filter(Boolean), cached: !!data.cached, stale: !!data.stale, state: data.cached ? (data.emacs_state === 'busy' ? 'busy' : 'stale') : 'ok' };
-    if (!data.cached) await chrome.storage.local.set({ tagSuggestions: { at: Date.now(), data: out } });
+    const out = { ok: true, local: !!data.local, tags: data.tags.map(String).filter(Boolean), cached: !!data.cached, stale: !!data.stale, state: data.cached ? (data.emacs_state === 'busy' ? 'busy' : 'stale') : 'ok' };
+    if (!data.cached) await oclCacheSet('tagSuggestions', out);
     return out;
   }
   if (cached) return { ...cached.data, ok: true, stale: true, state: (data && data.emacs_state) === 'busy' ? 'busy' : 'offline', warning: data && data.error };
@@ -447,7 +448,7 @@ chrome.commands.onCommand.addListener(async (command) => {
   if (command === 'highlight_selection') chrome.tabs.sendMessage(tab.id, { type: 'ocl:highlightSelection' }).catch(() => {});
 });
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: 'ocl-page', title: 'Clip page to Org', contexts: ['page', 'link', 'image'] });
     chrome.contextMenus.create({ id: 'ocl-selection', title: 'Clip selection to Org', contexts: ['selection'] });
@@ -456,8 +457,21 @@ chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.create({ id: 'ocl-bookmark', title: 'Bookmark page to Org', contexts: ['page'] });
     chrome.contextMenus.create({ id: 'ocl-reader', title: 'Reader view on/off', contexts: ['page'] });
   });
-  oclSettings().then(s => { if (!s.token) chrome.runtime.openOptionsPage(); });
+  oclOnInstalled(details).catch(() => {});
 });
+
+// 0.9: a new install starts with the first-run page (Local or Server); an update keeps a
+// configured receiver in Server mode (oclMode also reads a pre-0.9 token as Server)
+async function oclOnInstalled(details) {
+  const onboarding = () => chrome.tabs.create({ url: chrome.runtime.getURL('onboarding/onboarding.html') });
+  const got = (await chrome.storage.local.get('settings')).settings;
+  if (details && details.reason === 'install') { if (!got || !got.mode) onboarding(); return; }
+  if (details && details.reason === 'update' && got && !got.mode) {
+    const cached = (await chrome.storage.local.get('templates')).templates;
+    if (got.token || cached) await oclSaveSettings({ mode: 'server' });
+    else onboarding();
+  }
+}
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!tab || RESTRICTED.test(tab.url || '')) return;
@@ -501,6 +515,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'health': return oclFetch(msg.deep ? '/health?deep=1' : '/health', { timeoutMs: 5000 });
       case 'tags': return tagSuggestions(!!msg.force, msg.timeoutMs);
       case 'getTabTags': return { ok: true, tags: await getTabTags(msg.tabId) };
+      case 'local:state': return { ok: true, mode: oclMode(await oclSettings()), ...(await oclLocalState()) };
       default: return { ok: false, error: 'unknown message' };
     }
   })().then(reply, e => reply({ ok: false, error: e.message }));

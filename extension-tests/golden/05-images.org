@@ -1,0 +1,11 @@
+[[https://example.com/a.png]]
+
+#+caption: Caption text
+[[https://example.com/b.jpg]]
+
+Inline [[https://example.com/post/c.gif]] image and
+[[https://x.org][ [[https://x.org/i.png]] ]]
+
+[[https://lazy.example/l.png]]
+
+[[https://e.com/l.png]]

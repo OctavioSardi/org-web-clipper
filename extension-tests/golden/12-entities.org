@@ -1,0 +1,9 @@
+&amp; <b> "q" 's --- --- --- © &unknown; & bare   x
+
+Tabs and newlines collapse
+
+after comment
+
+a < b and c > d
+
+ pilcrow and anchor

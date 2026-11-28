@@ -24,7 +24,7 @@
   <div class="field">
     <span class="lbl">Template</span>
     <div class="row"><select id="template" aria-label="Template (t / T rotate, / focus)"><option value="">⟳ Waiting for Emacs…</option></select><button id="refresh" class="icon" title="Reload templates from Emacs (r)">⟳</button></div>
-    <div class="row conn" id="conn" hidden role="status" aria-live="polite"><span class="dot" id="connDot"></span><span id="connText"></span><span class="grow"></span><button id="retry" class="link" title="Ask Emacs again (r)">Retry</button></div>
+    <div class="row conn" id="conn" hidden role="status" aria-live="polite"><span class="dot" id="connDot"></span><span id="connText"></span><span class="grow"></span><button id="reconnect" class="link" hidden title="Allow access to your clips folder again">Reconnect folder</button><button id="retry" class="link" title="Ask Emacs again (r)">Retry</button></div>
     <div class="row why"><small id="autoWhy"></small><span class="grow"></span><button id="pinSite" class="link" title="Always preselect this template on this site">pin to site</button></div>
     <small id="tplDesc"></small>
   </div>
@@ -46,7 +46,7 @@
       <label class="chk" data-opt="include_colors"><input type="checkbox" id="o_include_colors"> Colours</label>
       <label class="chk" data-opt="color_as_tags"><input type="checkbox" id="o_color_as_tags"> Colours as tags</label>
       <label class="chk" data-opt="reader_tag" title="Tag the clip :reader: so org-reader.el opens it in reading mode"><input type="checkbox" id="o_reader_tag"> Reader tag</label>
-      <label class="chk" data-opt="save_images" title="Download the article's images next to the clip (org-attach or an attachments/ folder) and link them locally; images that fail keep their web link"><input type="checkbox" id="o_save_images"> Save images</label>
+      <label class="chk" data-opt="save_images" title="Download the article's images next to the clip (org-attach or an attachments/ folder) and link them locally; images that fail keep their web link"><input type="checkbox" id="o_save_images"> Save images <small id="saveImagesNote" class="muted" hidden>(Server mode)</small></label>
       <label class="sel" title="How highlights are marked inside the clipped page: Org = [[hl:colour][…]] links that org-reader.el paints">Marks
         <select id="hlMarks"><option value="org">Org hl: links</option><option value="bold">Bold</option><option value="off">None</option></select></label>
       <label class="sel" data-opt="highlight_style">Style

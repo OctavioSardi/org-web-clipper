@@ -1,0 +1,31 @@
+<article><header><h1>On Writing Plain Text Notes</h1><p class="byline">By A. Writer · <time>March 3, 2026</time></p></header>
+<p>Plain text has outlived every word processor format of the last forty years. A file written in 1985 opens today in any editor, on any machine, without a converter, a subscription or a cloud account. That is the whole argument, and most of what follows is a footnote to it.<sup><a href="#fn1" id="r1">1</a></sup></p>
+<h2 id="why">Why outlines</h2>
+<p>An outline is a tree. Headings nest; text hangs off the headings; and a good outliner lets you fold, move and refile whole subtrees with a keystroke. Org mode adds <em>TODO keywords</em>, <strong>tags</strong>, timestamps, properties, tables that recalculate, and source blocks you can run — see <a href="https://orgmode.org/manual/Working-with-Source-Code.html">Working with Source Code</a>.</p>
+<figure><picture><source srcset="/img/tree.webp"><img src="/img/tree.png" alt="A tree of headings" width="600"></picture><figcaption>Figure 1. A file is a tree of headings.</figcaption></figure>
+<h3>What to keep</h3>
+<ul>
+<li><p><strong>Links</strong> to where the idea came from, so you can go back.</p></li>
+<li><p>The <em>quote</em> itself, verbatim, in a quote block:</p>
+<blockquote><p>The palest ink is better than the best memory.</p></blockquote></li>
+<li><p>Your own note, clearly marked as yours.</p></li>
+</ul>
+<h3>What to drop</h3>
+<ol><li>Navigation, ads, share buttons.</li><li>Comment sections (usually).</li><li>Tracking parameters in links: <code>?utm_source=…</code></li></ol>
+<div class="callout"><p><b>Tip:</b> clip the selection, not the page, when only one paragraph matters.</p></div>
+<h2>A small example</h2>
+<pre><code class="language-elisp">(setq org-capture-templates
+      '(("w" "Web clip" entry (file+olp+datetree "~/org/clips.org")
+         "* %:description\n%:link\n%i")))
+</code></pre>
+<p>And the same data as a table:</p>
+<table><thead><tr><th>Template</th><th>Target</th><th>Content</th></tr></thead>
+<tbody><tr><td>Article</td><td>own file</td><td>full</td></tr>
+<tr><td>Bookmark</td><td><code>bookmarks.org</code></td><td>none</td></tr>
+<tr><td>Reading notes</td><td>reading.org</td><td>highlights</td></tr></tbody></table>
+<h2>Closing</h2>
+<p>Write it down, in a format you will still be able to read. Everything else — sync, search, the app of the year — is replaceable.<br>Thanks for reading.</p>
+<hr>
+<section class="footnotes"><ol><li id="fn1"><p>Some formats did survive: <abbr title="Rich Text Format">RTF</abbr> mostly does. <a href="#r1">↩︎</a></p></li></ol></section>
+<aside class="share"><a href="https://twitter.com/share">Share</a></aside>
+</article>

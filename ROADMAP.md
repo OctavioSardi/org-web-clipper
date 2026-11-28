@@ -2,7 +2,7 @@
 
 Designs for the next features, written against **v0.4.1** (`8aeda59`). This is
 not a schedule: nothing below is implemented until a version is started.
-**All four are done**: 0.5.0 (offline queue), 0.5.1 (per-clip tags), 0.6.0 (template fields) and 0.7.0 (images saved locally), see [CHANGELOG.md](CHANGELOG.md). A fifth, unplanned item came after: **0.8.0 deep theme customization** (see the note at the end of this file). The sections below are the original designs, each with a note on what changed when it was built.
+**All four are done**: 0.5.0 (offline queue), 0.5.1 (per-clip tags), 0.6.0 (template fields) and 0.7.0 (images saved locally), see [CHANGELOG.md](CHANGELOG.md). A fifth, unplanned item came after: **0.8.0 deep theme customization**, and a sixth: **0.9.0 local-first** (no server needed; both at the end of this file). The sections below are the original designs, each with a note on what changed when it was built.
 
 Today a clip is: the extension builds a JSON payload (template, title, tags,
 note, options, destination, HTML) → `POST /clip` on `org-clipper-server` →
@@ -668,3 +668,75 @@ into CSS custom properties for every surface; Options → Appearance has the pic
 custom theme editor with a WCAG contrast checker, sanitized CSS and JSON import / export. What was built, the format and the
 rules are in the README ("Themes and appearance"). Ideas not done: theme the reader's article font, share themes through a
 URL, follow the time of day, an Emacs-side live sync of faces.
+
+---
+
+## 6. Local-first: no server needed (v0.9.0)
+
+> **Shipped in 0.9.0.** This section is the original design; what was built is in
+> [CHANGELOG.md](CHANGELOG.md) and the README ([Quick start](README.md#quick-start-local-mode-no-emacs-needed),
+> [Local mode](README.md#local-mode)). Changes while building it:
+> * The popup preview shows the exact entry and target file.
+> * Templates have *Blank lines around* (org-capture's `:empty-lines`). It was added after
+>   `scripts/parity-local.py` showed the only differences from Emacs were blank lines.
+> * The queue has a `flush` action: reconnecting the folder files what is waiting at once, without waiting for
+>   the backoff.
+> * Downloads use a `text/x-org` type, because with `text/plain` Chrome renamed the files to `.txt`.
+
+Asked for after 0.8.0: "Can we make it work without a server as well? Local approach first and foremost, and the server
+as a more advanced feature. Not everyone will have Emacs in a VPS." Plus: Vivaldi on Android runs Chromium extensions
+and can pin them to the toolbar, so the phone story should be Vivaldi + local mode.
+
+### Goal / user story
+
+* Install the extension, pick a folder (or accept "Downloads/org-clips"), clip. No Python, no pandoc, no Emacs, no token.
+* The receiver + Emacs path stays, unchanged, as **Server mode** (Advanced): org-capture templates, local images,
+  `org-clipper-allowed-roots`, the Doom/Emacs integration.
+* Existing users who have a receiver configured keep Server mode after the update; new installs start in Local mode
+  through a first-run page that offers both.
+
+### Design
+
+* **Mode switch** (`settings.mode`: `local` | `server`). `oclFetch` (common.js) is the one place the extension talks to
+  the receiver (`/templates`, `/clip`, `/convert`, `/tags`, `/destinations`, `/health`). In Local mode it answers
+  those same paths from a local backend (`extension/local.js`) with the same JSON shapes, so the popup, leader, phone
+  toolbar, reader view, offline queue, tags and fields work in both modes without a second code path.
+* **HTML → Org in JavaScript** (`extension/org-convert.js`, no dependencies, runs in the service worker, pages and
+  node): a port of the receiver's cleaner, a small HTML tree builder, a pandoc-like Org writer (headings, lists,
+  links, emphasis, code / src blocks, quotes, tables, images as links, definition lists, `[[hl:colour][…]]` marks with
+  `[fn:: note]`) with pandoc's 80-column greedy wrapping, and a port of `tidy_org`. Golden tests run the real
+  receiver (pandoc 3.1) on HTML fixtures and compare.
+* **Local templates** (`extension/local-templates.js`): a port of the Elisp field engine. Template text uses the same
+  `%(org-clipper :field …)` syntax as Server-mode templates, parsed as data (a keyword, strings, numbers): there is no
+  Lisp evaluation, and anything else is printed back as an error marker. Fields, tags, properties, highlight styles,
+  `:section`, `:if`, `:var`, `complete-template` (Content / Highlights appended when the text does not print them).
+  Four built-in templates (article in its own file, bookmark, reading notes, a date tree journal) that can be edited,
+  duplicated, exported / imported as JSON, or imported once from a receiver's `/templates`.
+* **Writing files**
+  * Chromium with the File System Access API (desktop, and Android Chromium 132+): pick a folder once
+    (`showDirectoryPicker`), the handle lives in IndexedDB; a template writes either a standalone file per clip or
+    appends under a heading of a file in that folder (`headline`, `olp`, `datetree`). The browser forgets the grant
+    when it restarts (always on Android): clips then wait in the offline queue and the popup shows "Reconnect folder"
+    (one tap, a user gesture is required by the browser).
+  * Everywhere else (Firefox, Firefox for Android, or no folder chosen): `chrome.downloads` into a Downloads
+    subfolder, one file per clip, conflict-safe names. A "file + heading" template becomes a file per clip there,
+    and the result says so.
+* **Server-only**: saving images locally (needs the receiver to download), Emacs-side interactive templates, Elisp in
+  templates. The UI says so in Local mode.
+
+### Edge cases
+
+* Permission lost mid-session → queue, not an error. Folder deleted → the clip stays queued with the error.
+* Appending to a file another program changed: read-modify-write of the whole file at clip time (no cached copy).
+* The same clip retried (queue) → a ledger of filed clip ids answers "already filed", like the receiver's.
+* Big pages: the converter is linear; the queue's size limits still apply.
+
+### Tests to add
+
+Unit tests (parser, writer, tidy, templates, datetree / olp insertion, file names), golden converter tests against
+pandoc, Chromium e2e (a stored OPFS directory stands in for the picked folder; plus the downloads fallback), Firefox
+e2e (downloads), and the existing regression suites in Server mode.
+
+### Rough size
+
+Large: a converter, a template engine, two writers, onboarding, an editor, docs.

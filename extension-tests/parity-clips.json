@@ -1,0 +1,22 @@
+[
+ {"template": "wa", "clip_id": "p1", "url": "https://example.com/posts/plain-text.html", "title": "Plain Text Forever", "site": "Example", "author": "A. Writer",
+  "published": "2026-03-03", "description": "Why plain text outlives formats.", "tags": ["clip", "notes"], "note": "Worth re-reading.\nSecond line.",
+  "mode": "article", "options": {"include_content": "full", "include_highlights": true, "highlight_style": "quote", "reader_tag": "auto", "tags": ["clip"]},
+  "content_html": "<h1>Plain Text Forever</h1><p>Intro with <a href=\"/about\">a link</a> and <code>code</code>.</p><h2>Why</h2><p>An <em>outline</em> is a <strong>tree</strong>.</p><ul><li>one</li><li>two<ul><li>nested</li></ul></li></ul><pre><code class=\"language-python\">print('hi')\n</code></pre><blockquote><p>Quoted.</p></blockquote>",
+  "highlights": [{"id": "h1", "text": "An outline is a tree.", "html": "An <em>outline</em> is a <strong>tree</strong>.", "color": "green", "note": "core idea", "link": "https://example.com/posts/plain-text.html#h1"},
+                 {"id": "h2", "text": "Quoted.", "color": "yellow", "note": "", "link": ""}]},
+ {"template": "wb", "clip_id": "p2", "url": "https://example.org/tool", "title": "A [useful] tool", "site": "Example Org", "description": "Does one thing.",
+  "tags": ["bookmark", "tools"], "note": "", "mode": "bookmark", "options": {"include_content": "none", "include_highlights": false}},
+ {"template": "wb", "clip_id": "p3", "url": "https://example.org/other", "title": "Another bookmark", "tags": ["bookmark"], "note": "with a note", "mode": "bookmark",
+  "options": {"include_content": "none", "include_highlights": false}},
+ {"template": "wk", "clip_id": "p4", "url": "https://example.net/archive", "title": "Archive me", "tags": ["bookmark", "archive"], "mode": "article",
+  "options": {"include_content": "full", "highlight_style": "list", "include_colors": false, "reader_tag": false},
+  "content_html": "<p>First paragraph that is quite long so that it has to wrap at eighty columns when pandoc writes it out as Org text, like real pages do.</p><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>",
+  "highlights": [{"id": "k1", "text": "First paragraph", "color": "blue", "note": "n"}]},
+ {"template": "wn", "clip_id": "p5", "url": "https://example.com/standalone", "title": "Standalone: One File!", "site": "Example", "tags": ["article"], "mode": "article",
+  "options": {"include_content": "full", "reader_tag": true}, "content_html": "<h2>Part</h2><p>Text.</p><h3>Sub</h3><p>More text.</p>",
+  "highlights": [{"id": "n1", "text": "More text.", "color": "purple", "note": "hm"}]},
+ {"template": "wr", "clip_id": "p6", "url": "https://en.wikipedia.org/wiki/Outline", "title": "Outline (list)", "site": "Wikipedia", "tags": ["reading"], "mode": "highlights",
+  "options": {"include_content": "none", "highlight_style": "subheading", "color_as_tags": true},
+  "highlights": [{"id": "r1", "text": "An outline is a list.", "color": "red", "note": "def"}, {"id": "r2", "text": "Hierarchy", "color": "blue", "note": ""}]}
+]

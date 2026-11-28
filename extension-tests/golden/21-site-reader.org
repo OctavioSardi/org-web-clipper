@@ -1,0 +1,72 @@
+[[https://example.com/][Home]][[https://example.com/tech][Tech]][[https://example.com/culture][Culture]][[https://example.com/subscribe][Subscribe
+now!]]
+
+* Reading Slowly on Fast Screens
+By R. Marlowe · 20 November 2026
+
+ADVERTISEMENT
+
+Most of what we read on screens is read /in a hurry/. The page fights for
+attention with banners, related links and a sidebar that never stops moving, and
+the text itself is set in a narrow grey font that nobody would choose for a
+book.
+
+A reader view strips the page back to the article: one column, a comfortable
+measure, a typeface made for long reading. It is the oldest trick in the
+browser, and still the most useful one.
+
+** Measure, contrast and type
+The measure matters more than the font. Lines between sixty and seventy-five
+characters let the eye find the start of the next line without effort; much
+longer lines turn every return sweep into a small search.
+
+Contrast matters too, but not in the way designers usually think. Pure black on
+pure white is harsh for long sessions; a warm dark background with soft
+foreground colours, the kind gruvbox made popular among programmers, is easier
+on tired eyes.
+
+#+begin_quote
+Typography exists to honour content.
+
+#+end_quote
+
+** Highlights that survive the tab
+Highlighting is how slow reading leaves a trace. A highlight says: this sentence
+earned a second look. An annotation says why. Both are worthless if they stay
+locked in the browser.
+
+That is why the clipper sends them to [[https://orgmode.org/][Org mode]]. Each
+highlight keeps its colour, its note and a link back to the exact spot on the
+page, so a reading session turns into notes you can search, refile and link from
+anywhere in Emacs.
+
+Colours work best when they mean something. Yellow for the main claims, green
+for ideas worth stealing, blue for definitions, purple for questions to come
+back to.
+
+- Yellow: main claims
+- Green: ideas worth stealing
+- Blue: definitions
+- Purple: open questions
+
+** Focus and phones
+Focus dimming is a smaller idea with a large effect. When every paragraph except
+the current one fades, the page stops pulling the eye downward and the sentence
+in front of you gets your whole attention.
+
+On a phone, the same tools need bigger targets. A floating button opens the
+reader view, and selecting text brings up a toolbar with the colours, a note
+button and a clip button, each large enough for a thumb.
+
+None of this needs a server in the cloud. The extension talks to a small program
+next to your Emacs, on your laptop or on your own machine, and the clip lands in
+the file your capture template names.
+
+#+begin_example
+(setq org-reader-auto-enable-tags '("reader"))
+#+end_example
+
+The best test of a reading tool is whether you finish more of what you start.
+Everything else, the colours, the fonts, the keys, is in service of that.
+
+ADVERTISEMENT We use cookies. © The Quiet Page

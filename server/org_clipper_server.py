@@ -46,7 +46,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 HERE = Path(__file__).resolve().parent
 DEFAULT_ELISP = (HERE.parent / "emacs" / "org-clipper.el")
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "org-clipper"
@@ -1242,18 +1242,23 @@ class Handler(BaseHTTPRequestHandler):
             _rm_tree(fetched["dir"])
 
     def _clip_locked(self, payload: dict, fetched: dict, origin):
+        def send(status, obj):   # the spooled images are gone before the answer leaves
+            _rm_tree(fetched["dir"])
+            return self._send(status, obj, origin)
+
         if not self.cfg.lock.acquire(timeout=3):
-            return self._send(503, {"ok": False, "emacs_state": "busy",
-                                    "error": "Emacs is still filing the previous clip. " + BUSY_HINT}, origin)
+            return send(503, {"ok": False, "emacs_state": "busy",
+                              "error": "Emacs is still filing the previous clip. " + BUSY_HINT})
         try:  # one capture at a time; fail fast when Emacs is stuck instead of queueing
             if payload["clip_id"]:  # the first attempt may have finished while we waited for the lock
                 hit = self.cfg.ledger.get(payload["clip_id"])
                 if hit:
+                    _rm_tree(fetched["dir"])
                     return self._duplicate(hit, payload["clip_id"], origin)
             state = emacs_ping(self.cfg, self.cfg.ping_timeout)
             if state != "ok":
                 msg = BUSY_HINT if state == "busy" else "Emacs server not reachable (is Emacs running with (server-start)?)"
-                return self._send(503, {"ok": False, "emacs_state": state, "error": msg}, origin)
+                return send(503, {"ok": False, "emacs_state": state, "error": msg})
             res = emacs_call(self.cfg, {"op": "clip", "template": payload["template"], "data": payload},
                              timeout=self.cfg.clip_timeout)
             if payload.get("save_images") and res.get("ok"):
@@ -1262,10 +1267,10 @@ class Handler(BaseHTTPRequestHandler):
             if payload["clip_id"] and res.get("ok") and not res.get("interactive"):
                 self.cfg.ledger.put(payload["clip_id"], res)
         except EmacsError as e:
-            return self._send(503 if e.state == "busy" else 502, {"ok": False, "emacs_state": e.state, "error": str(e)}, origin)
+            return send(503 if e.state == "busy" else 502, {"ok": False, "emacs_state": e.state, "error": str(e)})
         finally:
             self.cfg.lock.release()
-        return self._send(200 if res.get("ok") else 422, res, origin)
+        return send(200 if res.get("ok") else 422, res)
 
 
 def _rm_tree(d) -> None:
