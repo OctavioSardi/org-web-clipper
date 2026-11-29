@@ -12,6 +12,7 @@ const OCL_DEFAULTS = {
   inlineHighlights: false, // legacy (0.3): true = bold marks; see highlightMarks
   highlightMarks: '',     // org | bold | off; '' = from inlineHighlights (org unless it was on)
   lastTemplate: '',
+  readerTemplate: '',     // 0.10: the template last picked in the reader view's capture sheet
   theme: 'auto',          // auto | dark | light: the mode of the theme (0.8: any theme, see theme.js)
   themeId: 'gruvbox',     // a built-in theme id or a key of customThemes
   surfaces: {},           // per-surface overrides: { popup|options|page|reader: { themeId, mode } }
@@ -36,7 +37,7 @@ const OCL_READER_DEFAULTS = {
   lineHeight: 1.65,
   focus: false,           // dim every block except the one being read
   theme: 'auto',          // auto (extension theme) | dark | light
-  fab: 'auto',            // floating reader button: auto (touch screens) | on | off
+  fab: 'auto',            // floating reader button: auto (touch screens, always) | on (everywhere) | off
   toolbar: 'auto',        // touch toolbar on text selection: auto | on | off
 };
 const OCL_READER_KEYMAP_DEFAULTS = {
@@ -603,4 +604,12 @@ async function oclServerFetch(path, { method = 'GET', body, timeoutMs = 60000 } 
   } finally {
     clearTimeout(timer);
   }
+}
+
+
+// 0.10: phones first. Touch = a coarse pointer or a mobile user agent (Firefox / Vivaldi on Android).
+function oclIsAndroid() { return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || ''); }
+function oclIsTouch() {
+  try { if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) return true; } catch (_) { /* no matchMedia (service worker) */ }
+  return typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
 }

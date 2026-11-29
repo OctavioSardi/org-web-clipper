@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.10.0 (2026-11-29)
+
+Mobile first. The toolbar popup is awkward on Firefox for Android, so the phone UI moved onto the page.
+
+* **The floating button is always there on touch devices.** No more `isProbablyReaderable` gate: every page on a
+  phone or tablet gets the 📖 button (Options → Reader view still has *Never*). It is 64 px, sits bottom-right above
+  the system bar (safe-area inset) and **can be dragged** anywhere; the spot is remembered. It still lives under
+  `<html>` with the 0.9.2 keeper, so pages cannot remove it.
+* **Capture controls in reader view.** The top bar (font size, theme, highlighter) gets a 📋 button and, in the
+  corner, the floating button turns into 📋 on a phone. Both open a **capture sheet**: a bottom sheet on phones (a
+  dropdown on desktop) with the **template** picker (the same templates as the popup), **where clips are saved**
+  (`Downloads/org-clips` on Firefox / Android; the folder or Downloads on Chromium with folder access), the highlighter
+  toggle, **Clip page** and (with text selected) **Clip selection**. Large targets (44–52 px), the bar wraps, and the
+  settings panel (Aa) is a bottom sheet on phones too.
+* **Remembered choices.** The last template picked in reader view (`readerTemplate`) is the active template of the next
+  reader view you open; the destination choice is saved as before (`localWriter`).
+* **The toolbar popup on a phone is a small launcher**: it opens reader view on the current page, tells you where
+  clips land, and links to Options. The full form is still one tap away (*Full popup*) and unchanged on desktop.
+* **Android: Downloads, no folder prompt anywhere.** A fresh install on Android starts in Local mode with the
+  Downloads writer; the welcome page and Options never offer a folder picker there and say
+  “Downloads/org-clips (point Syncthing at that folder)”.
+* Removed the now unused `Readability-readerable.js`.
+
 ## 0.9.2 (2026-11-28)
 
 Fixes for 0.9.1: the permission loop, a folder that disappears or is forgotten, and the floating reader button.

@@ -99,7 +99,7 @@ test('clips carry the mark mode and the reader tag', () => {
 
 test('manifest: reader script loads after the highlighter; reader command has no default key', () => {
   const m = JSON.parse(read('manifest.json'));
-  assert.deepEqual(m.content_scripts[0].js, ['theme.js', 'content/color-key.js', 'content/highlighter.js', 'lib/Readability-readerable.js', 'content/reader.js']);
+  assert.deepEqual(m.content_scripts[0].js, ['theme.js', 'content/color-key.js', 'content/highlighter.js', 'content/reader.js']);
   assert.ok(m.commands.toggle_reader && !m.commands.toggle_reader.suggested_key);
   assert.ok(Object.values(m.commands).filter(c => c.suggested_key).length <= 4);
 });
@@ -157,15 +157,20 @@ test('fab on: the floating button is wanted on desktop and on a page that is not
   assert.equal(api._fabWanted(), true);
 });
 
-test('fab auto: no button on desktop; on a phone it follows isProbablyReaderable and rechecks later', async () => {
+test('fab auto (0.10): a touch screen always gets the button, readerable or not; desktop does not', async () => {
+  const phone = loadReader({ fab: 'auto', touch: true, readerable: false });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(phone.window.__orgClipperReader._fabWanted(), true, 'empty, non-article page on a phone: the button is there');
+  assert.equal(phone.__calls(), 0, 'isProbablyReaderable is no longer consulted');
+  const desk = loadReader({ fab: 'auto', touch: false, readerable: true });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(desk.window.__orgClipperReader._fabWanted(), false, 'desktop keeps auto = off');
+});
+
+test('fab auto on a phone mounts the host under <html>', async () => {
   const ctx = loadReader({ fab: 'auto', touch: true, readerable: false });
   await new Promise(r => setTimeout(r, 20));
-  const api = ctx.window.__orgClipperReader;
-  assert.equal(api._fabWanted(), false, 'empty page, auto, phone: hidden');
-  ctx.__readerable = true;
-  assert.equal(api._recheckReaderable(), true, 'after late content, auto mode shows the button');
-  assert.equal(api._fabWanted(), true);
-  assert.ok(ctx.__calls() >= 2, 'isProbablyReaderable is called again on recheck, not cached forever');
+  assert.equal(ctx.document.documentElement.kids.length, 1);
 });
 
 test('fab off is never wanted', async () => {
@@ -196,4 +201,32 @@ test('fab off: the keeper never mounts anything', async () => {
   await new Promise(r => setTimeout(r, 20));
   ctx.window.__orgClipperReader._keepFab();
   assert.equal(ctx.document.documentElement.kids.length, 0);
+});
+
+test('reader.js and common.js agree on the reader defaults', () => {
+  const m = read('content/reader.js').match(/const DEFAULTS = (\{[^}]*\});/);
+  assert.ok(m);
+  const copy = JSON.parse(JSON.stringify(vm.runInNewContext('(' + m[1] + ')')));
+  const common = vm.runInNewContext(read('common.js') + '\n;OCL_READER_DEFAULTS');
+  assert.deepEqual(copy, JSON.parse(JSON.stringify(common)));
+});
+
+test('reader bar (0.10): capture button, capture sheet with template, destination, clip actions, and bottom-sheet CSS for touch', () => {
+  const src = read('content/reader.js');
+  for (const k of ["data-k=cap", "k = 'cap'", "k = 'tpl'", "k = 'dest'", "k = 'destchip'", "k = 'hint'", "k = 'clippage'", "k = 'clipsel'"]) assert.ok(src.includes(k.replace('data-k=', '')) || src.includes(k), k);
+  assert.match(src, /bg\('capture_template'/);
+  assert.match(src, /bg\('capture_writer'/);
+  assert.match(src, /bg\('capture_state'\)/);
+  assert.match(src, /@media \(pointer: coarse\), \(max-width: 600px\)/);
+  assert.match(src, /\.ocl-r-sheet[^{]*\{[^}]*position: fixed;[^}]*bottom: 0/);
+  assert.match(src, /min-width: 44px; height: 44px/);
+  assert.match(src, /\.fab\.big \{ width: 64px; height: 64px/);
+});
+
+test('common helpers: touch and Android detection', () => {
+  const run = (ua, coarse) => JSON.parse(JSON.stringify(vm.runInNewContext(read('common.js') + '\n;[oclIsTouch(), oclIsAndroid()]',
+    { navigator: { userAgent: ua }, matchMedia: () => ({ matches: coarse }), chrome: { storage: { local: {} } }, console })));
+  assert.deepEqual(run('Mozilla/5.0 (Android 15; Mobile; rv:150.0) Gecko/150.0 Firefox/150.0', true), [true, true]);
+  assert.deepEqual(run('Mozilla/5.0 (X11; Linux x86_64) Chrome/130', false), [false, false]);
+  assert.deepEqual(run('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)', false), [true, false]);
 });

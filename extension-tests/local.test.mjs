@@ -343,3 +343,16 @@ test('the browser handing back no handle after a restart is “lost” (the name
   assert.equal((await none.ctx.oclLocalState()).writer, 'downloads');
   assert.equal((await none.ctx.oclLocalState()).issue, '');
 });
+
+test('0.10 Android: never offers a folder picker, whatever the browser claims; Downloads/org-clips is the default', async () => {
+  const { ctx } = setup({ downloads: true });
+  ctx.showDirectoryPicker = () => {};
+  ctx.navigator = { userAgent: 'Mozilla/5.0 (Linux; Android 15) Chrome/130 Mobile' };
+  assert.equal(vm.runInContext('oclLocalCanPickFolder()', ctx), false);
+  ctx.navigator = { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/130' };
+  assert.equal(vm.runInContext('oclLocalCanPickFolder()', ctx), true);
+  assert.match(vm.runInContext('oclLocalDownloadsHint("org-clips")', ctx), /Downloads\/org-clips.*Syncthing/);
+  const st = await ctx.oclLocalState();
+  assert.equal(st.writer, 'downloads');
+  assert.equal(st.downloadsDir, 'org-clips');
+});

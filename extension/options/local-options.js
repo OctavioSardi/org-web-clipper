@@ -47,6 +47,7 @@
     const canPick = oclLocalCanPickFolder();
     $('pickFolder').hidden = !canPick;
     $('noFsaHint').hidden = canPick || !!handle;
+    if (oclIsAndroid()) $('noFsaHint').textContent = 'On Android clips are saved as .org files in Downloads/' + (st.downloadsDir || 'org-clips') + '/ (no folder prompt): point Syncthing at that folder. Pick the template and the destination from the 📋 sheet in reader view.';
     $('folderName').textContent = st.folder || (handle && handle.name) || (canPick ? 'none' : 'not available in this browser');
     const perm = handle ? st.permission : 'none';
     const pill = $('folderState');

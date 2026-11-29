@@ -13,6 +13,13 @@
   <button id="themeBtn" class="icon" title="Theme: auto / dark / light">◐</button>
   <button id="openOptions" class="icon" title="Options">⚙</button>
 </header>
+<section id="mini" hidden>
+  <p id="miniStatus" role="status">Opening reader view…</p>
+  <button id="miniReader" class="primary big">📖 Open reader view</button>
+  <p class="hint" id="miniHint"></p>
+  <p class="hint">In reader view, the 📋 button (bottom right) picks the template and where clips go, then clips the page. The floating button is on every page on this phone.</p>
+  <div class="row"><button id="miniOptions" class="big">⚙ Options</button><button id="miniFull" class="big" title="The full clipping form (made for desktop)">Full popup</button></div>
+</section>
 <div id="readerBar" class="reader-bar">
   <button id="readerBtn" class="ghost" title="Reader view (v)">📖 Reader view</button>
   <label class="chk" title="Show the floating 📖 button on every page, including desktop and pages that do not look like articles"><input type="checkbox" id="fabAlways"> Always show floating 📖</label>

@@ -9,6 +9,11 @@
   const canPick = oclLocalCanPickFolder();
   $('pickWrap').hidden = !canPick;
   $('noPick').hidden = canPick;
+  if (oclIsAndroid()) {
+    // 0.10: Android never asks for a folder: clips are downloaded where Syncthing (or any sync app) can pick them up
+    $('noPick').textContent = 'On Android each clip is saved as its own .org file in Downloads/org-clips/: point Syncthing at that folder. Open any page, tap the floating 📖 button, then 📋 to choose the template and clip.';
+    $('useDownloads').classList.add('primary');
+  }
 
   const finish = async (text) => {
     await chrome.storage.local.remove(['templates', 'tagSuggestions']);
@@ -31,7 +36,7 @@
     }
   };
   $('useDownloads').onclick = async () => {
-    await oclSaveSettings({ mode: 'local', localWriter: canPick ? 'downloads' : 'auto' });
+    await oclSaveSettings({ mode: 'local', localWriter: canPick || oclIsAndroid() ? 'downloads' : 'auto' });
     finish(`Local mode: each clip is downloaded as its own .org file into Downloads/${oclLocalDownloadsDir(await oclSettings())}/. ${canPick ? 'You can still pick a folder later in Options.' : ''}`);
   };
   $('useServer').onclick = async () => {

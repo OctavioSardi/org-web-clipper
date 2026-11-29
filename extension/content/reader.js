@@ -80,7 +80,7 @@ ${R} { display: block !important; position: relative; z-index: 2147483000; min-h
   --accent: #fabd2f; --on-accent: #282828;
   background: var(--bg); color: var(--fg); font-family: var(--ocl-font); font-size: var(--ocl-size); line-height: var(--ocl-lh);
   -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-${R} .ocl-r-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 6px 10px;
+${R} .ocl-r-top { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 10px;
   background: var(--bg); border-bottom: 1px solid var(--bg1); font: 14px/1.2 var(--ocl-font-ui, system-ui, sans-serif);
   transition: transform .2s; }
 ${R} .ocl-r-top.ocl-hide { transform: translateY(-110%); }
@@ -102,6 +102,23 @@ ${R} .ocl-r-panel button.ocl-b { background: var(--bg1); }
 ${R} .ocl-r-panel button.ocl-b.ocl-on { background: var(--accent); color: var(--on-accent); }
 ${R} .ocl-r-panel .ocl-keys { color: var(--dim); font-size: 12px; margin-top: 8px; line-height: 1.5; }
 ${R} .ocl-r-panel kbd { color: var(--accent); font: 600 12px var(--ocl-font-mono, ui-monospace, monospace); }
+${R} .ocl-r-scrim { position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 3; background: rgba(0,0,0,.45); }
+${R} .ocl-r-scrim[hidden] { display: none; }
+${R} .ocl-r-sheet { position: absolute; right: 10px; top: 48px; z-index: 4; width: min(360px, calc(100vw - 20px)); padding: 12px;
+  background: var(--bg0); color: var(--fg); border: 1px solid var(--bg2); border-radius: var(--ocl-radius-lg, 10px); box-shadow: 0 8px 28px rgba(0,0,0,.35);
+  font: 14px/1.3 var(--ocl-font-ui, system-ui, sans-serif); }
+${R} .ocl-r-sheet[hidden], ${R} .ocl-r-sheet [hidden] { display: none !important; }
+${R} .ocl-r-sheet .ocl-lbl { display: block; margin: 8px 0 4px; color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+${R} .ocl-r-sheet select.ocl-sel, ${R} .ocl-r-sheet .ocl-chip { display: block; width: 100%; min-height: 40px; padding: 0 10px; color: var(--fg); background: var(--bg1);
+  border: 1px solid var(--bg2); border-radius: var(--ocl-radius-sm, 6px); font: 15px/1.2 var(--ocl-font-ui, system-ui, sans-serif); }
+${R} .ocl-r-sheet .ocl-chip { display: flex; align-items: center; }
+${R} .ocl-r-sheet .ocl-hint { margin: 6px 0 0; color: var(--dim); font-size: 12.5px; line-height: 1.4; }
+${R} .ocl-r-sheet .ocl-hint.ocl-warn { color: var(--orange); }
+${R} .ocl-r-sheet .ocl-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+${R} .ocl-r-sheet .ocl-acts button.ocl-b { flex: 1 1 120px; background: var(--bg1); border: 1px solid var(--bg2); height: 44px; }
+${R} .ocl-r-sheet .ocl-acts button.ocl-b.ocl-accent { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+${R} .ocl-r-sheet .ocl-acts button.ocl-b.ocl-on { color: var(--accent); border-color: var(--accent); }
+${R} .ocl-r-sheet .ocl-acts button[hidden] { display: none; }
 ${R} article.ocl-r-article { display: block; margin: 0 auto; padding: 28px 20px 0; max-width: calc(var(--ocl-width) * 1ch + 40px); }
 ${R} .ocl-r-head { margin: 0 0 1.6em; padding-bottom: 1em; border-bottom: 1px solid var(--bg1); }
 ${R} .ocl-r-head .ocl-r-kicker { color: var(--dim); font: 13px/1.4 var(--ocl-font-ui, system-ui, sans-serif); text-transform: uppercase; letter-spacing: .05em; }
@@ -151,6 +168,17 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
 @media (max-width: 600px) {
   ${R} article.ocl-r-article { padding: 18px 16px 0; }
   ${R} .ocl-r-top .ocl-wide { display: none; }
+}
+/* phones and tablets: big targets, and the panels become bottom sheets within thumb reach */
+@media (pointer: coarse), (max-width: 600px) {
+  ${R} .ocl-r-top { padding: 6px 8px; gap: 2px; }
+  ${R} button.ocl-b { min-width: 44px; height: 44px; font-size: 16px; }
+  ${R} .ocl-r-panel, ${R} .ocl-r-sheet { position: fixed; left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 78vh; overflow-y: auto;
+    border-radius: 16px 16px 0 0; border-width: 1px 0 0; padding: 14px 14px calc(18px + env(safe-area-inset-bottom, 0px)); }
+  ${R} .ocl-r-panel .ocl-row > span:first-child { width: 72px; }
+  ${R} .ocl-r-panel button.ocl-b { min-width: 48px; height: 48px; }
+  ${R} .ocl-r-sheet select.ocl-sel, ${R} .ocl-r-sheet .ocl-chip { min-height: 48px; font-size: 16px; }
+  ${R} .ocl-r-sheet .ocl-acts button.ocl-b { height: 52px; font-size: 16px; }
 }`;
 
   // ------------------------------------------------------------- extraction
@@ -232,8 +260,11 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     const focusB = btn('◎', 'Focus dimming', () => toggleFocus()); focusB.dataset.k = 'focus';
     const hlB = btn('✎', 'Highlighter', () => toggleHl()); hlB.dataset.k = 'hl';
     top.append(focusB, hlB);
-    top.append(btn('Aa', 'Reader settings', () => { panel.hidden = !panel.hidden; }));
-    top.append(btn('Clip', 'Clip to Org (active template)', () => clip(false), 'ocl-accent'));
+    top.append(btn('Aa', 'Reader settings', () => { const open = panel.hidden; closeOverlays(); panel.hidden = !open; setScrim(); }));
+    const capB = btn('📋', 'Capture options: template and destination', () => toggleSheet()); capB.dataset.k = 'cap';
+    top.append(capB);
+    const clipB = btn('Clip', 'Clip to Org (active template)', () => clip(false), 'ocl-accent'); clipB.dataset.k = 'clip';
+    top.append(clipB);
     top.append(btn('✕', 'Close reader view (Esc)', () => exit()));
     const panel = mk('div', 'ocl-r-panel'); panel.hidden = true;
     const row = (label, ...kids) => { const r = mk('div', 'ocl-row'); r.append(mk('span', '', label), ...kids); return r; };
@@ -248,6 +279,9 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
       row('Focus', ...choice('focus', [[false, 'Off'], [true, 'Dim others']])));
     const kh = mk('div', 'ocl-keys'); kh.dataset.keys = '1';
     panel.append(kh);
+    const scrim = mk('div', 'ocl-r-scrim'); scrim.hidden = true;
+    scrim.addEventListener('click', (e) => { e.preventDefault(); closeOverlays(); });
+    const sh = buildSheet();
     const art = mk('article', 'ocl-r-article');
     const head = mk('header', 'ocl-r-head');
     head.append(mk('div', 'ocl-r-kicker', site));
@@ -261,8 +295,108 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     const a = mk('a', '', location.href); a.href = location.href;
     foot.append('Source: ', a, article.fallback ? ' · (no article found: showing the main content)' : '');
     art.append(head, body, foot);
-    el.append(top, panel, art);
-    return { el, body, top, panel };
+    el.append(top, scrim, panel, sh, art);
+    return { el, body, top, panel, sheet: sh, scrim };
+  }
+
+  // ------------------------------------------------------------- capture sheet (0.10)
+  // template, destination and the clip buttons. A bottom sheet on phones, a dropdown on desktop.
+  // The choices are remembered: the template in settings.readerTemplate, the destination in settings.localWriter.
+  let sheetEl = null, scrimEl = null, cap = null, selAtOpen = false;
+  function buildSheet() {
+    const s = mk('div', 'ocl-r-sheet'); s.hidden = true; s.setAttribute('role', 'dialog'); s.setAttribute('aria-label', 'Capture');
+    const tpl = mk('select', 'ocl-sel'); tpl.dataset.k = 'tpl'; tpl.setAttribute('aria-label', 'Capture template');
+    tpl.addEventListener('change', async () => {
+      const r = await bg('capture_template', tpl.value);
+      if (r && r.ok) { if (cap) cap.active = tpl.value; toastMsg(r.text || 'Template set'); paintSheet(); } else toastMsg((r && r.error) || 'Could not set the template', 'err');
+    });
+    const dest = mk('select', 'ocl-sel'); dest.dataset.k = 'dest'; dest.setAttribute('aria-label', 'Where clips are saved');
+    dest.addEventListener('change', async () => {
+      const r = await bg('capture_writer', dest.value);
+      if (!(r && r.ok)) toastMsg((r && r.error) || 'Could not change the destination', 'err');
+      await refreshCapture();
+    });
+    const chip = mk('div', 'ocl-chip'); chip.dataset.k = 'destchip';
+    const hint = mk('div', 'ocl-hint'); hint.dataset.k = 'hint';
+    const acts = mk('div', 'ocl-acts');
+    const hlB = btn('✎ Highlighter', 'Highlighter on/off', () => toggleHl()); hlB.dataset.k = 'hl';
+    const selB = btn('Clip selection', 'Clip only the selected text', () => { closeOverlays(); clip(true); }); selB.dataset.k = 'clipsel'; selB.hidden = true;
+    const pageB = btn('Clip page', 'Clip the page with this template', () => { closeOverlays(); clip(false); }, 'ocl-accent'); pageB.dataset.k = 'clippage';
+    const closeB = btn('Close reader', 'Close reader view', () => { closeOverlays(); exit(); });
+    acts.append(hlB, selB, pageB, closeB);
+    const l1 = mk('label', 'ocl-lbl', 'Template'), l2 = mk('label', 'ocl-lbl', 'Save to');
+    s.append(l1, tpl, l2, dest, chip, hint, acts);
+    sheetEl = s;
+    return s;
+  }
+  function setScrim() {
+    if (!host) return;
+    const sc = host.querySelector('.ocl-r-scrim');
+    const open = !host.querySelector('.ocl-r-panel').hidden || !sheetEl.hidden;
+    if (sc) sc.hidden = !open;
+    updateFab();
+  }
+  function closeOverlays() {
+    if (!host) return;
+    host.querySelector('.ocl-r-panel').hidden = true;
+    if (sheetEl) sheetEl.hidden = true;
+    setScrim();
+  }
+  function overlaysOpen() { return !!(host && (!host.querySelector('.ocl-r-panel').hidden || (sheetEl && !sheetEl.hidden))); }
+  function toggleSheet() {
+    if (!sheetEl) return;
+    const open = sheetEl.hidden;
+    closeOverlays();
+    if (!open) return;
+    const sel = window.getSelection();
+    selAtOpen = !!(sel && !sel.isCollapsed && sel.toString().trim());
+    sheetEl.hidden = false;
+    paintSheet();
+    setScrim();
+    refreshCapture();
+  }
+  async function refreshCapture() {
+    const r = await bg('capture_state');
+    cap = r && r.ok ? r : { ok: false, error: (r && r.error) || 'no answer', templates: [] };
+    paintSheet();
+  }
+  function destHint(d) {
+    if (!d) return { text: '', warn: false };
+    if (d.kind === 'server') return { text: d.hint, warn: false };
+    if (d.kind === 'folder') {
+      if (d.issue === 'missing') return { text: `The folder “${d.folder}” is gone or not reachable: choose it again in Options. Clips wait in the queue meanwhile.`, warn: true };
+      if (d.issue === 'lost' || d.permission !== 'granted') return { text: `The browser needs a tap to allow “${d.folder}” (Options → Local). Clips wait in the queue until then.`, warn: true };
+      return { text: `Clips are written into “${d.folder}”.`, warn: false };
+    }
+    return { text: d.hint, warn: false };
+  }
+  function paintSheet() {
+    if (!sheetEl) return;
+    const q = (k) => sheetEl.querySelector(`[data-k=${k}]`);
+    const tpl = q('tpl'), dest = q('dest'), chip = q('destchip'), hint = q('hint');
+    const c = cap || { templates: [] };
+    tpl.replaceChildren(...(c.templates || []).map(t => { const o = mk('option', '', t.label); o.value = t.key; return o; }));
+    if (c.active) tpl.value = c.active;
+    tpl.disabled = !(c.templates && c.templates.length);
+    if (!c.ok && c.error) { hint.textContent = c.error; hint.classList.add('ocl-warn'); }
+    const d = c.dest;
+    const opts = [];
+    if (d && d.kind !== 'server') {
+      opts.push(['downloads', `Downloads/${d.downloadsDir || 'org-clips'}`]);
+      if (d.canFolder) opts.push(['auto', `Folder “${d.folder || '…'}”`]);
+    }
+    dest.replaceChildren(...opts.map(([v, l]) => { const o = mk('option', '', l); o.value = v; return o; }));
+    if (d) dest.value = d.kind === 'folder' ? 'auto' : 'downloads';
+    const choice = opts.length > 1;
+    dest.hidden = !choice;
+    chip.hidden = choice;
+    chip.textContent = d ? (d.kind === 'server' ? 'Emacs (server)' : '⬇ Downloads/' + (d.downloadsDir || 'org-clips')) : '…';
+    if (c.ok !== false) { const h = destHint(d); hint.textContent = h.text; hint.classList.toggle('ocl-warn', h.warn); }
+    q('clipsel').hidden = !selAtOpen;
+    const hb = q('hl'); if (hb) hb.classList.toggle('ocl-on', !!(HL() && HL().isOn()));
+    const act = (c.templates || []).find(t => t.key === c.active);
+    const cb = host && host.querySelector('.ocl-r-top [data-k=clip]');
+    if (cb && act) cb.title = `Clip to Org with ${act.label}`;
   }
 
   function step(k, dir) {
@@ -287,7 +421,7 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     host.querySelectorAll('[data-v]').forEach(v => { v.textContent = v.dataset.v === 'lineHeight' ? settings.lineHeight.toFixed(2) : String(settings[v.dataset.v]); });
     host.querySelectorAll('[data-choice]').forEach(b => b.classList.toggle('ocl-on', String(settings[b.dataset.choice]) === b.dataset.value));
     const fb = host.querySelector('[data-k=focus]'); if (fb) fb.classList.toggle('ocl-on', settings.focus);
-    const hb = host.querySelector('[data-k=hl]'); if (hb) hb.classList.toggle('ocl-on', !!(HL() && HL().isOn()));
+    host.querySelectorAll('[data-k=hl]').forEach(hb => hb.classList.toggle('ocl-on', !!(HL() && HL().isOn())));
     const kh = host.querySelector('[data-keys]');
     if (kh) {
       kh.replaceChildren();
@@ -428,6 +562,7 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll, { passive: true });
     updateFab();
+    refreshCapture();      // makes the remembered template this tab's active one
     return true;
   }
 
@@ -438,7 +573,7 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     window.removeEventListener('resize', onScroll);
     if (sheetObserver) { sheetObserver.disconnect(); sheetObserver = null; }
     if (host) host.remove();
-    host = null; bodyEl = null; blocks = []; cur = -1;
+    host = null; bodyEl = null; blocks = []; cur = -1; sheetEl = null; cap = null;
     // highlights made in reader view: anchor them on the page
     if (HL()) HL().setRoot(null);
     for (const [sh, was] of saved.sheets.list) { try { sh.disabled = was; } catch (_) { /* gone */ } }
@@ -473,13 +608,13 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     const hl = HL();
     if (hl && hl.editorOpen && hl.editorOpen()) return;
     let act = null;
-    if (e.key === 'Escape') act = host && !host.querySelector('.ocl-r-panel').hidden ? 'panel' : 'close';
+    if (e.key === 'Escape') act = overlaysOpen() ? 'panel' : 'close';
     else act = Object.keys(keys).find(a => keys[a] === e.key) || (e.key === '=' && keys.bigger === '+' ? 'bigger' : null);
     if (!act) return;
     if (act === 'highlighter' && hl && hl.isOn()) return; // the highlighter's own key handles it
     e.preventDefault(); e.stopImmediatePropagation();
     switch (act) {
-      case 'panel': host.querySelector('.ocl-r-panel').hidden = true; break;
+      case 'panel': closeOverlays(); break;
       case 'close': exit(); break;
       case 'bigger': step('size', 1); break;
       case 'smaller': step('size', -1); break;
@@ -497,19 +632,20 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
 
   // ------------------------------------------------------------- touch UI
   // floating reader button + a bottom toolbar while text is selected
-  let fabHost = null, fab = null, tb = null, qchip = null, readerable = null;
+  let fabHost = null, fab = null, tb = null, qchip = null;
   let queueInfo = { total: 0, failed: 0 };
 
   // custom properties come from OclTheme (paintTouch); the fallbacks are Gruvbox
   const TOUCH_CSS = `
     :host { all: initial; }
     * { box-sizing: border-box; font: 15px/1.2 var(--ocl-font-ui, system-ui, sans-serif); -webkit-tap-highlight-color: transparent; }
-    .fab { position: fixed; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 2147483646; width: 56px; height: 56px;
+    .fab { position: fixed; right: var(--fab-r, 16px); bottom: calc(var(--fab-b, 18px) + env(safe-area-inset-bottom, 0px)); z-index: 2147483646; width: 56px; height: 56px;
       border-radius: 50%; border: 0; background: var(--accent, #fabd2f); color: var(--on-accent, #282828); font-size: 24px; box-shadow: 0 6px 18px rgba(0,0,0,.4);
-      display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
+      display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .fab.big { width: 64px; height: 64px; font-size: 28px; }
     .fab, .tb, .qchip { pointer-events: auto; }
     .fab[hidden], .tb[hidden], .qchip[hidden] { display: none; }
-    .qchip { position: fixed; right: 16px; bottom: calc(18px + 56px + 10px + env(safe-area-inset-bottom, 0px)); z-index: 2147483646;
+    .qchip { position: fixed; right: var(--fab-r, 16px); bottom: calc(var(--fab-b, 18px) + 64px + 10px + env(safe-area-inset-bottom, 0px)); z-index: 2147483646;
       min-width: 44px; min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--accent, #fabd2f); background: var(--bg, #282828); color: var(--accent, #fabd2f);
       font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.4); cursor: pointer; touch-action: manipulation; }
     .qchip.bad { border-color: var(--red, #fb4934); color: var(--red, #fb4934); }
@@ -545,7 +681,14 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     paintTouch();
     fab = document.createElement('button'); fab.className = 'fab'; fab.hidden = true; fab.textContent = '📖';
     fab.title = 'Reader view'; fab.setAttribute('aria-label', 'Reader view');
-    fab.addEventListener('click', (e) => { e.preventDefault(); toggle(); });
+    fab.classList.toggle('big', touch());
+    fab.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (Date.now() - dragEnd < 400) return;      // the end of a drag is not a tap
+      if (on && touch()) toggleSheet(); else toggle();   // in reader view on a phone the button opens the capture sheet
+    });
+    setupFabDrag();
+    loadFabPos();
     qchip = document.createElement('button'); qchip.className = 'qchip'; qchip.hidden = true;
     qchip.setAttribute('aria-label', 'Clips waiting to be filed');
     qchip.addEventListener('click', (e) => { e.preventDefault(); if (HL() && HL().openQueue) HL().openQueue(); });
@@ -571,6 +714,52 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     tb.addEventListener('click', e => e.preventDefault());
     root.append(fab, qchip, tb);
     mountFabHost();
+  }
+  // The button can be dragged anywhere (thumb reach, left-handed use); the spot is remembered per device.
+  let fabPos = null, dragEnd = 0;
+  function applyFabPos() {
+    for (const el of [fab, qchip]) {
+      if (!el) continue;
+      if (fabPos) { el.style.setProperty('--fab-r', fabPos.r + 'px'); el.style.setProperty('--fab-b', fabPos.b + 'px'); }
+      else { el.style.removeProperty('--fab-r'); el.style.removeProperty('--fab-b'); }
+    }
+  }
+  function clampFabPos(r, b) {
+    const de = document.documentElement, size = 64;
+    return { r: Math.round(Math.max(4, Math.min((de.clientWidth || 360) - size - 4, r))), b: Math.round(Math.max(4, Math.min((de.clientHeight || 640) - size - 4, b))) };
+  }
+  function loadFabPos() {
+    try {
+      chrome.storage.local.get('fabPos').then(g => {
+        const v = g && g.fabPos;
+        if (v && Number.isFinite(v.r) && Number.isFinite(v.b)) { fabPos = clampFabPos(v.r, v.b); applyFabPos(); }
+      }).catch(() => {});
+    } catch (_) { /* reloaded */ }
+  }
+  function setupFabDrag() {
+    let d = null;
+    fab.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      const cs = fab.getBoundingClientRect(), de = document.documentElement;
+      d = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, r: de.clientWidth - cs.right, b: de.clientHeight - cs.bottom };
+    });
+    fab.addEventListener('pointermove', (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      const dx = e.clientX - d.x, dy = e.clientY - d.y;
+      if (!d.moved && Math.hypot(dx, dy) < 12) return;
+      if (!d.moved) { d.moved = true; try { fab.setPointerCapture(d.id); } catch (_) { /* ignore */ } }
+      fabPos = clampFabPos(d.r - dx, d.b - dy);
+      applyFabPos();
+    });
+    const end = (e) => {
+      if (!d || e.pointerId !== d.id) return;
+      const moved = d.moved; d = null;
+      if (!moved) return;
+      dragEnd = Date.now();
+      if (fabPos) { try { chrome.storage.local.set({ fabPos }).catch(() => {}); } catch (_) { /* reloaded */ } }
+    };
+    fab.addEventListener('pointerup', end);
+    fab.addEventListener('pointercancel', end);
   }
   // The host lives directly under <html> (not <body>): page scripts that swap or empty the body, body
   // transforms/filters (which break position:fixed) and `body > *` style rules cannot reach it. A few inline
@@ -601,37 +790,12 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     }
   }
 
-  // fab === 'on': every page, desktop included, even when Readability says it is not an article.
-  // fab === 'auto': touch screens, and only if the page looks readerable (re-checked as it loads).
-  function measureReaderable() {
-    try { return typeof isProbablyReaderable === 'function' ? !!isProbablyReaderable(document) : true; } catch (_) { return false; }
-  }
+  // fab === 'on': every page, desktop included. fab === 'auto' (the default): every page on touch screens, whether or
+  // not it looks like an article (0.10: on a phone the button is the way in). fab === 'off': never.
   function fabWanted() {
     if (settings.fab === 'off') return false;
     if (settings.fab === 'on') return true;
-    if (!touch()) return false;
-    if (on) return true;
-    if (readerable === null) readerable = measureReaderable();
-    return !!readerable;
-  }
-  // Auto mode cached the first (often empty) snapshot and never looked again, so late-loading
-  // articles never got the button. Recheck on load, mutations and a couple of delayed passes.
-  let moTimer = 0, mo = null, moUntil = 0;
-  function recheckReaderable() {
-    if (settings.fab !== 'auto' || !touch()) return;
-    const was = readerable;
-    readerable = measureReaderable();
-    if (was !== readerable) updateFab();
-  }
-  function startReaderableWatch() {
-    if (mo || typeof MutationObserver !== 'function') return;
-    moUntil = Date.now() + 15000;
-    mo = new MutationObserver(() => {
-      if (Date.now() > moUntil || readerable) { try { mo.disconnect(); } catch (_) {} mo = null; return; }
-      clearTimeout(moTimer);
-      moTimer = setTimeout(recheckReaderable, 400);
-    });
-    try { mo.observe(document.documentElement || document, { childList: true, subtree: true }); } catch (_) { mo = null; }
+    return touch();
   }
 
   function updateFab() {
@@ -640,10 +804,13 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     if (!want && !fabHost) return;
     ensureTouchUI();
     mountFabHost();
-    fab.hidden = !want || !tb.hidden;
+    const sheetOpen = !!(on && host && overlaysOpen());
+    fab.hidden = !want || !tb.hidden || sheetOpen;
     fab.classList.toggle('on', on);
-    fab.textContent = on ? '✕' : '📖';
-    fab.title = on ? 'Close reader view' : 'Reader view';
+    fab.classList.toggle('big', touch());
+    const capture = on && touch();
+    fab.textContent = capture ? '📋' : on ? '✕' : '📖';
+    fab.title = capture ? 'Capture: template, destination, clip' : on ? 'Close reader view' : 'Reader view';
     fab.setAttribute('aria-label', fab.title);
     placeFab();
   }
@@ -724,8 +891,9 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     },
     _fabWanted: () => fabWanted(),
     _keepFab: () => { keepFab(); return !!(fabHost && fabHost.isConnected); },
-    _readerable: () => readerable,
-    _recheckReaderable: () => { readerable = null; recheckReaderable(); return readerable; },
+    _sheet: () => (sheetEl ? { open: !sheetEl.hidden, templates: [...sheetEl.querySelectorAll('[data-k=tpl] option')].map(o => o.value), template: sheetEl.querySelector('[data-k=tpl]').value,
+      dest: sheetEl.querySelector('[data-k=dest]').hidden ? '' : sheetEl.querySelector('[data-k=dest]').value, destText: sheetEl.querySelector('[data-k=destchip]').textContent,
+      hint: sheetEl.querySelector('[data-k=hint]').textContent } : null),
     _touchRects: () => ({
       fab: fab && !fab.hidden ? fab.getBoundingClientRect().toJSON() : null,
       queueChip: qchip && !qchip.hidden ? { ...qchip.getBoundingClientRect().toJSON(), text: qchip.textContent } : null,
@@ -773,14 +941,8 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
   function bootFab() {
     updateFab();
     readQueue();
-    recheckReaderable();
-    startReaderableWatch();
     startFabKeeper();
-    setTimeout(recheckReaderable, 1000);
-    setTimeout(recheckReaderable, 5000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(bootFab, 300));
   else setTimeout(bootFab, 300);
-  window.addEventListener('load', () => setTimeout(recheckReaderable, 200));
-  window.addEventListener('pageshow', () => setTimeout(recheckReaderable, 200));
 })();

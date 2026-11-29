@@ -1,5 +1,7 @@
 # Roadmap
 
+> **0.10.0 (mobile first, shipped):** floating button on every touch page, capture controls (template, destination, clip) in reader view, a launcher popup on phones, Downloads-only on Android. See [CHANGELOG.md](CHANGELOG.md).
+
 Designs for the next features, written against **v0.4.1** (`8aeda59`). This is
 not a schedule: nothing below is implemented until a version is started.
 **All four are done**: 0.5.0 (offline queue), 0.5.1 (per-clip tags), 0.6.0 (template fields) and 0.7.0 (images saved locally), see [CHANGELOG.md](CHANGELOG.md). A fifth, unplanned item came after: **0.8.0 deep theme customization**, and a sixth: **0.9.0 local-first** (no server needed; both at the end of this file). The sections below are the original designs, each with a note on what changed when it was built.

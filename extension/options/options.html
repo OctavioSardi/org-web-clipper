@@ -207,10 +207,12 @@
 <section id="reader">
   <h2>Reader view</h2>
   <p class="hint">A clean reading view of the article (Readability on a copy of the page). Highlights work in it and
-    show up on the page too; clipping from it clips what you see. Open it with the <b>📖 Reader view</b> button at the top
-    of the popup (<kbd>v</kbd>), the leader key then <kbd>r</kbd>, the context menu, the floating button, or a browser
+    show up on the page too; clipping from it clips what you see. <b>On a phone this is the main way to clip:</b> the floating
+    📖 button is on every page (drag it where your thumb reaches), and in reader view the 📋 button (or the one in the top bar) opens a sheet with the
+    <b>template</b>, <b>where clips are saved</b>, the highlighter and the Clip buttons; both choices are remembered. On desktop, open it with the
+    <b>📖 Reader view</b> button at the top of the popup (<kbd>v</kbd>), the leader key then <kbd>r</kbd>, the context menu, the floating button, or a browser
     shortcut you assign.</p>
-  <label class="chk prominent" title="Show the floating 📖 button on every page, including desktop and pages that do not look like articles"><input type="checkbox" id="fabAlways"> Always show the floating reader button</label>
+  <label class="chk prominent" title="Touch screens always get the floating 📖 button; this also shows it on desktop"><input type="checkbox" id="fabAlways"> Show the floating reader button on desktop too (touch screens always have it)</label>
   <div class="row">
     <label class="sel">Font <select id="r_font"><option value="serif">Serif</option><option value="sans">Sans</option><option value="mono">Mono</option></select></label>
     <label class="sel">Size <input id="r_size" type="number" min="12" max="40" step="1"> px</label>
@@ -222,7 +224,7 @@
     <label class="chk"><input type="checkbox" id="r_focus"> Focus dimming (dim all but the paragraph you read)</label>
   </div>
   <div class="row">
-    <label class="sel">Floating reader button <select id="r_fab"><option value="auto">Touch screens</option><option value="on">Always</option><option value="off">Never</option></select></label>
+    <label class="sel">Floating reader button <select id="r_fab"><option value="auto">Touch screens (every page)</option><option value="on">Always (desktop too)</option><option value="off">Never</option></select></label>
     <label class="sel">Touch toolbar on selection <select id="r_toolbar"><option value="auto">Touch screens</option><option value="on">Always</option><option value="off">Never</option></select></label>
   </div>
   <p class="hint">Keys inside reader view (when not typing; the highlighter keys and the leader keep working):</p>

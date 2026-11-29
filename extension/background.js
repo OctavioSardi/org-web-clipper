@@ -28,7 +28,7 @@ async function ensureReader(tabId) {
     const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => !!window.__orgClipperReader });
     if (r && r.result) return;
   } catch (_) { /* fall through */ }
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['theme.js', 'lib/Readability-readerable.js', 'content/reader.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['theme.js', 'content/reader.js'] });
 }
 
 async function toggleReader(tab, on) {
@@ -336,6 +336,34 @@ async function leader(tab, action, arg) {
       const pinned = await getTabTags(tab.id);
       return { ok: true, templates: list, active: key, state: t.state, error: t.error, text: oclTemplateToast(find(key)), queue: q, tags: pinned };
     }
+    case 'capture_state': {       // the reader view's capture sheet (0.10)
+      if (!list.length) return { ok: false, error: t.error || 'No templates', templates: [] };
+      const s = await oclSettings();
+      let key = (await getActive(tab.id));
+      if (!find(key)) { key = find(s.readerTemplate) ? s.readerTemplate : await activeTemplate(tab, t); await setActive(tab.id, key); }
+      const out = { ok: true, templates: list.map(x => ({ key: x.key, label: x.label || x.key })), active: key, mode: oclMode(s), text: oclTemplateToast(find(key)) };
+      if (oclIsLocal(s)) {
+        const st = await oclLocalState(s);
+        const stored = (await chrome.storage.local.get('local:folderName'))['local:folderName'] || '';
+        const folderOk = !!stored && !oclIsAndroid() && st.fsa;
+        out.dest = { kind: st.writer, folder: st.folder || stored, canFolder: folderOk || st.writer === 'folder', issue: st.issue || '', permission: st.permission,
+          downloadsDir: st.downloadsDir, hint: oclLocalDownloadsHint(st.downloadsDir), android: oclIsAndroid() };
+      } else out.dest = { kind: 'server', folder: '', canFolder: false, issue: '', hint: 'Clips go to Emacs through the receiver.' };
+      return out;
+    }
+    case 'capture_template': {
+      if (!find(arg)) return { ok: false, error: 'Unknown template ' + arg };
+      await setActive(tab.id, arg);
+      await oclSaveSettings({ readerTemplate: arg });
+      return { ok: true, active: arg, text: oclTemplateToast(find(arg)) };
+    }
+    case 'capture_writer': {      // Downloads or the folder; remembered
+      const s = await oclSettings();
+      if (!oclIsLocal(s)) return { ok: false, error: 'The destination is set by Emacs in Server mode' };
+      await oclSaveSettings({ localWriter: arg === 'downloads' ? 'downloads' : 'auto' });
+      const st = await oclLocalState();
+      return { ok: true, kind: st.writer, issue: st.issue || '', permission: st.permission, hint: oclLocalDownloadsHint(st.downloadsDir) };
+    }
     case 'next_template': case 'prev_template': case 'set_template': {
       if (!list.length) return { ok: false, error: t.error || 'No templates from Emacs' };
       const cur = await activeTemplate(tab, t);
@@ -478,7 +506,13 @@ chrome.runtime.onInstalled.addListener((details) => {
 async function oclOnInstalled(details) {
   const onboarding = () => chrome.tabs.create({ url: chrome.runtime.getURL('onboarding/onboarding.html') });
   const got = (await chrome.storage.local.get('settings')).settings;
-  if (details && details.reason === 'install') { if (!got || !got.mode) onboarding(); return; }
+  if (details && details.reason === 'install') {
+    if (!got || !got.mode) {
+      if (oclIsAndroid()) await oclSaveSettings({ mode: 'local', localWriter: 'downloads' });   // 0.10: Android defaults to Downloads, no folder prompt
+      onboarding();
+    }
+    return;
+  }
   if (details && details.reason === 'update' && got && !got.mode) {
     const cached = (await chrome.storage.local.get('templates')).templates;
     if (got.token || cached) await oclSaveSettings({ mode: 'server' });

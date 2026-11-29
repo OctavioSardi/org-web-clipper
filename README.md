@@ -241,7 +241,7 @@ Things to know on Android:
 | Reader view | a clean reading view (in your theme) of the article (Readability on a copy of the page): serif / sans / mono, size, width, line height, dark / light, optional **focus dimming**; highlights and notes work in it and show up on the page; clipping from it clips what you see. See [Reader view](#reader-view) |
 | Highlights in the page text | highlights are marked inside the clipped content as `[[hl:green][text]][fn:: note]`, which [org-reader.el](https://github.com/OctavioSardi/org-reader.el) paints in their colour (or bold, or none: Options / popup) |
 | Reader tag | `:reader-tag` per template (on by default for full-page clips): the clip gets the tag `reader` (a file tag in standalone files) so org-reader.el opens it in reading mode |
-| Phones | floating reader button and a touch toolbar (colours, note, clip; 44 px targets) for Firefox on Android, see [Firefox for Android](#firefox-for-android) |
+| Phones | (0.10) a draggable floating 📖 on every page, a **capture sheet** in reader view (template, where clips go, highlighter, Clip), a touch toolbar on selection (colours, note, clip; 44 px targets) and a one-tap launcher instead of the popup, see [Firefox for Android](#firefox-for-android) |
 
 Every feature designed in [ROADMAP.md](ROADMAP.md) has shipped: the offline queue in 0.5.0, per-clip tags in 0.5.1, template fields in 0.6.0, local images in 0.7.0, themes in 0.8.0 and Local mode (no server) in 0.9.0.
 
@@ -362,10 +362,15 @@ label, which org-reader.el reads back to paint the quote.
 ### Firefox for Android
 
 The Firefox build declares `gecko_android` (Firefox 142+). The phone UI turns
-on by itself on touch screens (Options → Reader view to force or hide it):
+on by itself on touch screens (Options → Reader view to hide it):
 
-* a round **reader button** at the bottom right on pages that look like
-  articles (Readability's `isProbablyReaderable`);
+* (0.10) a round, 64 px **reader button** on **every page**, bottom right; drag it
+  wherever your thumb reaches (the spot is remembered). In reader view it becomes
+  📋: tap it (or 📋 in the top bar) for the **capture sheet**: pick the template,
+  see where clips land (`Downloads/org-clips`, which Syncthing can watch), turn the
+  highlighter on, and **Clip page** / **Clip selection**. The template you pick is
+  remembered. The toolbar button opens a small launcher that starts reader view;
+  there is no folder prompt on Android;
 * selecting text brings up a bottom **touch toolbar**: six colours (tap one to
   highlight), *Note*, *Clip* (clips the selection) and close; every target is
   at least 44 px and the toolbar acts on `pointerdown`, so the selection is
@@ -1171,6 +1176,8 @@ python3 scripts/e2e3_firefox.py /tmp/shots                                      
 PLAYWRIGHT_DIR=… node scripts/e2e9.mjs /tmp/shots     # Chromium, Local mode (0.9): onboarding, OPFS folder, queue + reconnect, downloads, editor, phone
 python3 scripts/e2e9_firefox.py /tmp/shots            # Firefox, Local mode: downloads
 PLAYWRIGHT_DIR=… node scripts/e2e10.mjs /tmp/shots    # Chromium (0.9.2): folder survives a restart, deleted folder, always-on floating button
+PLAYWRIGHT_DIR=… node scripts/e2e11.mjs /tmp/shots    # Chromium (0.10): phone emulation: default floating button, drag, capture sheet, remembered template, launcher popup
+python3 scripts/e2e11_firefox.py /tmp/shots         # Firefox (0.10): capture sheet in reader view, Downloads destination
 python3 scripts/parity-local.py                       # Local mode vs Emacs: the same clips filed both ways must be identical
 python3 scripts/gen-golden.py                         # regenerate extension-tests/golden/*.org with the receiver + pandoc
 PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e4.mjs /tmp/shots  # Chromium: reader view, hl: marks, phone UI (0.4)

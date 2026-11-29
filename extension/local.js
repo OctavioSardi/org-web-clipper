@@ -19,7 +19,7 @@
 // Loaded after common.js, org-convert.js and local-templates.js (service worker, Firefox
 // background, options/onboarding pages).
 var OCL_LOCAL = {
-  VERSION: '0.9.3',
+  VERSION: '0.10.0',
   TEMPLATES: 'local:templates', LEDGER: 'local:ledger', RECENT_TAGS: 'local:recentTags', TAG_CACHE: 'local:tagCache', FOLDER_NAME: 'local:folderName', FOLDER_ISSUE: 'local:folderIssue',
   LEDGER_MAX: 500, DB: 'org-clipper-local', STORE: 'handles', ROOT: 'root',
   SCAN_FILES: 300, SCAN_BYTES: 2 * 1024 * 1024,
@@ -87,9 +87,11 @@ function oclLocalHasFsa() {
   return typeof FileSystemHandle !== 'undefined' && typeof FileSystemHandle.prototype.queryPermission === 'function';
 }
 // in a page: can this browser pick a folder at all?
+// (Android: never offered. Clips go to Downloads/org-clips, which Syncthing can watch; no folder prompt anywhere.)
 function oclLocalCanPickFolder() {
-  return typeof globalThis.showDirectoryPicker === 'function';
+  return typeof globalThis.showDirectoryPicker === 'function' && !(typeof oclIsAndroid === 'function' && oclIsAndroid());
 }
+function oclLocalDownloadsHint(dir) { return `Clips land in Downloads/${dir || 'org-clips'} (point Syncthing at that folder).`; }
 
 async function oclLocalPermission(handle) {
   if (!handle) return 'none';

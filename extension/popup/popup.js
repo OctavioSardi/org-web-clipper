@@ -540,9 +540,34 @@ function localUi() {
   $('retry').title = local ? 'Check again (r)' : 'Ask Emacs again (r)';
 }
 
+// 0.10: on a phone the popup is a small launcher: it opens reader view, where the capture controls live.
+// ?tab= (tests) and ?full=1 keep the full form.
+async function miniInit() {
+  document.body.classList.add('mini');
+  $('mini').hidden = false;
+  tabId = await resolveTab();
+  if (oclIsLocal(settings)) {
+    const st = await oclLocalState(settings);
+    $('miniHint').textContent = st.writer === 'folder' ? `Clips are written into “${st.folder}”.` : oclLocalDownloadsHint(st.downloadsDir);
+  } else $('miniHint').textContent = 'Clips go to Emacs through the receiver (Server mode).';
+  const open = async () => {
+    $('miniStatus').textContent = 'Opening reader view…';
+    const r = await send({ type: 'reader', tabId, on: true });
+    if (r && r.ok) { $('miniStatus').textContent = 'Reader view is on. Use 📋 at the bottom right to clip.'; window.close(); }
+    else $('miniStatus').textContent = ((r && r.error) || 'Reader view is not available on this page') + '. Try an article.';
+  };
+  $('miniReader').onclick = open;
+  $('miniOptions').onclick = () => { chrome.runtime.openOptionsPage(); };
+  $('miniFull').onclick = () => { location.search = '?full=1'; };
+  $('openOptions').onclick = () => chrome.runtime.openOptionsPage();
+  open();
+}
+
 async function init() {
   settings = await oclSettings();
   await oclApplyTheme(settings, 'popup');
+  const qs = new URLSearchParams(location.search);
+  if (oclIsTouch() && !qs.get('tab') && !qs.get('full')) { await miniInit(); return; }
   $('themeBtn').title = 'Mode: ' + ((settings.surfaces && settings.surfaces.popup && settings.surfaces.popup.mode) || settings.theme || 'auto') + ' (' + OclTheme.find(settings, (settings.surfaces && settings.surfaces.popup && settings.surfaces.popup.themeId) || settings.themeId).name + ')';
   $('hlMarks').value = oclHighlightMarks(settings);
   const rk = settings.popupReaderKey;
