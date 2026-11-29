@@ -578,10 +578,43 @@ async function oclFetch(path, opts = {}) {
 }
 
 // the receiver itself (Server mode, and "import templates from the receiver" in Options)
+// 0.10.1: a remote receiver (https://your-vps/org-clipper). Normalised URL + what is wrong with it, if anything.
+function oclServerUrlInfo(raw) {
+  const t = String(raw == null ? '' : raw).trim();
+  if (!t) return { ok: false, url: '', error: 'Enter the server URL, for example https://your-vps/org-clipper' };
+  let u;
+  try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : 'https://' + t); } catch (_) { return { ok: false, url: t, error: 'That is not a URL. Example: https://your-vps/org-clipper' }; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return { ok: false, url: t, error: 'The server URL must start with https:// (or http:// on your own network)' };
+  if (u.username || u.password) return { ok: false, url: t, error: 'Put the token in the Token field, not in the URL' };
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const loopback = host === 'localhost' || host.endsWith('.localhost') || /^127\./.test(host) || host === '::1';
+  const url = (u.origin + u.pathname).replace(/\/+$/, '');
+  const info = { ok: true, url, origin: u.origin, host, https: u.protocol === 'https:', loopback, implied: !/^[a-z][a-z0-9+.-]*:\/\//i.test(t) };
+  if (!info.https && !loopback) info.warning = 'This is plain http: the token and every clip cross the network unencrypted. Use https:// (a reverse proxy with TLS in front of the receiver) unless this is a private network or VPN.';
+  return info;
+}
+// Host access for the receiver's origin. Chrome grants <all_urls> at install; Firefox (MV3, and on Android) lets the user
+// switch host access off, so ask for exactly the receiver's origin. request:true must come from a user gesture (a click).
+async function oclServerAccess(rawUrl, { request = false } = {}) {
+  const info = oclServerUrlInfo(rawUrl);
+  if (!info.ok) return { ok: false, error: info.error, info };
+  if (!(typeof chrome !== 'undefined' && chrome.permissions && chrome.permissions.contains)) return { ok: true, granted: true, info, note: 'no permissions API' };
+  const origins = [info.origin + '/*'];
+  try {
+    if (await chrome.permissions.contains({ origins })) return { ok: true, granted: true, info };
+    if (!request) return { ok: true, granted: false, info };
+    const granted = await chrome.permissions.request({ origins });
+    return { ok: true, granted: !!granted, info, error: granted ? '' : `Access to ${info.origin} was not allowed. Without it the browser cannot send clips there.` };
+  } catch (e) {
+    return { ok: true, granted: false, info, error: 'Could not ask for access to ' + info.origin + ': ' + ((e && e.message) || e) };
+  }
+}
+
 async function oclServerFetch(path, { method = 'GET', body, timeoutMs = 60000 } = {}, settings) {
   const s = settings || await oclSettings();
   if (!s.serverUrl) throw new Error('Set the server URL in the options page');
-  const url = s.serverUrl.replace(/\/+$/, '') + path;
+  const uinfo = oclServerUrlInfo(s.serverUrl);
+  const url = (uinfo.ok ? uinfo.url : s.serverUrl.replace(/\/+$/, '')) + path;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
@@ -600,12 +633,29 @@ async function oclServerFetch(path, { method = 'GET', body, timeoutMs = 60000 } 
     data.status = res.status;
     return data;
   } catch (e) {
-    return { ok: false, error: e.name === 'AbortError' ? 'Server timed out' : `Cannot reach ${url}: ${e.message}` };
+    if (e.name === 'AbortError') return { ok: false, error: 'Server timed out' };
+    let why = '';
+    if (uinfo.ok) {
+      const acc = await oclServerAccess(uinfo.url).catch(() => null);
+      if (acc && acc.ok && !acc.granted) why = ` The browser has not been given access to ${uinfo.origin}: open Options → Server mode and press Save (it asks once).`;
+    }
+    return { ok: false, error: `Cannot reach ${url}: ${e.message}.${why}` };
   } finally {
     clearTimeout(timer);
   }
 }
 
+
+// 0.10.1: "Share to app" (Android share sheet: Bloom and other org apps). The text for navigator.share: the page URL on the
+// first line (Bloom's %shared_url is the first URL in the text, %shared_text the rest), then the clip as Org.
+function oclShareText({ url, title, org } = {}) {
+  const u = String(url == null ? '' : url).trim();
+  const t = String(title == null ? '' : title).replace(/\s+/g, ' ').trim();
+  let body = String(org == null ? '' : org).replace(/\r\n?/g, '\n').trim();
+  if (!body) body = '* ' + (t || u || 'Clip');
+  const text = ((u ? u + '\n' : '') + body).slice(0, 200000);
+  return { title: t || u, text };
+}
 
 // 0.10: phones first. Touch = a coarse pointer or a mobile user agent (Firefox / Vivaldi on Android).
 function oclIsAndroid() { return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || ''); }

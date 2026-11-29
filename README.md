@@ -377,6 +377,25 @@ on by itself on touch screens (Options → Reader view to hide it):
   not lost;
 * in reader view the top bar hides while you scroll down.
 
+**Choosing where clips go on Firefox (and on Android).** Firefox has no folder picker for extensions (no File System
+Access API; this is a browser limit, not a missing button). What you *can* choose is a **subfolder of the browser's
+Downloads folder**: Options → *Downloads subfolder* (default `org-clips`; nested paths such as `org/inbox` are fine).
+The same setting is in the reader capture sheet (*Change folder…*), and the hint shows the path to give Syncthing:
+`Downloads/<subfolder>` (on Android usually `/storage/emulated/0/Download/<subfolder>`; *Copy path* copies it). In
+Syncthing add that folder to your vault's sync, or sync it into a folder inside your org directory (a one-way "send only"
+from the phone is enough). The subfolder is relative: no `..`, no absolute paths, illegal characters become `_`, and an
+empty or invalid value falls back to `org-clips`. An arbitrary folder (say `/storage/emulated/0/org`) cannot be chosen
+from Firefox; use the subfolder, or [Server mode](#vps-minimal-safe-setup-remote-https) with a VPS folder that Syncthing syncs.
+
+**Share to app (0.10.1, best effort).** On a touch device the capture sheet has **Share to app**. It renders the clip with
+the active template as Org text and opens the Android share sheet (`navigator.share`), so apps that take shared text can
+file it themselves, for example [Bloom](https://github.com/rrajath/bloom) (its share target gets the text; the **first
+URL becomes `%shared_url`**, and the rest `%shared_text`, so the shared text begins with the page URL on its own first
+line and the Org entry follows). If the browser has no share sheet, or refuses, the text is copied to the clipboard and a
+message says so. Bloom and other share-sheet apps are supported on a best-effort basis: this was tested with unit tests
+and a phone-sized Chromium, **not on a real device or with Bloom itself**. It does not file anything in Downloads, so
+nothing is written twice.
+
 What it needs:
 
 1. **A signed build.** Release Firefox for Android only installs signed
@@ -389,9 +408,10 @@ What it needs:
    tap the logo five times → back → *Install add-on from file*. (Nightly can
    also use a custom add-on collection.)
 2. **Local mode** needs nothing else: Firefox has no folder access for extensions, so clips are downloaded to
-   `Downloads/org-clips/`. For **Server mode**, the phone needs a server it can reach. `127.0.0.1` on the phone is the phone:
-   use the VPS route, `https://YOUR-DOMAIN/clip` (see [VPS](#vps-remote-emacs)),
-   with your token.
+   `Downloads/<subfolder>/` (default `org-clips`, see above). For **Server mode**, the phone needs a server it can reach.
+   `127.0.0.1` on the phone is the phone: use the VPS route, `https://YOUR-DOMAIN/org-clipper`
+   (see [the minimal safe setup](#vps-minimal-safe-setup-remote-https)), with your token. Options → *Server URL*
+   asks Firefox for access to that site when you press Save (from the tap, as Firefox requires).
 3. **Server mode only: the phone's extension origin allowed.** Each Firefox install has its own
    `moz-extension://UUID`; the options page shows it under *This extension's
    origin*. Add it with `--allow-origin` (or use `--allow-any-extension-origin`).
@@ -1125,6 +1145,41 @@ handle_path /clip/* {
 Extension server URL: `https://YOUR-DOMAIN/clip`. Without `--public`:
 `ssh -L 14580:127.0.0.1:14580 you@vps` and keep `http://127.0.0.1:14580`.
 
+### VPS: minimal safe setup (remote HTTPS)
+
+(0.10.1) The shortest safe way to use Server mode from Firefox, a phone, or any machine other than the VPS itself. Local
+mode needs none of this. Never expose the receiver without TLS and a token.
+
+1. **Receiver on the VPS, loopback only**, a long random token, writing into the folder Syncthing already syncs. Create the
+   token once (`openssl rand -hex 32 > ~/.config/org-clipper/token; chmod 600 ~/.config/org-clipper/token`; the installer
+   does this for you) and start it with
+   `org_clipper_server.py --host 127.0.0.1 --port 14580 --base-path /org-clipper --allow-origin moz-extension://UUID`.
+   (`--allow-any-extension-origin` also works: the token is still required. The UUID is shown in Options → *This
+   extension's origin*.) Point a template at the synced folder, e.g.
+   `:destination '(directory "~/org/inbox/" :filename-format "%Y%m%d-<slug>.org")` with `~/org` in
+   `org-clipper-allowed-roots`; Emacs files each clip as a note in `~/org/inbox` and Syncthing carries it to the phone.
+2. **A TLS reverse proxy** in front (Caddy gets the certificate by itself):
+
+   ```caddy
+   your-vps.example.com {
+       handle /org-clipper/* {
+           reverse_proxy 127.0.0.1:14580
+       }
+   }
+   ```
+
+   (`handle`, not `handle_path`, because `--base-path /org-clipper` is matched by the receiver; use `handle_path` and no
+   `--base-path` if you prefer to strip it.) nginx: `location /org-clipper/ { proxy_pass http://127.0.0.1:14580; }` with
+   a TLS certificate. Add rate limiting if you like; do not add basic auth in front, the extension sends only its bearer token.
+3. **In the extension** (Options → Server mode): *Server URL* `https://your-vps.example.com/org-clipper`, the token, Save
+   (the browser asks to let the extension reach that site; allow it) and *Test*. Plain `http://` is accepted only for
+   localhost and gets an "unencrypted" warning anywhere else.
+
+What the receiver does for remote use: it **refuses to start** bound to a non-loopback address with a token shorter than 24
+characters, **warns** when it is bound to a non-loopback address or the token file is readable by others, and always requires the
+token (there is no unauthenticated mode). Clips that fail to reach the VPS wait in the offline queue and are retried.
+Firefox needs the extension's `moz-extension://UUID` origin allowed (above); the token is never logged or printed.
+
 **Why the token and not SSO for `/clip`**: the oauth2-proxy session is a
 cookie for your domain; the extension calls the server from its own origin
 (service worker / popup), so the cookie isn't sent (`credentials: 'omit'` and
@@ -1139,7 +1194,8 @@ constant time; nothing else on the domain changes (Doom itself stays behind SSO)
   only into the folder you picked (paths with `..` are refused) or into Downloads. Template text is parsed as
   data, so a template, including an imported one, cannot run code. The folder handle stays in the extension's
   IndexedDB. *Forget folder* in Options removes it, and the browser's site settings can revoke access.
-* Receiver binds 127.0.0.1 only; reach it via Caddy (HTTPS) or an SSH tunnel.
+* Receiver binds 127.0.0.1 by default; reach it via Caddy (HTTPS) or an SSH tunnel. A non-loopback `--host` prints a warning
+  and is refused with a token shorter than 24 characters (0.10.1); plain `http://` to a non-local server URL is flagged in Options.
 * Token: `~/.config/org-clipper/token`, mode 600, never logged or printed;
   stored in the extension's `chrome.storage.local` (not synced). Rotate it by
   deleting the file and restarting the receiver.
@@ -1178,6 +1234,8 @@ python3 scripts/e2e9_firefox.py /tmp/shots            # Firefox, Local mode: dow
 PLAYWRIGHT_DIR=… node scripts/e2e10.mjs /tmp/shots    # Chromium (0.9.2): folder survives a restart, deleted folder, always-on floating button
 PLAYWRIGHT_DIR=… node scripts/e2e11.mjs /tmp/shots    # Chromium (0.10): phone emulation: default floating button, drag, capture sheet, remembered template, launcher popup
 python3 scripts/e2e11_firefox.py /tmp/shots         # Firefox (0.10): capture sheet in reader view, Downloads destination
+PLAYWRIGHT_DIR=… node scripts/e2e12.mjs /tmp/shots    # Chromium (0.10.1): nested Downloads subfolder; Server mode against an https://vps.test URL behind a TLS proxy
+python3 scripts/e2e12_firefox.py /tmp/shots         # Firefox (0.10.1): the same on Firefox ESR (needs openssl for a throwaway certificate)
 python3 scripts/parity-local.py                       # Local mode vs Emacs: the same clips filed both ways must be identical
 python3 scripts/gen-golden.py                         # regenerate extension-tests/golden/*.org with the receiver + pandoc
 PLAYWRIGHT_DIR=/path/with/node_modules/playwright node scripts/e2e4.mjs /tmp/shots  # Chromium: reader view, hl: marks, phone UI (0.4)

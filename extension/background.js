@@ -347,7 +347,7 @@ async function leader(tab, action, arg) {
         const stored = (await chrome.storage.local.get('local:folderName'))['local:folderName'] || '';
         const folderOk = !!stored && !oclIsAndroid() && st.fsa;
         out.dest = { kind: st.writer, folder: st.folder || stored, canFolder: folderOk || st.writer === 'folder', issue: st.issue || '', permission: st.permission,
-          downloadsDir: st.downloadsDir, hint: oclLocalDownloadsHint(st.downloadsDir), android: oclIsAndroid() };
+          downloadsDir: st.downloadsDir, path: oclLocalDownloadsPath(st.downloadsDir), hint: oclLocalDownloadsHint(st.downloadsDir), android: oclIsAndroid() };
       } else out.dest = { kind: 'server', folder: '', canFolder: false, issue: '', hint: 'Clips go to Emacs through the receiver.' };
       return out;
     }
@@ -362,7 +362,7 @@ async function leader(tab, action, arg) {
       if (!oclIsLocal(s)) return { ok: false, error: 'The destination is set by Emacs in Server mode' };
       await oclSaveSettings({ localWriter: arg === 'downloads' ? 'downloads' : 'auto' });
       const st = await oclLocalState();
-      return { ok: true, kind: st.writer, issue: st.issue || '', permission: st.permission, hint: oclLocalDownloadsHint(st.downloadsDir) };
+      return { ok: true, kind: st.writer, issue: st.issue || '', permission: st.permission, path: oclLocalDownloadsPath(st.downloadsDir), hint: oclLocalDownloadsHint(st.downloadsDir) };
     }
     case 'next_template': case 'prev_template': case 'set_template': {
       if (!list.length) return { ok: false, error: t.error || 'No templates from Emacs' };
@@ -426,6 +426,35 @@ async function leader(tab, action, arg) {
     case 'clip_link': return quickClip(tab, 'bookmark', true, arg && arg.fields);
     case 'clip_highlights': return quickClip(tab, 'highlights', true, arg && arg.fields);
     case 'clip': return quickClip(tab, null, true, arg && arg.fields);
+    case 'share_text': {          // 0.10.1: the clip as Org text for the share sheet, nothing is filed
+      const key = await activeTemplate(tab, t);
+      const tpl = find(key) || {};
+      const s = await oclSettings();
+      const marks = oclHighlightMarks(s);
+      const page = await extract(tab.id, { highlightMarks: marks });
+      const options = oclTemplateOptions(tpl);
+      if (page.selection_html && options.include_content === 'full' && tpl.mode === 'selection') options.include_content = 'selection';
+      let body;
+      try {
+        const pinned = await getTabTags(tab.id);
+        const stored = await getTabFields(tab.id);
+        const fv = oclFieldValues(tpl, stored && oclCarryFields(stored, tpl), page);
+        body = buildClip(page, { template: key, tags: pinned || options.tags || [], options: { ...options, save_images: false }, highlightMarks: marks,
+          fields: oclFieldsOf(tpl).length ? fv.values : null });
+      } catch (e) { return { ok: false, error: e.message }; }
+      const res = await oclFetch('/convert', { method: 'POST', body, timeoutMs: 15000 });
+      if (!res.ok) return res;
+      const p = res.payload || {};
+      let org = res.entry;
+      if (!org) {                  // Server mode: the receiver converts, Emacs files: compose what it would receive
+        const parts = [`* ${p.title || page.title}`];
+        if (p.selection) parts.push(p.selection);
+        if (p.content) parts.push(p.content);
+        if ((p.highlights || []).length) parts.push(p.highlights.map(h => `#+begin_quote\n${h.org}\n#+end_quote${h.note ? '\n- ' + h.note : ''}`).join('\n'));
+        org = parts.join('\n');
+      }
+      return { ok: true, ...oclShareText({ url: page.url || tab.url, title: p.title || page.title, org }), template: key };
+    }
     case 'preview': {
       const key = await activeTemplate(tab, t);
       const tpl = find(key) || {};
@@ -550,6 +579,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'reader': {
         const tab = msg.tabId ? await chrome.tabs.get(msg.tabId) : sender.tab;
         return toggleReader(tab, msg.on);
+      }
+      case 'options': {        // 0.10.1: the reader sheet's "change in Options" (content scripts cannot open it themselves)
+        const hash = String(msg.hash || '').replace(/[^A-Za-z0-9_-]/g, '');
+        await chrome.tabs.create({ url: chrome.runtime.getURL('options/options.html') + (hash ? '#' + hash : '') });
+        return { ok: true };
       }
       case 'getActive': return { ok: true, key: await getActive(msg.tabId) };
       case 'setActive': await setActive(msg.tabId, msg.key); return { ok: true };

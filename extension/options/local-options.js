@@ -47,7 +47,7 @@
     const canPick = oclLocalCanPickFolder();
     $('pickFolder').hidden = !canPick;
     $('noFsaHint').hidden = canPick || !!handle;
-    if (oclIsAndroid()) $('noFsaHint').textContent = 'On Android clips are saved as .org files in Downloads/' + (st.downloadsDir || 'org-clips') + '/ (no folder prompt): point Syncthing at that folder. Pick the template and the destination from the 📋 sheet in reader view.';
+    if (oclIsAndroid()) $('noFsaHint').textContent = 'On Android clips are saved as .org files in Downloads/' + (st.downloadsDir || 'org-clips') + '/ (no folder prompt). Choose the subfolder below (for example org/inbox), then point Syncthing at it. Pick the template from the 📋 sheet in reader view.';
     $('folderName').textContent = st.folder || (handle && handle.name) || (canPick ? 'none' : 'not available in this browser');
     const perm = handle ? st.permission : 'none';
     const pill = $('folderState');
@@ -59,10 +59,32 @@
     $('reconnectFolder').hidden = !handle || perm === 'granted' || !!st.issue;
     $('forgetFolder').hidden = !handle && !st.issue;
     $('pickFolder').textContent = st.issue ? 'Choose folder…' : handle ? 'Choose another folder…' : 'Choose folder…';
-    $('localDownloadsDir').value = s.localDownloadsDir || 'org-clips';
+    if (document.activeElement !== $('localDownloadsDir')) $('localDownloadsDir').value = s.localDownloadsDir || 'org-clips';
     $('forceDownloads').checked = s.localWriter === 'downloads';
     if ($('whenLockedDl')) $('whenLockedDl').checked = s.localWhenLocked === 'downloads';
+    dlActive = st.writer === 'downloads';
+    updateDlBox();
   }
+  // 0.10.1: the Downloads subfolder is shown whenever the downloads writer is (or may be) in use: Firefox, Android, "always download"
+  let dlActive = false;
+  function updateDlBox() {
+    const on = dlActive || $('forceDownloads').checked || ($('whenLockedDl') && $('whenLockedDl').checked);
+    $('dlDirBox').hidden = !on;
+    const r = oclLocalSanitizeDir($('localDownloadsDir').value);
+    $('dlDirPath').textContent = oclLocalDownloadsPath(r.dir);
+    const bad = $('localDownloadsDir').value.trim() && !r.valid;
+    $('localDownloadsDir').classList.toggle('bad', !!bad);
+    if (bad) err('localResult', `“${$('localDownloadsDir').value.trim()}” is not allowed (relative paths only, no “..”): ${r.dir} will be used.`);
+    else if ($('localResult').className === 'err') { $('localResult').textContent = ''; $('localResult').className = ''; }
+  }
+  $('localDownloadsDir').addEventListener('input', updateDlBox);
+  $('forceDownloads').addEventListener('change', updateDlBox);
+  if ($('whenLockedDl')) $('whenLockedDl').addEventListener('change', updateDlBox);
+  $('copyDlPath').onclick = async () => {
+    const path = oclLocalDownloadsPath(oclLocalSanitizeDir($('localDownloadsDir').value).dir);
+    try { await navigator.clipboard.writeText(path); ok('localResult', '✓ Copied ' + path); }
+    catch (_) { err('localResult', 'Could not copy: select and copy ' + path); }
+  };
   $('pickFolder').onclick = async () => {
     try {
       const h = await showDirectoryPicker({ id: 'org-clipper', mode: 'readwrite' });
@@ -94,10 +116,12 @@
     renderFolder();
   };
   $('saveLocal').onclick = async () => {
-    const dir = oclLocalDownloadsDir({ localDownloadsDir: $('localDownloadsDir').value });
+    const chk = oclLocalSanitizeDir($('localDownloadsDir').value);
+    const dir = chk.dir;
+    $('localDownloadsDir').value = dir;
     await oclSaveSettings({ localDownloadsDir: dir, localWriter: $('forceDownloads').checked ? 'downloads' : 'auto',
       localWhenLocked: $('whenLockedDl') && $('whenLockedDl').checked ? 'downloads' : 'queue' });
-    ok('localResult', '✓ Saved');
+    if (chk.valid) ok('localResult', chk.changed ? `✓ Saved as Downloads/${dir}` : '✓ Saved'); else err('localResult', `Not an allowed path: using the default Downloads/${dir}`);
     renderFolder();
   };
 

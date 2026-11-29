@@ -211,7 +211,7 @@ test('folder without permission: 503 (stays queued), reconnect hint; images are 
 });
 
 test('downloads: own files under the subfolder, uniquified; a file template becomes its own file with a notice', async () => {
-  const { fetch, dl } = setup({ settings: { mode: 'local', localDownloadsDir: 'notes/../org-clips' } });
+  const { fetch, dl } = setup({ settings: { mode: 'local', localDownloadsDir: 'notes/org-clips' } });
   let r = await fetch('/clip', { method: 'POST', body: { ...PAGE, template: 'wn' } });
   assert.equal(r.ok, true, r.error);
   assert.match(dl[0].filename, /^notes\/org-clips\/clips\/\d{8}-plain-text-forever\.org$/);
@@ -355,4 +355,42 @@ test('0.10 Android: never offers a folder picker, whatever the browser claims; D
   const st = await ctx.oclLocalState();
   assert.equal(st.writer, 'downloads');
   assert.equal(st.downloadsDir, 'org-clips');
+});
+
+test('0.10.1 Downloads subfolder: nested relative paths pass, anything that could leave Downloads falls back to org-clips', () => {
+  const { ctx } = setup({ downloads: true });
+  const san = (v) => JSON.parse(JSON.stringify(vm.runInContext('oclLocalSanitizeDir(' + JSON.stringify(v) + ')', ctx)));
+  assert.deepEqual(san('org/inbox'), { dir: 'org/inbox', valid: true, changed: false });
+  assert.equal(san('/org//inbox/').dir, 'org/inbox', 'leading slash and repeated slashes collapse');
+  assert.equal(san('  notes / sub  ').dir, 'notes/sub', 'trimmed');
+  assert.equal(san('a\\b\\c').dir, 'a/b/c', 'backslashes are separators');
+  assert.equal(san('./x/.').dir, 'x');
+  assert.equal(san('my:notes/a*b?').dir, 'my_notes/a_b_', 'illegal characters become _');
+  assert.equal(san('x. /y.').dir, 'x/y', 'no trailing dots or spaces (Windows)');
+  for (const bad of ['..', '../x', 'a/../b', 'a/..', '...', 'C:\\x', 'C:/x', '~/org', '/../etc'])
+    assert.deepEqual(san(bad), { dir: 'org-clips', valid: false, changed: true }, bad + ' is refused');
+  for (const empty of ['', '   ', null, undefined, '/', '///', './'])
+    assert.equal(san(empty).dir, 'org-clips', JSON.stringify(empty) + ' is the default');
+  assert.equal(san('a/'.repeat(9)).valid, false, 'too deep');
+  assert.equal(san('x'.repeat(200)).valid, false, 'too long');
+  assert.equal(vm.runInContext('oclLocalDownloadsDir({ localDownloadsDir: "org/inbox" })', ctx), 'org/inbox');
+  assert.equal(vm.runInContext('oclLocalDownloadsDir({})', ctx), 'org-clips');
+  assert.equal(vm.runInContext('oclLocalDownloadsPath("org/inbox")', ctx), 'Downloads/org/inbox');
+  assert.match(vm.runInContext('oclLocalDownloadsHint("org/inbox")', ctx), /Downloads\/org\/inbox.*Syncthing/);
+  ctx.navigator = { userAgent: 'Mozilla/5.0 (Android 15; Mobile; rv:150.0) Gecko/150.0 Firefox/150.0' };
+  assert.equal(vm.runInContext('oclLocalDownloadsPath("org/inbox")', ctx), '/storage/emulated/0/Download/org/inbox');
+});
+
+test('0.10.1 downloads build the relative filename from the nested subfolder (standalone file, uniquified, and a hostile setting)', async () => {
+  let { fetch, dl } = setup({ settings: { mode: 'local', localDownloadsDir: 'org/inbox' } });
+  let r = await fetch('/clip', { method: 'POST', body: { ...PAGE, template: 'wn' } });
+  assert.equal(r.ok, true, r.error);
+  assert.match(dl[0].filename, /^org\/inbox\/clips\/\d{8}-plain-text-forever\.org$/);
+  assert.ok(!dl[0].filename.startsWith('/') && !dl[0].filename.includes('..'));
+  r = await fetch('/clip', { method: 'POST', body: { ...PAGE, template: 'wb', clip_id: 'b-1' } });
+  assert.match(dl[1].filename, /^org\/inbox\//, 'a bookmark (its own file in Downloads mode) goes to the same place');
+  ({ fetch, dl } = setup({ settings: { mode: 'local', localDownloadsDir: '../../etc' } }));
+  r = await fetch('/clip', { method: 'POST', body: { ...PAGE, template: 'wn' } });
+  assert.equal(r.ok, true, r.error);
+  assert.match(dl[0].filename, /^org-clips\/clips\//, 'an escaping setting is ignored');
 });

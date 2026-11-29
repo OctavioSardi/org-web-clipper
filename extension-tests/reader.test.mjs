@@ -104,7 +104,7 @@ test('manifest: reader script loads after the highlighter; reader command has no
   assert.ok(Object.values(m.commands).filter(c => c.suggested_key).length <= 4);
 });
 
-function loadReader({ fab = 'auto', touch = false, readerable = false, noBody = false } = {}) {
+function loadReader({ fab = 'auto', touch = false, readerable = false, noBody = false, nav = {}, send = null } = {}) {
   const store = { settings: { reader: { fab } } };
   let n = 0;
   const el = () => {
@@ -129,13 +129,13 @@ function loadReader({ fab = 'auto', touch = false, readerable = false, noBody = 
       },
       onChanged: { addListener() {} },
     },
-    runtime: { onMessage: { addListener() {} }, sendMessage() {}, getURL: (p) => p },
+    runtime: { onMessage: { addListener() {} }, sendMessage(m, cb) { if (send && cb) cb(send(m)); }, getURL: (p) => p },
   };
   const ctx = vm.createContext({
     document, chrome, console, setTimeout, clearTimeout,
     MutationObserver: class { observe() {} disconnect() {} },
     matchMedia: (q) => ({ matches: touch && /coarse/.test(q), addEventListener() {}, addListener() {} }),
-    navigator: { userAgent: touch ? 'Mozilla/5.0 (Android 15; Mobile)' : 'Mozilla/5.0 (X11; Linux x86_64)' },
+    navigator: { userAgent: touch ? 'Mozilla/5.0 (Android 15; Mobile)' : 'Mozilla/5.0 (X11; Linux x86_64)', ...nav },
     isProbablyReaderable: () => { n += 1; return !!ctx.__readerable; },
     URL, NodeFilter: { SHOW_TEXT: 4 },
     addEventListener() {},
@@ -229,4 +229,44 @@ test('common helpers: touch and Android detection', () => {
   assert.deepEqual(run('Mozilla/5.0 (Android 15; Mobile; rv:150.0) Gecko/150.0 Firefox/150.0', true), [true, true]);
   assert.deepEqual(run('Mozilla/5.0 (X11; Linux x86_64) Chrome/130', false), [false, false]);
   assert.deepEqual(run('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)', false), [true, false]);
+});
+
+test('Share to app (0.10.1): the Org text goes to the share sheet; a failure or no share sheet falls back to the clipboard', async () => {
+  const reply = { ok: true, title: 'A page', text: 'https://example.com/a\n* A page\nBody' };
+  const run = async (nav) => {
+    const got = { shared: [], copied: [], msgs: [] };
+    const full = { ...nav };
+    if (nav.share) full.share = async (d) => { got.shared.push(d); return nav.share(d); };
+    full.clipboard = { writeText: async (t) => { got.copied.push(t); } };
+    const ctx = loadReader({ touch: true, nav: full, send: (m) => { got.msgs.push(m); return reply; } });
+    await new Promise(r => setTimeout(r, 20));
+    await ctx.window.__orgClipperReader._share();
+    return got;
+  };
+  let g = await run({ share: async () => {} });
+  assert.equal(g.msgs[0].type + '/' + g.msgs[0].action, 'leader/share_text');
+  assert.deepEqual(JSON.parse(JSON.stringify(g.shared)), [{ title: 'A page', text: reply.text }]);
+  assert.equal(g.copied.length, 0, 'shared: nothing copied');
+  g = await run({ share: async () => { throw Object.assign(new Error('x'), { name: 'NotAllowedError' }); } });
+  assert.deepEqual(g.copied, [reply.text], 'share refused: the text is copied');
+  g = await run({ share: async () => { throw Object.assign(new Error('x'), { name: 'AbortError' }); } });
+  assert.equal(g.copied.length, 0, 'the user closed the share sheet: no fallback');
+  g = await run({});
+  assert.deepEqual(g.copied, [reply.text], 'no navigator.share: copied');
+});
+
+test('oclShareText: the page URL is the first line, then the Org entry; a bare title becomes a heading', () => {
+  const run = (o) => JSON.parse(JSON.stringify(vm.runInNewContext(read('common.js') + '\n;oclShareText(' + JSON.stringify(o) + ')', { navigator: {}, chrome: { storage: { local: {} } }, console })));
+  let r = run({ url: ' https://example.com/post?a=1 ', title: ' A\n  page ', org: '* A page\n:PROPERTIES:\n:URL: https://example.com/post?a=1\n:END:\nBody\r\n' });
+  assert.equal(r.title, 'A page');
+  assert.equal(r.text.split('\n')[0], 'https://example.com/post?a=1', 'first line = the URL (Bloom: %shared_url)');
+  assert.equal(r.text.split('\n')[1], '* A page');
+  assert.ok(!r.text.includes('\r') && !r.text.endsWith('\n'));
+  assert.match(r.text.match(/https?:\/\/\S+/)[0], /^https:\/\/example\.com\/post\?a=1$/, 'the first URL in the text is the page URL');
+  r = run({ url: 'https://example.com/', title: 'T', org: '' });
+  assert.equal(r.text, 'https://example.com/\n* T');
+  r = run({ title: 'Only title' });
+  assert.equal(r.text, '* Only title');
+  r = run({ url: 'https://e.com', org: 'x'.repeat(300000) });
+  assert.ok(r.text.length <= 200000 && r.title === 'https://e.com');
 });

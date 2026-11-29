@@ -113,6 +113,8 @@ ${R} .ocl-r-sheet select.ocl-sel, ${R} .ocl-r-sheet .ocl-chip { display: block; 
   border: 1px solid var(--bg2); border-radius: var(--ocl-radius-sm, 6px); font: 15px/1.2 var(--ocl-font-ui, system-ui, sans-serif); }
 ${R} .ocl-r-sheet .ocl-chip { display: flex; align-items: center; }
 ${R} .ocl-r-sheet .ocl-hint { margin: 6px 0 0; color: var(--dim); font-size: 12.5px; line-height: 1.4; }
+${R} .ocl-r-sheet .ocl-dl { margin-top: 6px; }
+${R} .ocl-r-sheet .ocl-dl button.ocl-b { height: 40px; font-size: 14px; }
 ${R} .ocl-r-sheet .ocl-hint.ocl-warn { color: var(--orange); }
 ${R} .ocl-r-sheet .ocl-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 ${R} .ocl-r-sheet .ocl-acts button.ocl-b { flex: 1 1 120px; background: var(--bg1); border: 1px solid var(--bg2); height: 44px; }
@@ -318,14 +320,20 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     });
     const chip = mk('div', 'ocl-chip'); chip.dataset.k = 'destchip';
     const hint = mk('div', 'ocl-hint'); hint.dataset.k = 'hint';
+    // Downloads writer: the subfolder is the one thing to steer clips with (Firefox has no folder picker)
+    const dl = mk('div', 'ocl-acts ocl-dl'); dl.dataset.k = 'dlrow';
+    const chgB = btn('Change folder…', 'Change the Downloads subfolder in Options', () => { try { chrome.runtime.sendMessage({ type: 'options', hash: 'localDownloadsDir' }, () => void chrome.runtime.lastError); } catch (_) { /* reloaded */ } }); chgB.dataset.k = 'dlchange';
+    const cpB = btn('Copy path', 'Copy the path to paste into Syncthing', async () => { const p = (cap && cap.dest && cap.dest.path) || ''; if (p) toastMsg((await copyText(p)) ? 'Copied ' + p : 'Could not copy: ' + p, ''); }); cpB.dataset.k = 'dlcopy';
+    dl.append(chgB, cpB);
     const acts = mk('div', 'ocl-acts');
     const hlB = btn('✎ Highlighter', 'Highlighter on/off', () => toggleHl()); hlB.dataset.k = 'hl';
     const selB = btn('Clip selection', 'Clip only the selected text', () => { closeOverlays(); clip(true); }); selB.dataset.k = 'clipsel'; selB.hidden = true;
+    const shareB = btn('Share to app', 'Send the clip as Org text to another app (Bloom, Orgro, Syncthing-based notes apps…)', () => shareClip()); shareB.dataset.k = 'share'; shareB.hidden = !touch();
     const pageB = btn('Clip page', 'Clip the page with this template', () => { closeOverlays(); clip(false); }, 'ocl-accent'); pageB.dataset.k = 'clippage';
     const closeB = btn('Close reader', 'Close reader view', () => { closeOverlays(); exit(); });
-    acts.append(hlB, selB, pageB, closeB);
+    acts.append(hlB, selB, shareB, pageB, closeB);
     const l1 = mk('label', 'ocl-lbl', 'Template'), l2 = mk('label', 'ocl-lbl', 'Save to');
-    s.append(l1, tpl, l2, dest, chip, hint, acts);
+    s.append(l1, tpl, l2, dest, chip, hint, dl, acts);
     sheetEl = s;
     return s;
   }
@@ -360,6 +368,27 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     cap = r && r.ok ? r : { ok: false, error: (r && r.error) || 'no answer', templates: [] };
     paintSheet();
   }
+  // Share to app: the clip as Org text (page URL first, so Bloom's %shared_url gets it) through the Android share sheet.
+  // The background builds the text; navigator.share needs the tap's user activation, so it follows right away.
+  // No share sheet (or it fails): the text goes to the clipboard instead.
+  async function shareClip() {
+    const r = await bg('share_text');
+    if (!r || !r.ok) { toastMsg((r && r.error) || 'Could not build the clip', 'err'); return; }
+    closeOverlays();
+    if (typeof navigator.share === 'function') {
+      try { await navigator.share({ title: r.title, text: r.text }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; /* closed the sheet: nothing more to do */ }
+    }
+    toastMsg((await copyText(r.text)) ? 'Sharing is not available here: the clip was copied to the clipboard' : 'Could not share or copy the clip', '');
+  }
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (_) { /* not a secure page: the old way */ }
+    try {
+      const ta = mk('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;left:-999px;top:0;opacity:0';
+      (host || document.body).appendChild(ta); ta.select();
+      const ok = document.execCommand('copy'); ta.remove(); return !!ok;
+    } catch (_) { return false; }
+  }
   function destHint(d) {
     if (!d) return { text: '', warn: false };
     if (d.kind === 'server') return { text: d.hint, warn: false };
@@ -382,7 +411,7 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     const d = c.dest;
     const opts = [];
     if (d && d.kind !== 'server') {
-      opts.push(['downloads', `Downloads/${d.downloadsDir || 'org-clips'}`]);
+      opts.push(['downloads', `Downloads/${d.downloadsDir || 'org-clips'}`]);   // the subfolder from Options (Downloads subfolder)
       if (d.canFolder) opts.push(['auto', `Folder “${d.folder || '…'}”`]);
     }
     dest.replaceChildren(...opts.map(([v, l]) => { const o = mk('option', '', l); o.value = v; return o; }));
@@ -392,6 +421,7 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     chip.hidden = choice;
     chip.textContent = d ? (d.kind === 'server' ? 'Emacs (server)' : '⬇ Downloads/' + (d.downloadsDir || 'org-clips')) : '…';
     if (c.ok !== false) { const h = destHint(d); hint.textContent = h.text; hint.classList.toggle('ocl-warn', h.warn); }
+    q('dlrow').hidden = !(d && d.kind === 'downloads');
     q('clipsel').hidden = !selAtOpen;
     const hb = q('hl'); if (hb) hb.classList.toggle('ocl-on', !!(HL() && HL().isOn()));
     const act = (c.templates || []).find(t => t.key === c.active);
@@ -890,6 +920,7 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
         touch: fabHost ? { id: fabHost.dataset.oclThemeId, mode: fabHost.dataset.theme, fab: fab ? cs(fab).backgroundColor : '', tb: tb ? cs(tb).backgroundColor : '', radius: tb ? cs(tb).borderTopLeftRadius : '' } : null };
     },
     _fabWanted: () => fabWanted(),
+    _share: () => shareClip(),
     _keepFab: () => { keepFab(); return !!(fabHost && fabHost.isConnected); },
     _sheet: () => (sheetEl ? { open: !sheetEl.hidden, templates: [...sheetEl.querySelectorAll('[data-k=tpl] option')].map(o => o.value), template: sheetEl.querySelector('[data-k=tpl]').value,
       dest: sheetEl.querySelector('[data-k=dest]').hidden ? '' : sheetEl.querySelector('[data-k=dest]').value, destText: sheetEl.querySelector('[data-k=destchip]').textContent,

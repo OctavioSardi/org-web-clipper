@@ -34,9 +34,18 @@
       so every clip is <b>downloaded</b> as its own <code>.org</code> file.</p>
   </div>
   <div class="row wrap">
-    <label class="sel">Without a folder, download to <code>Downloads/</code><input id="localDownloadsDir" type="text" spellcheck="false" size="16"></label>
     <label class="chk"><input type="checkbox" id="forceDownloads"> Always download (ignore the folder)</label>
     <label class="chk" title="When the folder needs a permission tap and the popup is not open to give it, save the clip as its own file in Downloads instead of waiting in the queue"><input type="checkbox" id="whenLockedDl"> If the folder is locked, download the clip instead of waiting</label>
+    <div id="dlDirBox" hidden>
+      <label class="sel" for="localDownloadsDir">Downloads subfolder: <code>Downloads/</code></label>
+      <div class="row wrap">
+        <input id="localDownloadsDir" type="text" spellcheck="false" autocapitalize="off" size="24" placeholder="org-clips" aria-describedby="dlDirHelp">
+        <button id="copyDlPath" type="button" title="Copy the path to paste into Syncthing (or a file manager)">Copy path</button>
+      </div>
+      <p class="hint" id="dlDirHelp">Clips are saved here, below your browser's Downloads folder. A nested path works: <code>org/inbox</code>. Use a relative path only
+        (no <code>..</code>, no leading <code>/</code>); anything else falls back to <code>org-clips</code>. Syncthing: add this folder, <b id="dlDirPath"></b>,
+        as a shared folder (Android: its "Folder path" field). Firefox cannot save outside Downloads: it has no folder picker for extensions.</p>
+    </div>
     <button id="saveLocal">Save</button><span id="localResult"></span>
     <p class="hint" id="persistHint">Chrome 122+ on a computer: after you pick a folder, the next permission prompt can offer <b>Allow on every visit</b>. Choose that and you will not need to reconnect after a restart. A grant lasts only while an extension page is open unless it is persistent; the service worker does not keep it alive. On Android the browser asks once per session: open the popup (or tap Clip) and allow.</p>
   </div>
@@ -110,8 +119,13 @@
   <h2>Server mode (Advanced)</h2>
   <p class="hint">For Emacs users: the small receiver (<code>org-clipper-server</code>, on this machine or a VPS) hands every clip to your own
     <code>org-capture</code> templates. Setup: README → "Server mode".</p>
-  <label class="field"><span class="lbl">Server URL</span>
-    <input id="serverUrl" type="text" placeholder="http://127.0.0.1:14580 or https://emacs.example.com/clip" spellcheck="false"></label>
+  <label class="field"><span class="lbl">Server URL (e.g. https://your-vps/org-clipper)</span>
+    <input id="serverUrl" type="text" inputmode="url" autocapitalize="off" placeholder="https://your-vps/org-clipper   (on this machine: http://127.0.0.1:14580)" spellcheck="false"></label>
+  <p class="hint" id="serverUrlHelp">For a receiver on another machine (a VPS) use the <b>https://</b> address of your reverse proxy, including its path if it has one
+    (<code>https://your-vps/org-clipper</code>, no trailing slash). <code>127.0.0.1</code> on a phone is the phone itself, so on Android and Firefox
+    you need the VPS address. The first <b>Save</b> asks the browser for access to that one address: allow it. Never use plain <code>http://</code> over the
+    internet: the token and your clips would travel in the clear.</p>
+  <p class="hint err" id="serverUrlWarn" hidden></p>
   <label class="field"><span class="lbl">Token</span>
     <input id="token" type="password" autocomplete="off" placeholder="contents of ~/.config/org-clipper/token on the server"></label>
   <div class="row"><button id="save" class="primary">Save</button><button id="test">Test connection</button><span id="result"></span></div>

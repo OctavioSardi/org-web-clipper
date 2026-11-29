@@ -573,3 +573,59 @@ class LedgerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RemoteUseTests(unittest.TestCase):
+    """0.10.1: what a receiver behind a TLS reverse proxy needs."""
+
+    def test_loopback_is_quiet(self):
+        for h in ("127.0.0.1", "::1", "localhost"):
+            self.assertEqual(s.bind_problems(h, "x" * 43), [])
+
+    def test_public_bind_warns_about_tls_proxy(self):
+        out = s.bind_problems("0.0.0.0", "x" * 43)
+        self.assertEqual([f for f, _ in out], [False])
+        self.assertIn("reverse proxy with TLS", out[0][1])
+
+    def test_public_bind_with_a_short_token_is_refused(self):
+        out = s.bind_problems("203.0.113.5", "short")
+        self.assertTrue(any(fatal for fatal, _ in out))
+        self.assertNotIn("short", " ".join(m for _, m in out).replace("too short", ""))   # the token itself is never in the message
+
+    def test_token_file_modes(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "token"
+            p.write_text("t" * 43); p.chmod(0o644)
+            self.assertTrue(any("readable by other users" in m for _, m in s.bind_problems("127.0.0.1", "t" * 43, p)))
+            p.chmod(0o600)
+            self.assertEqual(s.bind_problems("127.0.0.1", "t" * 43, p), [])
+
+    def test_behind_a_proxy_path_prefix_and_firefox_origin(self):
+        # Caddy/nginx strip nothing here: the receiver is told its --base-path; Firefox's moz-extension origin is allowed explicitly
+        with tempfile.TemporaryDirectory() as tmp:
+            a = FakeArgs(tmp, 0, "/bin/true")
+            a.base_path = "/org-clipper"; a.allow_origin = ["moz-extension://11111111-2222-3333-4444-555555555555"]
+            cfg = s.Config(a)
+            srv = s.make_server(cfg)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            port = srv.server_address[1]
+            try:
+                def get(path, token=None, origin=None):
+                    h = {}
+                    if token: h["Authorization"] = "Bearer " + token
+                    if origin: h["Origin"] = origin
+                    r = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers=h)
+                    try:
+                        with urllib.request.urlopen(r) as resp:
+                            return resp.status, dict(resp.headers)
+                    except urllib.error.HTTPError as e:
+                        return e.code, dict(e.headers)
+                ff = "moz-extension://11111111-2222-3333-4444-555555555555"
+                code, hd = get("/org-clipper/health", origin=ff)
+                self.assertEqual(code, 200); self.assertEqual(hd.get("Access-Control-Allow-Origin"), ff)
+                self.assertEqual(get("/org-clipper/templates", origin=ff)[0], 401)                      # no token: refused
+                self.assertEqual(get("/org-clipper/templates", token="wrong", origin=ff)[0], 401)
+                self.assertEqual(get("/org-clipper/health", origin="https://evil.example")[0], 403)    # a web page: refused before auth
+                self.assertEqual(get("/org-clipper/health", origin="moz-extension://aaaaaaaa-0000-0000-0000-000000000000")[0], 403)
+            finally:
+                srv.shutdown()

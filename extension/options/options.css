@@ -115,3 +115,4 @@ body.mode-local #serverSection .server-only, body.mode-server #localSection { op
 .chk.prominent { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px;
   padding: 10px 12px; margin: 8px 0 12px; border: 1px solid var(--line); border-radius: var(--ocl-radius-sm, 6px); background: var(--bg1); }
 .chk.prominent input { width: 18px; height: 18px; }
+.bad{border-color:var(--red,#cc241d)!important}

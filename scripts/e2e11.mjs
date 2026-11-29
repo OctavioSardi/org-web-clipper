@@ -146,6 +146,16 @@ expect(sheet.api.templates.length >= 3 && sheet.api.template, `the sheet lists t
 expect(/Downloads\/org-clips/.test(sheet.api.destText) && /Syncthing/.test(sheet.api.hint), `the destination is shown with the hint: ${sheet.api.destText} · ${sheet.api.hint}`);
 expect(sheet.api.dest === '', 'on a browser without folder access there is no destination choice, just the indicator');
 await m.pg.screenshot({ path: shot('05-capture-sheet') });
+// Share to app (0.10.1): shown on touch; this Chromium has no share sheet, so the Org text is copied (the fallback)
+expect(await m.pg.isVisible('org-clipper-reader .ocl-r-sheet [data-k=share]'), 'phone: the sheet has “Share to app”');
+await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://127.0.0.1:${SPORT}` });
+await m.pg.click('org-clipper-reader .ocl-r-sheet [data-k=share]');
+const shared = await waitFor(async () => { const t = await m.pg.evaluate(() => navigator.clipboard.readText().catch(() => '')); return /^http:\/\/127\.0\.0\.1/.test(t) ? t : ''; }, 'the clip text is copied when there is no share sheet');
+expect(shared.split('\n')[0] === ARTICLE && /^\* /.test(shared.split('\n')[1]), 'shared text: page URL on the first line, then the Org entry: ' + JSON.stringify(shared.split('\n').slice(0, 2)));
+await waitFor(async () => !(await m.pg.isVisible('org-clipper-reader .ocl-r-sheet')) || true, 'ok');
+await sleep(300);
+if (!(await m.pg.isVisible('org-clipper-reader .ocl-r-sheet'))) await m.tap(...center((await rects(m.id)).fab));
+await waitFor(() => m.pg.isVisible('org-clipper-reader .ocl-r-sheet'), 'the sheet is open again');
 
 // ============================================================ C. remembered template, a real clip
 const options = sheet.api.templates;
@@ -216,6 +226,7 @@ await d.click('org-clipper-reader .ocl-r-top [data-k=cap]');
 await waitFor(() => d.isVisible('org-clipper-reader .ocl-r-sheet'), 'desktop: the capture sheet opens');
 const dsheet = await d.evaluate(() => { const r = document.querySelector('org-clipper-reader .ocl-r-sheet').getBoundingClientRect(); return { w: r.width, right: r.right, bottom: r.bottom }; });
 expect(dsheet.w <= 361 && dsheet.bottom < 600, 'desktop: the sheet is a dropdown under the bar, not a bottom sheet');
+expect(!(await d.isVisible('org-clipper-reader .ocl-r-sheet [data-k=share]')), 'desktop: no “Share to app” button');
 await d.screenshot({ path: shot('08-desktop-sheet') });
 let ds = await inContent(dtab, () => window.__orgClipperReader._sheet());
 expect(ds.dest === 'auto' && /myorg/.test(await d.textContent('org-clipper-reader .ocl-r-sheet [data-k=dest]')), 'desktop Chromium: the sheet offers the folder “myorg” and Downloads, folder selected');

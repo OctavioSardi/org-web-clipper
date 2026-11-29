@@ -30,7 +30,7 @@
       <h2>Server <span class="pill">advanced</span></h2>
       <p>For Emacs users: the small receiver (on this machine or a VPS) hands each clip to <b>your own org-capture templates</b>, can save images
         next to the clip, and reads tags from your agenda files. Setup: README → “Server mode”.</p>
-      <label class="field"><span class="lbl">Server URL</span><input id="serverUrl" type="text" spellcheck="false" placeholder="http://127.0.0.1:14580"></label>
+      <label class="field"><span class="lbl">Server URL (e.g. https://your-vps/org-clipper)</span><input id="serverUrl" type="text" spellcheck="false" placeholder="https://your-vps/org-clipper  (here: http://127.0.0.1:14580)" inputmode="url" autocapitalize="off"></label>
       <label class="field"><span class="lbl">Token</span><input id="token" type="password" autocomplete="off" placeholder="~/.config/org-clipper/token on the server"></label>
       <div class="row"><button id="useServer">Test and use the server</button><span id="serverResult"></span></div>
     </section>

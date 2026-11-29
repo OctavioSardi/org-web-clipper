@@ -106,6 +106,8 @@ function download(name, obj) {
 
 async function test() {
   $('result').className = ''; $('result').textContent = 'Testing…';
+  const acc = await oclServerAccess($('serverUrl').value, { request: true });   // straight from the click: allowed to ask
+  if (acc.ok && !acc.granted && acc.error) { $('result').className = 'err'; $('result').textContent = acc.error; return; }
   const h = await chrome.runtime.sendMessage({ type: 'health' });
   if (!h.ok) { $('result').className = 'err'; $('result').textContent = h.error; return; }
   const s = await oclSettings();
@@ -122,6 +124,7 @@ async function init() {
   const s = await oclSettings();
   await oclApplyTheme(s, 'options');
   $('serverUrl').value = s.serverUrl;
+  paintServerUrl();
   $('token').value = s.token;
   $('includeHighlights').checked = s.includeHighlights;
   $('highlightMarks').value = oclHighlightMarks(s);
@@ -173,9 +176,23 @@ $('queueDiscardAll').onclick = async () => {
 };
 chrome.storage.onChanged.addListener((ch) => { if (ch['queue:index']) renderQueueList(); });
 
+function paintServerUrl() {
+  const info = oclServerUrlInfo($('serverUrl').value);
+  const w = $('serverUrlWarn');
+  const msg = !$('serverUrl').value.trim() ? '' : !info.ok ? info.error : (info.warning || '');
+  w.hidden = !msg; w.textContent = msg;
+}
+$('serverUrl').addEventListener('input', paintServerUrl);
 $('save').onclick = async () => {
-  await oclSaveSettings({ serverUrl: $('serverUrl').value.trim().replace(/\/+$/, ''), token: $('token').value.trim() });
+  const info = oclServerUrlInfo($('serverUrl').value);
+  if (!info.ok) { $('result').className = 'err'; $('result').textContent = info.error; return; }
+  // first, in the click itself: Firefox (and Android) need a user gesture to give host access to one address
+  const acc = await oclServerAccess(info.url, { request: true });
+  $('serverUrl').value = info.url;
+  await oclSaveSettings({ serverUrl: info.url, token: $('token').value.trim() });
   await chrome.storage.local.remove('templates');
+  paintServerUrl();
+  if (acc.ok && !acc.granted) { $('result').className = 'err'; $('result').textContent = acc.error || `Access to ${info.origin} was not allowed.`; return; }
   test();
 };
 $('test').onclick = test;

@@ -19,7 +19,7 @@
 // Loaded after common.js, org-convert.js and local-templates.js (service worker, Firefox
 // background, options/onboarding pages).
 var OCL_LOCAL = {
-  VERSION: '0.10.0',
+  VERSION: '0.10.1',
   TEMPLATES: 'local:templates', LEDGER: 'local:ledger', RECENT_TAGS: 'local:recentTags', TAG_CACHE: 'local:tagCache', FOLDER_NAME: 'local:folderName', FOLDER_ISSUE: 'local:folderIssue',
   LEDGER_MAX: 500, DB: 'org-clipper-local', STORE: 'handles', ROOT: 'root',
   SCAN_FILES: 300, SCAN_BYTES: 2 * 1024 * 1024,
@@ -91,7 +91,11 @@ function oclLocalHasFsa() {
 function oclLocalCanPickFolder() {
   return typeof globalThis.showDirectoryPicker === 'function' && !(typeof oclIsAndroid === 'function' && oclIsAndroid());
 }
-function oclLocalDownloadsHint(dir) { return `Clips land in Downloads/${dir || 'org-clips'} (point Syncthing at that folder).`; }
+function oclLocalDownloadsHint(dir) {
+  const d = oclLocalSanitizeDir(dir).dir;
+  const android = typeof oclIsAndroid === 'function' && oclIsAndroid();
+  return `Clips land in Downloads/${d}` + (android ? `, usually ${oclLocalDownloadsPath(d)}. Point Syncthing at that folder.` : ' (point Syncthing at that folder).');
+}
 
 async function oclLocalPermission(handle) {
   if (!handle) return 'none';
@@ -149,10 +153,33 @@ async function oclLocalState(s0) {
   if (issue) permission = 'none';
   return { writer: 'folder', folder: handle.name, permission, issue, ...base };
 }
-function oclLocalDownloadsDir(s) {
-  const v = String((s && s.localDownloadsDir) || 'org-clips').replace(/\\/g, '/').split('/')
-    .map(x => x.trim().replace(/[\0:*?"<>|]/g, '_')).filter(x => x && x !== '.' && x !== '..').join('/');
-  return v || 'org-clips';
+// 0.10.1: the Downloads subfolder is the one place a Firefox / Android user can steer clips to (no folder picker there),
+// so it takes nested relative paths like org/inbox. Cleaned rather than trusted: a path that tries to leave Downloads
+// ("..", a drive letter, a ~ home) is refused as a whole and the default is used instead.
+const OCL_DEFAULT_DL_DIR = 'org-clips';
+function oclLocalSanitizeDir(input) {
+  const out = (dir, valid, changed) => ({ dir, valid, changed });
+  const raw = input == null ? '' : String(input);
+  if (!raw.trim()) return out(OCL_DEFAULT_DL_DIR, true, false);
+  const v = raw.trim().replace(/\\/g, '/');
+  if (/^[A-Za-z]:(\/|$)/.test(v) || /^~(\/|$)/.test(v)) return out(OCL_DEFAULT_DL_DIR, false, true);
+  const parts = [];
+  for (const seg of v.split('/')) {
+    const t = seg.trim();
+    if (!t || t === '.') continue;                       // collapses "//", drops a leading "/" and "./"
+    if (t === '..' || /^\.\.+$/.test(t)) return out(OCL_DEFAULT_DL_DIR, false, true);
+    const clean = t.replace(/[\0-\x1f:*?"<>|]/g, '_').replace(/[. ]+$/, '');   // no illegal characters, no trailing dots/spaces
+    if (clean) parts.push(clean);
+  }
+  const dir = parts.join('/');
+  if (!dir || dir.length > 180 || parts.length > 8) return out(OCL_DEFAULT_DL_DIR, false, true);
+  return out(dir, true, dir !== raw);
+}
+function oclLocalDownloadsDir(s) { return oclLocalSanitizeDir(s && s.localDownloadsDir).dir; }
+// where that is on disk, as a person would type it (Android: the primary storage's Download folder)
+function oclLocalDownloadsPath(dir) {
+  const d = oclLocalSanitizeDir(dir).dir;
+  return typeof oclIsAndroid === 'function' && oclIsAndroid() ? `/storage/emulated/0/Download/${d}` : `Downloads/${d}`;
 }
 
 // ---- templates ---------------------------------------------------------------------------
@@ -198,6 +225,7 @@ function oclLocalSerial(fn) {     // one write at a time: two clips must not rea
 async function oclLocalDownload(relName, text, s) {
   if (!(chrome.downloads && chrome.downloads.download)) throw Object.assign(new Error('This browser has no downloads API for extensions; pick a folder in Options → Local mode'), { status: 500 });
   const filename = oclLocalDownloadsDir(s) + '/' + relName;
+  if (filename.split('/').some(p => p === '..')) throw Object.assign(new Error('Refusing a download path with “..”'), { status: 400 });
   let url, revoke = null;
   if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined') {
     url = URL.createObjectURL(new Blob([text], { type: 'text/x-org;charset=utf-8' }));

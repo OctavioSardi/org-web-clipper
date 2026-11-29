@@ -549,6 +549,12 @@ async function miniInit() {
   if (oclIsLocal(settings)) {
     const st = await oclLocalState(settings);
     $('miniHint').textContent = st.writer === 'folder' ? `Clips are written into “${st.folder}”.` : oclLocalDownloadsHint(st.downloadsDir);
+    if (st.writer !== 'folder') {
+      $('miniDl').hidden = false;
+      const path = oclLocalDownloadsPath(st.downloadsDir);
+      $('miniCopy').onclick = async () => { try { await navigator.clipboard.writeText(path); $('miniStatus').textContent = 'Copied ' + path; } catch (_) { $('miniStatus').textContent = 'Could not copy. The path is ' + path; } };
+      $('miniChange').onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL('options/options.html#localDownloadsDir') });
+    }
   } else $('miniHint').textContent = 'Clips go to Emacs through the receiver (Server mode).';
   const open = async () => {
     $('miniStatus').textContent = 'Opening reader view…';

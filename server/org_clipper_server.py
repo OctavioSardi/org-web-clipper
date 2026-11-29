@@ -46,7 +46,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 HERE = Path(__file__).resolve().parent
 DEFAULT_ELISP = (HERE.parent / "emacs" / "org-clipper.el")
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "org-clipper"
@@ -1325,6 +1325,30 @@ def parse_args(argv=None) -> argparse.Namespace:
     return ap.parse_args(argv)
 
 
+def bind_problems(host: str, token: str, token_file: Path | None = None) -> list[tuple[bool, str]]:
+    """Safety check before listening (0.10.1). [(fatal, message)]. The receiver speaks plain HTTP and the token is the only
+    gate: on a public address it must sit behind a TLS reverse proxy, with a long random token."""
+    out: list[tuple[bool, str]] = []
+    try:
+        loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = False
+    if not loopback:
+        if len(token) < 24:
+            out.append((True, f"refusing to listen on {host}: the token is too short for a network-facing receiver "
+                              "(delete the token file and restart to generate a 256-bit one)"))
+        out.append((False, f"listening on {host}, not loopback: this is plain HTTP. Put a reverse proxy with TLS "
+                           "(Caddy, nginx) in front and let only the proxy reach this port; every request needs the bearer token "
+                           "(README: Server mode on a VPS)"))
+    if token_file is not None:
+        try:
+            if token_file.stat().st_mode & 0o077:
+                out.append((False, f"the token file {token_file} is readable by other users: chmod 600 it"))
+        except OSError:
+            pass
+    return out
+
+
 def main(argv=None):
     a = parse_args(argv)
     logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING,
@@ -1333,6 +1357,11 @@ def main(argv=None):
     if a.print_token_path:
         print(cfg.token_file)
         return 0
+    problems = bind_problems(cfg.host, cfg.token, cfg.token_file)
+    for fatal, msg in problems:
+        print(("error: " if fatal else "warning: ") + msg, file=sys.stderr, flush=True)
+    if any(f for f, _ in problems):
+        return 2
     pandoc_bin()
     srv = make_server(cfg)
     print(f"org-clipper-server {VERSION} on http://{cfg.host}:{cfg.port}{cfg.base_path} "

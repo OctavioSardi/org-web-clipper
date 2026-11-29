@@ -37,7 +37,7 @@
   };
   $('useDownloads').onclick = async () => {
     await oclSaveSettings({ mode: 'local', localWriter: canPick || oclIsAndroid() ? 'downloads' : 'auto' });
-    finish(`Local mode: each clip is downloaded as its own .org file into Downloads/${oclLocalDownloadsDir(await oclSettings())}/. ${canPick ? 'You can still pick a folder later in Options.' : ''}`);
+    finish(`Local mode: each clip is downloaded as its own .org file into Downloads/${oclLocalDownloadsDir(await oclSettings())}/. ${canPick ? 'You can still pick a folder later in Options.' : 'Options → Local mode lets you choose the subfolder (for example org/inbox) so Syncthing can pick the clips up.'}`);
   };
   $('useServer').onclick = async () => {
     const url = $('serverUrl').value.trim().replace(/\/+$/, '');
@@ -45,9 +45,12 @@
     const out = $('serverResult');
     if (!url || !token) { out.className = 'err'; out.textContent = 'Both the URL and the token are needed'; return; }
     out.className = ''; out.textContent = 'Testing…';
-    const res = await oclServerFetch('/templates', { timeoutMs: 8000 }, { serverUrl: url, token });
+    const acc = await oclServerAccess(url, { request: true });   // straight from the click
+    if (!acc.ok) { out.className = 'err'; out.textContent = '✗ ' + acc.error; return; }
+    if (!acc.granted) { out.className = 'err'; out.textContent = '✗ ' + (acc.error || 'The browser was not given access to ' + acc.info.origin); return; }
+    const res = await oclServerFetch('/templates', { timeoutMs: 8000 }, { serverUrl: acc.info.url, token });
     if (!res || !res.ok) { out.className = 'err'; out.textContent = '✗ ' + ((res && res.error) || 'no answer'); return; }
-    await oclSaveSettings({ mode: 'server', serverUrl: url, token });
+    await oclSaveSettings({ mode: 'server', serverUrl: acc.info.url, token });
     finish(`Server mode: ${res.templates.length} template(s) from Emacs. Clips go through the receiver at ${url}.`);
   };
   $('openOptions').onclick = () => chrome.runtime.openOptionsPage();

@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.10.1 (2026-11-29)
+
+Choose where clips go on Firefox and Android, use a remote server from there, and share to other apps.
+
+* **Downloads subfolder.** Firefox (and Firefox for Android) cannot give an extension a folder picker, so the folder that
+  *can* be chosen is a subfolder of Downloads. Options → *Downloads subfolder* (default `org-clips`; nested like
+  `org/inbox`) is used by every Downloads write, shown in the reader capture sheet with *Change folder…* and *Copy path*,
+  and in the phone launcher. The hint says what to give Syncthing: `Downloads/<subfolder>` (on Android usually
+  `/storage/emulated/0/Download/<subfolder>`). The value is sanitised: relative only, no `..` anywhere, no absolute or
+  drive paths, illegal characters become `_`, repeated slashes collapse, and an empty or invalid value falls back to `org-clips`.
+* **Server mode over HTTPS on Firefox and Android.** Checked end to end against a remote `https://` URL with a path prefix:
+  the bearer token header, extension origin check, mixed content and the offline queue (an outage is queued and filed once).
+  The Server URL field reads *Server URL (e.g. https://your-vps/org-clipper)* and is normalised; plain `http://` to a
+  non-local host warns, URLs with credentials are refused; Save and Test ask the browser for access to that origin from the
+  tap (Firefox needs the user gesture), and a blocked request says so instead of "failed to fetch".
+* **Receiver:** a non-loopback `--host` prints a warning and is refused with a token under 24 characters; a group/other
+  readable token file warns. The token is never logged.
+* **README:** the minimal safe VPS setup (loopback receiver, TLS reverse proxy, token, a template filing into the synced
+  `~/org/inbox`), the Firefox folder limits, and Syncthing notes.
+* **Share to app (best effort).** On touch devices the capture sheet has **Share to app**: the clip as Org text (page URL
+  on the first line, so apps like [Bloom](https://github.com/rrajath/bloom) get it as `%shared_url`) through the Android
+  share sheet; no share sheet, or a refusal, copies the text to the clipboard with a message. Not tested on a real device.
+* Tests: sanitizer and path building, remote-URL handling, share text and fallbacks, receiver remote-use checks, and e2e
+  scripts (`e2e12`, Chromium and Firefox) for the nested subfolder and for Server mode against a non-localhost HTTPS name.
+
 ## 0.10.0 (2026-11-29)
 
 Mobile first. The toolbar popup is awkward on Firefox for Android, so the phone UI moved onto the page.
