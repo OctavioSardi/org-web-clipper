@@ -29,7 +29,7 @@ from selenium.webdriver.support.ui import Select, WebDriverWait
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = json.loads((ROOT / "extension/manifest.json").read_text())["version"]
 XPI = ROOT / "dist" / f"org-web-clipper-firefox-{VERSION}.xpi"
-GECKO_ID = "org-web-clipper@octavio.local"
+GECKO_ID = "org-web-clipper@octaviosardi.dev"
 UUID = os.environ.get("OCL_FF_UUID", "7d0c1e1a-4f1b-4a7e-9c3e-0c11a5e0f0aa")
 BASE = f"moz-extension://{UUID}"
 SHOTS = Path(sys.argv[1] if len(sys.argv) > 1 else "/workspace/shots")

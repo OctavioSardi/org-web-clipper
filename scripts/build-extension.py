@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EXT = ROOT / "extension"
 DIST = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "dist"
-GECKO_ID = "org-web-clipper@octavio.local"
+GECKO_ID = "org-web-clipper@octaviosardi.dev"
 
 
 def files():
