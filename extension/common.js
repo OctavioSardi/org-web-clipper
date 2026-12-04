@@ -7,6 +7,7 @@ const OCL_DEFAULTS = {
   localWhenLocked: 'queue', // 0.9.1: when the folder needs a permission tap: queue (wait) | downloads (never blocked)
   serverUrl: 'http://127.0.0.1:14580',
   token: '',
+  disableBuiltinTemplates: false, // 0.11 (Server mode): hide Emacs' out-of-the-box templates (builtin: true)
   quickTemplate: '',
   includeHighlights: true,
   inlineHighlights: false, // legacy (0.3): true = bold marks; see highlightMarks
@@ -564,6 +565,21 @@ async function oclCacheGet(key) {
 async function oclCacheSet(key, data) {   // data.local: answered by local.js (Local mode)
   await chrome.storage.local.set({ [key]: { at: Date.now(), mode: data && data.local ? 'local' : 'server', data } });
 }
+// 0.11: the template list a surface may offer. In Server mode with "Disable out-of-the-box
+// templates" on, Emacs' starter templates (builtin: true) are left out; a template without the
+// flag (older Emacs / receiver) is the user's. The default moves to the first visible template.
+function oclFilterTemplates(data, settings) {
+  if (!data || !Array.isArray(data.templates) || oclIsLocal(settings) || !(settings && settings.disableBuiltinTemplates)) return data;
+  const templates = data.templates.filter(t => t.builtin !== true);
+  const hiddenKeys = data.templates.filter(t => t.builtin === true).map(t => t.key);
+  const hidden = hiddenKeys.length;
+  const def = templates.some(t => t.key === data.default) ? data.default : (templates[0] ? templates[0].key : null);
+  const out = { ...data, templates, default: def, builtin_hidden: hidden, builtin_hidden_keys: hiddenKeys };
+  if (!templates.length && hidden && !out.hint) out.hint = OCL_BUILTIN_HIDDEN_HINT;
+  return out;
+}
+const OCL_BUILTIN_HIDDEN_HINT = 'Out-of-the-box templates are disabled (Options → Server mode) and Emacs has no templates of your own. '
+  + 'Define one with (org-clipper-add-template ...) in your Emacs config, or turn the option off.';
 // where clips go, for messages: "the folder" / "Emacs"
 function oclTargetName(settings) { return oclIsLocal(settings) ? 'the folder' : 'Emacs'; }
 

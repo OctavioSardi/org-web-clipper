@@ -547,7 +547,7 @@
   let keySettings = { leader: 'Alt+Shift+Space', keymap: {} };
   let leaderCombo = null, keymap = {}, keyByChar = {};
   let wkMode = null; // null | 'menu' | 'pick' | 'preview' | 'queue' | 'tags' | 'fields'
-  let wkState = { templates: [], active: '', text: '', state: '' };
+  let wkState = { templates: [], active: '', text: '', state: '', hint: '' };
   let pickSel = 0, pickList = [];
 
   const KM_DEFAULTS = { toggle_highlighter: 'h', highlight_selection: 'y', annotate: 'a', delete_highlight: 'd',
@@ -686,7 +686,7 @@
       li.addEventListener('click', () => pick(t.key));
       ul.append(li);
     });
-    if (!pickList.length) ul.append(el('li', '', wkState.templates.length ? 'no match' : 'no templates (is Emacs answering?)'));
+    if (!pickList.length) ul.append(el('li', '', wkState.templates.length ? 'no match' : wkState.hint || (wkState.state === 'ok' && wkState.text) || 'no templates (is Emacs answering?)'));
     const on = ul.querySelector('li.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
   }
 
@@ -1079,7 +1079,7 @@
     renderMenu();
     const r = await bg('state');
     if (wkMode !== 'menu') return;
-    if (r && r.ok) wkState = { templates: r.templates || [], active: r.active, text: r.text, state: r.state, queue: r.queue };
+    if (r && r.ok) wkState = { templates: r.templates || [], active: r.active, text: r.text, state: r.state, hint: r.hint || '', queue: r.queue };
     else wkState = { ...wkState, text: (r && r.error) || 'no answer', state: 'offline' };
     renderMenu();
   }
@@ -1120,7 +1120,7 @@
         return;
       }
       case 'pick_template': wkMode = 'pick'; pickSel = 0; ensureUI().wk.replaceChildren(); renderPick('');
-        if (!wkState.templates.length) { const r = await bg('state'); if (r.ok) { wkState = { templates: r.templates, active: r.active, text: r.text, state: r.state }; renderPick(''); } }
+        if (!wkState.templates.length) { const r = await bg('state'); if (r.ok) { wkState = { templates: r.templates, active: r.active, text: r.text, state: r.state, hint: r.hint || '' }; renderPick(''); } }
         return;
       case 'edit_tags': return openTags();
       case 'edit_fields': return openFields(null, null);

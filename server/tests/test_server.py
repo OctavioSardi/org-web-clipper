@@ -104,7 +104,7 @@ class HttpTests(unittest.TestCase):
                     "if form=='(progn t)': print('t'); sys.exit(0)\n"
                     "req,resp=re.findall(r'\"([^\"]+\\.json)\"',form)[-2:]\n"
                     "r=json.load(open(req))\n"
-                    "out={'ok':True,'templates':[{'key':'wa','label':'A'}],'default':'wa'} if r['op']=='templates' else "
+                    "out={'ok':True,'templates':[{'key':'wa','label':'A','builtin':True},{'key':'mj','label':'M','builtin':False}],'default':'wa'} if r['op']=='templates' else "
                     "{'ok':True,'tags':['inbox','reading','work'],'agenda':True,'limit':500} if r['op']=='tags' else "
                     "{'ok':True,'files':['~/org/a.org'],'dirs':['~/org/'],'op':r['op']} if r['op']=='destinations' else "
                     "{'ok':True,'file':'~/org/clips.org','heading':r['data']['title'],'got':r['data']}\n"
@@ -281,6 +281,20 @@ class HttpTests(unittest.TestCase):
             os.unlink(self.busy)
         self.assertEqual(self.req("/health?deep=1")[2]["emacs_state"], "ok")
         self.assertNotIn("emacs_state", self.req("/health", token=False)[2])  # no Emacs probe without the token
+
+    def test_builtin_flag_survives_the_template_cache(self):
+        # 0.11: the extension hides Emacs' out-of-the-box templates by this flag, also from a cached answer
+        code, _, live = self.req("/templates")
+        self.assertEqual((code, live["cached"]), (200, False))
+        flags = {"wa": True, "mj": False}
+        self.assertEqual({t["key"]: t["builtin"] for t in live["templates"]}, flags)
+        open(self.busy, "w").close()
+        try:
+            code, _, cached = self.req("/templates")
+        finally:
+            os.unlink(self.busy)
+        self.assertEqual((code, cached["cached"]), (200, True))
+        self.assertEqual({t["key"]: t["builtin"] for t in cached["templates"]}, flags)
 
     def test_templates_do_not_queue_behind_a_running_clip(self):
         self.req("/templates")

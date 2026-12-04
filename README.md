@@ -925,6 +925,10 @@ or in Options → *Where clips go*.
      (org-clipper-use-example-templates))   ; the examples below, or your own
    ```
 
+   To own the starter templates instead, replace `(org-clipper-use-example-templates)` with the
+   `(org-clipper-add-template ...)` forms they are made of (see
+   [Owning the starter templates](#owning-the-starter-templates-in-your-config)).
+
    The `:load-path` form is what was tested. A `packages.el` variant such as
    `(package! org-clipper :recipe (:local-repo "~/apps/org-clipper" :files ("emacs/org-clipper.el")))`
    + `doom sync` should also work from a git checkout, but was not tested here.
@@ -1125,6 +1129,54 @@ Syncthing), and your own `org-clipper-highlight-function`.
 | `ww` | Worldbuilding reference | `~/org/worldbuilding.org` → `References` | selection, **interactive**: opens in Doom for editing (`C-c C-c`) |
 
 All live under a `w` “Web clips” prefix in `SPC X`.
+
+These templates are **built-in** (out of the box): `GET /templates` lists them with `"builtin": true`. Anything you
+define with `org-clipper-add-template` is `"builtin": false`, including a template that reuses a starter key such as
+`wa` (redefining a key makes it yours).
+
+### Owning the starter templates in your config
+
+`(org-clipper-use-example-templates)` is a single call; the templates it installs are not written out anywhere you can
+read or edit them. To make them yours, generate them as ordinary Elisp (0.11.0):
+
+* `M-x org-clipper-insert-example-templates` inserts, at point, the six starter templates as standalone
+  `(org-clipper-add-template ...)` forms plus `(setq org-clipper-default-template "wa")`. Run it in your `config.el`
+  (or inside a `config.org` source block).
+* `(org-clipper-example-templates-elisp)` returns the same text as a string, if you want to write it somewhere yourself.
+
+Then remove `(org-clipper-use-example-templates)` and edit the forms freely: targets, template text, options, `:sites`.
+A Doom config then looks like:
+
+```elisp
+(use-package! org-clipper
+  :load-path "~/.local/share/org-clipper/emacs"
+  :commands (org-clipper-server-call org-clipper org-clipper-add-template)
+  :config
+  ;; Org Web Clipper starter templates (from `org-clipper-example-templates-elisp').
+  (org-clipper-add-template
+   "wa" "Article (full page)"
+   `(entry (file+olp+datetree ,(expand-file-name "clips.org" org-directory))
+     "* %(org-clipper :title) %(org-clipper :tags) ...")
+   :description "Main content, highlights and your note, in a date tree in clips.org")
+  ;; ... wb wk wn wr ww ...
+  (setq org-clipper-default-template "wa"))
+```
+
+These templates report `"builtin": false`, so they stay visible when the extension hides the out-of-the-box ones.
+
+### Disabling the out-of-the-box templates (Server mode)
+
+Options → *Server mode* → **Disable out-of-the-box templates (only show templates defined in your Emacs config)**
+(0.11.0, off by default). When it is on, every template Emacs reports as `"builtin": true` is hidden in the popup, the
+keyboard leader, quick clip, the reader-view capture sheet, site rules and the default template. Templates you define
+with `org-clipper-add-template` stay, even ones that reuse a starter key. It applies at once, also to the cached list
+shown while Emacs is busy or offline. A template without the `builtin` flag (an older Emacs package or receiver) counts
+as yours. Local mode is not affected (its templates live in Options).
+
+If nothing is left, the popup says *No templates of your own in Emacs* and the hint explains the fix: define a
+template with `(org-clipper-add-template ...)` (or insert the starters as above), or turn the option off. Whenever a
+template list is known (live or cached), a remembered quick template, active template or draft pointing at a hidden
+template is never used as a fallback.
 
 ## VPS (remote Emacs)
 

@@ -105,26 +105,31 @@ function buildClip(page, { template, title, tags, note, options, destination, in
   return clip;
 }
 
-// Templates: always answer quickly. The last good list lives in storage and is
-// returned (flagged stale) whenever the server or Emacs cannot answer, so a
-// blocked Emacs never empties the template list. `state`: ok | busy | offline | error.
+// Templates: always answer quickly. The last cached list lives in storage and is
+// returned (flagged stale) whenever the server or Emacs cannot answer; a live
+// empty answer (`ok: true`, `templates: []`) is authoritative and updates the cache.
+// `state`: ok | busy | offline | error.
 let templatesInflight = null;
+// The cache keeps Emacs' full list; "Disable out-of-the-box templates" (0.11) is applied on every
+// way out, so toggling it takes effect at once, online or not.
 async function templates(force, timeoutMs = 6000) {
+  const s = await oclSettings();
+  const shown = (d) => oclFilterTemplates(d, s);
   const cached = await oclCacheGet('templates');
-  if (cached && !force && Date.now() - cached.at < 30000 && cached.data.state === 'ok') return { ...cached.data, age: Date.now() - cached.at };
+  if (cached && !force && Date.now() - cached.at < 30000 && cached.data.state === 'ok') return shown({ ...cached.data, age: Date.now() - cached.at });
   if (!templatesInflight) {
     templatesInflight = oclFetch('/templates', { timeoutMs }).finally(() => { templatesInflight = null; });
   }
   const data = await templatesInflight;
-  if (data.ok && (data.templates || []).length) {
+  if (data.ok && Array.isArray(data.templates) && (!data.cached || data.templates.length)) {   // a live empty list is an answer too
     const state = data.cached ? (data.emacs_state === 'busy' ? 'busy' : 'stale') : 'ok';
     const out = { ...data, state };
     if (!data.cached) await oclCacheSet('templates', out);
-    return out;
+    return shown(out);
   }
   const state = data.emacs_state === 'busy' ? 'busy' : data.error === 'Server timed out' ? 'stale'
     : data.status ? 'error' : 'offline';
-  if (cached) return { ...cached.data, ok: true, stale: true, state, error: data.error, hint: data.hint, age: Date.now() - cached.at };
+  if (cached) return shown({ ...cached.data, ok: true, stale: true, state, error: data.error, hint: data.hint, age: Date.now() - cached.at });
   return { ...data, ok: false, state };
 }
 
@@ -247,6 +252,7 @@ async function tagSuggestions(force, timeoutMs = 4000) {
 
 async function activeTemplate(tab, t) {
   const list = (t && t.templates) || [];
+  if (t && t.ok && !list.length) return null;   // an answer with no templates: nothing to remember (0.11: all hidden)
   const keys = new Set(list.map(x => x.key));
   const a = await getActive(tab.id);
   if (keys.has(a)) return a;
@@ -273,7 +279,8 @@ async function pickTemplate(list, def, url, forcedMode) {
   }
   const m = oclMatchTemplate(url, s.siteRules, list);
   if (m) return m.key;
-  return s.quickTemplate || def || (list[0] && list[0].key) || s.lastTemplate;   // offline with no cached list: the last one used
+  const quick = s.quickTemplate && (!list.length || list.some(x => x.key === s.quickTemplate)) ? s.quickTemplate : '';   // 0.11: not a hidden one
+  return quick || def || (list[0] && list[0].key) || s.lastTemplate;   // offline with no cached list: the last one used
 }
 
 // forcedMode: article | selection | bookmark | highlights (overrides the content option)
@@ -284,6 +291,8 @@ async function quickClip(tab, forcedMode, useActive, given) {
   try {
     const t = await templates();
     const list = t.templates || [];
+    // an answer with no templates (0.11: all of them hidden) is final; remembered keys are only for "no list at all"
+    if (t.ok && !list.length) throw new Error(t.hint || t.error || 'No templates from Emacs');
     const key = useActive ? await activeTemplate(tab, t) : await pickTemplate(list, t.ok && t.default, tab.url, forcedMode);
     if (!key) throw new Error(t.error || 'No templates from Emacs');
     const marks = oclHighlightMarks(s);
@@ -328,16 +337,18 @@ async function leader(tab, action, arg) {
   const t = await templates();
   const list = t.templates || [];
   const find = (k) => list.find(x => x.key === k);
+  const emptyErr = () => (t.ok && !list.length) ? { ok: false, error: t.hint || t.error || 'No templates from Emacs' } : null;
   switch (action) {
     case 'state': {
       const key = await activeTemplate(tab, t);
       oclQueueProcess().catch(() => {});   // opening the menu is a good moment to retry what is due
       const q = oclQueueSummary(await oclQueueIndex());
       const pinned = await getTabTags(tab.id);
-      return { ok: true, templates: list, active: key, state: t.state, error: t.error, text: oclTemplateToast(find(key)), queue: q, tags: pinned };
+      const text = !list.length && t.ok ? (t.hint || 'No templates exposed in Emacs') : oclTemplateToast(find(key));
+      return { ok: true, templates: list, active: key, state: t.state, error: t.error, hint: t.hint, text, queue: q, tags: pinned };
     }
     case 'capture_state': {       // the reader view's capture sheet (0.10)
-      if (!list.length) return { ok: false, error: t.error || 'No templates', templates: [] };
+      if (!list.length) return { ok: false, error: t.hint || t.error || 'No templates', templates: [] };
       const s = await oclSettings();
       let key = (await getActive(tab.id));
       if (!find(key)) { key = find(s.readerTemplate) ? s.readerTemplate : await activeTemplate(tab, t); await setActive(tab.id, key); }
@@ -365,7 +376,7 @@ async function leader(tab, action, arg) {
       return { ok: true, kind: st.writer, issue: st.issue || '', permission: st.permission, path: oclLocalDownloadsPath(st.downloadsDir), hint: oclLocalDownloadsHint(st.downloadsDir) };
     }
     case 'next_template': case 'prev_template': case 'set_template': {
-      if (!list.length) return { ok: false, error: t.error || 'No templates from Emacs' };
+      if (!list.length) return { ok: false, error: t.hint || t.error || 'No templates from Emacs' };
       const cur = await activeTemplate(tab, t);
       const key = action === 'set_template' ? arg : oclRotate(list, cur, action === 'next_template' ? 1 : -1);
       if (!find(key)) return { ok: false, error: 'Unknown template ' + key };
@@ -384,6 +395,7 @@ async function leader(tab, action, arg) {
       return { ok: true, text: `Pinned ${find(key) ? find(key).label : key} to ${h}` };
     }
     case 'tags_state': {
+      if (emptyErr()) return emptyErr();
       const key = await activeTemplate(tab, t);
       const defaults = oclTemplateOptions(find(key) || {}).tags || [];
       const pinned = await getTabTags(tab.id);
@@ -397,6 +409,7 @@ async function leader(tab, action, arg) {
       return { ok: true, tags: next, text: oclTagsLine(next) };
     }
     case 'tags_clear': {
+      if (emptyErr()) return emptyErr();
       await setTabTags(tab.id, [], true);
       const key = await activeTemplate(tab, t);
       const defaults = oclTemplateOptions(find(key) || {}).tags || [];
@@ -407,6 +420,7 @@ async function leader(tab, action, arg) {
     case 'queue_retry': { const r = await oclQueueAction({ action: 'retry_all' }); return { ...r, text: oclQueueText(r) }; }
     case 'queue_discard': return oclQueueAction({ action: 'discard', id: arg });
     case 'fields_state': {
+      if (emptyErr()) return emptyErr();
       const key = await activeTemplate(tab, t);
       const tpl = find(key) || {};
       if (!oclFieldsOf(tpl).length) return { ok: false, error: `Template “${tpl.label || key}” has no fields` };
@@ -415,6 +429,7 @@ async function leader(tab, action, arg) {
       return { ok: true, ...fieldsPrompt(tpl, page, oclFieldValues(tpl, stored && oclCarryFields(stored, tpl), page).values) };
     }
     case 'fields_set': {
+      if (emptyErr()) return emptyErr();
       const key = await activeTemplate(tab, t);
       const tpl = find(key) || {};
       const fv = oclFieldValues(tpl, arg && arg.values, await pageForFieldDefaults(tab, tpl));
@@ -427,6 +442,7 @@ async function leader(tab, action, arg) {
     case 'clip_highlights': return quickClip(tab, 'highlights', true, arg && arg.fields);
     case 'clip': return quickClip(tab, null, true, arg && arg.fields);
     case 'share_text': {          // 0.10.1: the clip as Org text for the share sheet, nothing is filed
+      if (emptyErr()) return emptyErr();
       const key = await activeTemplate(tab, t);
       const tpl = find(key) || {};
       const s = await oclSettings();
@@ -456,6 +472,7 @@ async function leader(tab, action, arg) {
       return { ok: true, ...oclShareText({ url: page.url || tab.url, title: p.title || page.title, org }), template: key };
     }
     case 'preview': {
+      if (emptyErr()) return emptyErr();
       const key = await activeTemplate(tab, t);
       const tpl = find(key) || {};
       const s = await oclSettings();

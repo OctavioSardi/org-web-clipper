@@ -2,7 +2,7 @@
 
 ;; Copyright (C) 2026 Octavio
 ;; Author: Octavio
-;; Version: 0.10.1
+;; Version: 0.11.0
 ;; Package-Requires: ((emacs "29.1") (org "9.6"))
 ;; Keywords: outlines, hypermedia, convenience
 ;; SPDX-License-Identifier: MIT
@@ -55,6 +55,9 @@ PLIST may contain:
                 edit before \\[org-capture-finalize]; otherwise the
                 clip is filed at once (immediate finish).
   :description  free text shown under the label.
+  :builtin      set by `org-clipper-use-example-templates' on its starter
+                templates; the extension can hide those (Options ->
+                Server mode).  Leave it out in your own templates.
   :sites        list of site patterns that preselect this template in
                 the popup: a domain (\"wikipedia.org\"), a URL glob
                 (\"https://github.com/*/issues/*\") or a /regex/.
@@ -675,16 +678,12 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
                 (list (append (list key label) props))))
   key)
 
-;;;###autoload
-(defun org-clipper-use-example-templates ()
-  "Install the example templates (wa wb wk wn wr ww) under the \"w\" prefix."
-  (interactive)
-  (let ((clips (expand-file-name "clips.org" org-directory))
-        (reading (expand-file-name "reading.org" org-directory))
-        (world (expand-file-name "worldbuilding.org" org-directory)))
-    (org-clipper-add-template
+;;;; Starter (example) templates
+
+(defconst org-clipper--example-template-forms
+  '((org-clipper-add-template
      "wa" "Article (full page)"
-     `(entry (file+olp+datetree ,clips)
+     `(entry (file+olp+datetree ,(expand-file-name "clips.org" org-directory))
              "* %(org-clipper :title) %(org-clipper :tags)
 %(org-clipper :properties)
 %(org-clipper :note)
@@ -695,7 +694,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
      :description "Main content, highlights and your note, in a date tree in clips.org")
     (org-clipper-add-template
      "wb" "Bookmark"
-     `(entry (file+headline ,clips "Bookmarks")
+     `(entry (file+headline ,(expand-file-name "clips.org" org-directory) "Bookmarks")
              "* %(org-clipper :link) %(org-clipper :tags)
 %(org-clipper :properties)
 %(org-clipper :description)
@@ -704,7 +703,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
      :description "Link, metadata and note only")
     (org-clipper-add-template
      "wk" "Bookmark + page archive"
-     `(entry (file+headline ,clips "Bookmarks")
+     `(entry (file+headline ,(expand-file-name "clips.org" org-directory) "Bookmarks")
              "* %(org-clipper :link) %(org-clipper :tags)
 %(org-clipper :properties)
 %(org-clipper :description)
@@ -717,7 +716,8 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
      :description "Bookmark that also stores the full page (and highlights as a list)")
     (org-clipper-add-template
      "wn" "Standalone article (own .org file)"
-     `(entry (file ,clips)            ; replaced by :destination below
+     ;; the file target is replaced by :destination
+     `(entry (file ,(expand-file-name "clips.org" org-directory))
              "* %(org-clipper :title)
 %(org-clipper :properties)
 %(org-clipper :note)
@@ -728,7 +728,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
      :description "Each clip becomes its own file in clips/ (#+title, #+filetags, ROAM_REFS)")
     (org-clipper-add-template
      "wr" "Reading notes (highlights)"
-     `(entry (file+headline ,reading "Reading notes")
+     `(entry (file+headline ,(expand-file-name "reading.org" org-directory) "Reading notes")
              "* %(org-clipper :title) %(org-clipper :tags)
 %(org-clipper :properties)
 %(org-clipper :note)
@@ -740,7 +740,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
      :description "Only your highlights (one subheading each, colour tags), in reading.org")
     (org-clipper-add-template
      "ww" "Worldbuilding reference"
-     `(entry (file+headline ,world "References")
+     `(entry (file+headline ,(expand-file-name "worldbuilding.org" org-directory) "References")
              "* REF %(org-clipper :title) %(org-clipper :tags)
 %(org-clipper :properties)
 %?
@@ -749,9 +749,67 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
 %(org-clipper :section \"Highlights\" :highlights)"
              :empty-lines 1)
      :mode 'selection :interactive t :tags '("worldbuilding")
-     :description "Opens in Emacs to edit; selection + highlights in worldbuilding.org")
-    (unless org-clipper-default-template (setq org-clipper-default-template "wa"))
-    org-clipper-templates))
+     :description "Opens in Emacs to edit; selection + highlights in worldbuilding.org"))
+  "The starter templates (wa wb wk wn wr ww), as `org-clipper-add-template' forms.
+The single source for both `org-clipper-use-example-templates' (which
+evaluates them) and `org-clipper-example-templates-elisp' (which prints them).")
+
+;;;###autoload
+(defun org-clipper-use-example-templates ()
+  "Install the example templates (wa wb wk wn wr ww) under the \"w\" prefix.
+They are marked :builtin, so the extension can hide them; redefining a key
+with `org-clipper-add-template' makes it yours (not built-in).  To own and
+edit them in your config instead, see `org-clipper-insert-example-templates'."
+  (interactive)
+  (dolist (form org-clipper--example-template-forms)
+    (let* ((key (eval form t))
+           (e (assoc key org-clipper-templates)))
+      (setcdr (cdr e) (plist-put (cddr e) :builtin t))))
+  (unless org-clipper-default-template (setq org-clipper-default-template "wa"))
+  org-clipper-templates)
+
+(defun org-clipper--example-form-string (form)
+  "Print the `org-clipper-add-template' FORM readably.
+KEY and LABEL first, then SPEC, then one PROPS pair per line."
+  (pcase-let ((`(,fn ,key ,label ,spec . ,props) form)
+              (print (lambda (x) (let ((print-quoted t) (print-escape-newlines nil)
+                                       (print-length nil) (print-level nil))
+                                   (prin1-to-string x)))))
+    (concat (format "(%s %s %s\n %s" fn (funcall print key) (funcall print label)
+                    (pcase spec
+                      ;; `(TYPE TARGET TEMPLATE . PROPS): the template on its own line
+                      (`(\` (,type ,target ,template . ,rest))
+                       (format "`(%s %s\n   %s%s)" type
+                               ;; inside the backquote so ,(...) prints as such
+                               (substring (funcall print (list '\` target)) 1)
+                               (funcall print template)
+                               (mapconcat (lambda (x) (concat " " (funcall print x))) rest "")))
+                      (_ (funcall print spec))))
+            (mapconcat (lambda (pair) (format "\n %s %s" (funcall print (car pair))
+                                              (funcall print (cadr pair))))
+                       (seq-partition props 2) "")
+            ")")))
+
+;;;###autoload
+(defun org-clipper-example-templates-elisp ()
+  "Return the starter templates (wa wb wk wn wr ww) as Elisp for your config.
+The string holds standalone `org-clipper-add-template' forms, the same
+definitions `org-clipper-use-example-templates' installs, but user-owned
+\(not built-in), plus the default template setup.  Paste it in place of
+\(org-clipper-use-example-templates) and edit freely."
+  (concat ";; Org Web Clipper starter templates (from `org-clipper-example-templates-elisp').\n"
+          (mapconcat #'org-clipper--example-form-string org-clipper--example-template-forms "\n\n")
+          "\n\n(unless org-clipper-default-template (setq org-clipper-default-template \"wa\"))\n"))
+
+;;;###autoload
+(defun org-clipper-insert-example-templates ()
+  "Insert the starter templates as editable Elisp forms at point.
+They are `org-clipper-add-template' calls (see
+`org-clipper-example-templates-elisp').
+Use it in your config (or a `config.org' source block) instead of calling
+`org-clipper-use-example-templates', so the templates are yours to edit."
+  (interactive)
+  (insert (org-clipper-example-templates-elisp)))
 
 ;;;; Capture
 
@@ -854,6 +912,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
                        (list :key key :label (or (cadr e) (cadr tpl))
                              :mode (format "%s" (or (plist-get props :mode) "article"))
                              :interactive (if (plist-get props :interactive) t :false)
+                             :builtin (if (plist-get props :builtin) t :false)
                              :description (or (plist-get props :description) "")
                              :target (or (org-clipper--target-desc tpl) "")
                              :sites (vconcat (mapcar (lambda (x) (format "%s" x))

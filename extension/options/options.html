@@ -129,6 +129,9 @@
   <label class="field"><span class="lbl">Token</span>
     <input id="token" type="password" autocomplete="off" placeholder="contents of ~/.config/org-clipper/token on the server"></label>
   <div class="row"><button id="save" class="primary">Save</button><button id="test">Test connection</button><span id="result"></span></div>
+  <label class="chk"><input type="checkbox" id="disableBuiltinTemplates"> Disable out-of-the-box templates (only show templates defined in your Emacs config)</label>
+  <p class="hint">Hides the starter templates installed by <code>(org-clipper-use-example-templates)</code> everywhere in the extension.
+    Templates you define with <code>(org-clipper-add-template ...)</code> in Emacs stay available, even ones that reuse a starter key like <code>wa</code>.</p>
   <p class="hint">This extension's origin: <code id="extOrigin"></code><br>
     Chrome: the server accepts the pinned ID by default. Firefox gives every install its own UUID: start the
     server with <code>--allow-origin <span id="extOrigin2"></span></code> or <code>--allow-any-extension-origin</code>.</p>
