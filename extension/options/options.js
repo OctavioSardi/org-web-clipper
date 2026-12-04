@@ -112,7 +112,8 @@ async function test() {
   if (!h.ok) { $('result').className = 'err'; $('result').textContent = h.error; return; }
   const s = await oclSettings();
   const data = await fillTemplates(s.quickTemplate);
-  if (data && data.ok) {
+  if (data && data.ok && !data.templates.length && data.hint) { $('result').className = 'err'; $('result').textContent = `Connected · Emacs ${data.emacs} · ${data.hint}`; }
+  else if (data && data.ok) {
     $('result').className = 'ok';
     $('result').textContent = `OK · ${data.templates.length} template(s)` +
       (data.builtin_hidden ? ` (${data.builtin_hidden} out-of-the-box hidden)` : '') + ` · Emacs ${data.emacs}` +

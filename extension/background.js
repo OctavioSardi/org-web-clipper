@@ -251,6 +251,7 @@ async function tagSuggestions(force, timeoutMs = 4000) {
 
 async function activeTemplate(tab, t) {
   const list = (t && t.templates) || [];
+  if (t && t.ok && !list.length) return null;   // an answer with no templates: nothing to remember (0.11: all hidden)
   const keys = new Set(list.map(x => x.key));
   const a = await getActive(tab.id);
   if (keys.has(a)) return a;
@@ -289,6 +290,8 @@ async function quickClip(tab, forcedMode, useActive, given) {
   try {
     const t = await templates();
     const list = t.templates || [];
+    // an answer with no templates (0.11: all of them hidden) is final; remembered keys are only for "no list at all"
+    if (t.ok && !list.length) throw new Error(t.hint || t.error || 'No templates from Emacs');
     const key = useActive ? await activeTemplate(tab, t) : await pickTemplate(list, t.ok && t.default, tab.url, forcedMode);
     if (!key) throw new Error(t.error || 'No templates from Emacs');
     const marks = oclHighlightMarks(s);
@@ -339,10 +342,11 @@ async function leader(tab, action, arg) {
       oclQueueProcess().catch(() => {});   // opening the menu is a good moment to retry what is due
       const q = oclQueueSummary(await oclQueueIndex());
       const pinned = await getTabTags(tab.id);
-      return { ok: true, templates: list, active: key, state: t.state, error: t.error, text: oclTemplateToast(find(key)), queue: q, tags: pinned };
+      const text = !list.length && t.ok ? (t.hint || 'No templates exposed in Emacs') : oclTemplateToast(find(key));
+      return { ok: true, templates: list, active: key, state: t.state, error: t.error, text, queue: q, tags: pinned };
     }
     case 'capture_state': {       // the reader view's capture sheet (0.10)
-      if (!list.length) return { ok: false, error: t.error || 'No templates', templates: [] };
+      if (!list.length) return { ok: false, error: t.hint || t.error || 'No templates', templates: [] };
       const s = await oclSettings();
       let key = (await getActive(tab.id));
       if (!find(key)) { key = find(s.readerTemplate) ? s.readerTemplate : await activeTemplate(tab, t); await setActive(tab.id, key); }
@@ -370,7 +374,7 @@ async function leader(tab, action, arg) {
       return { ok: true, kind: st.writer, issue: st.issue || '', permission: st.permission, path: oclLocalDownloadsPath(st.downloadsDir), hint: oclLocalDownloadsHint(st.downloadsDir) };
     }
     case 'next_template': case 'prev_template': case 'set_template': {
-      if (!list.length) return { ok: false, error: t.error || 'No templates from Emacs' };
+      if (!list.length) return { ok: false, error: t.hint || t.error || 'No templates from Emacs' };
       const cur = await activeTemplate(tab, t);
       const key = action === 'set_template' ? arg : oclRotate(list, cur, action === 'next_template' ? 1 : -1);
       if (!find(key)) return { ok: false, error: 'Unknown template ' + key };

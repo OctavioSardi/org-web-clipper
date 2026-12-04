@@ -140,7 +140,7 @@ function renderTemplates(data) {
   if (!tpls.length) {
     const o = document.createElement('option');
     o.value = '';
-    o.textContent = data && data.ok && !data.stale ? 'No templates exposed in Emacs' : '⟳ Waiting for Emacs…';
+    o.textContent = data && data.ok && !data.stale ? (data.builtin_hidden ? 'No templates of your own in Emacs' : 'No templates exposed in Emacs') : '⟳ Waiting for Emacs…';
     sel.appendChild(o);
     sel.disabled = true;
     return;
@@ -172,7 +172,9 @@ async function onTemplate(initial) {
   }
   const pinned = (settings.siteRules || []).find(r => r.pattern === host(page && page.url) && r.template === t.key);
   $('pinSite').hidden = !page || !host(page.url) || !!pinned;
-  if (initial && draft && draft.options) setOptions(draft.options);
+  // a draft written for another template (0.11: one now hidden) keeps its text and tags, not that template's options
+  const draftFits = initial && draft && draft.template === t.key;
+  if (draftFits && draft.options) setOptions(draft.options);
   else {
     const o = { ...tplOpts };
     if (initial && page && page.selection_html && o.include_content === 'full') o.include_content = 'selection';
@@ -192,7 +194,7 @@ async function onTemplate(initial) {
   renderFields();
   updateTagsHint();
   describeDest();
-  if (initial && draft && draft.dest) setDestination(draft.dest);
+  if (draftFits && draft.dest) setDestination(draft.dest);
   else if (!initial) setDestination(null);
   saveDraft();
 }

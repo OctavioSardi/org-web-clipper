@@ -686,7 +686,7 @@
       li.addEventListener('click', () => pick(t.key));
       ul.append(li);
     });
-    if (!pickList.length) ul.append(el('li', '', wkState.templates.length ? 'no match' : 'no templates (is Emacs answering?)'));
+    if (!pickList.length) ul.append(el('li', '', wkState.templates.length ? 'no match' : wkState.state === 'ok' && wkState.text ? wkState.text : 'no templates (is Emacs answering?)'));
     const on = ul.querySelector('li.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
   }
 
