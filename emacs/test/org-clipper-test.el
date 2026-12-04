@@ -86,6 +86,97 @@
      (should (eq (plist-get r :ok) t))
      (should (file-exists-p (expand-file-name "mine.org" dir))))))
 
+;;;; Starter templates as user-owned Elisp
+
+(defmacro org-clipper-test--with-clean-env (setup &rest body)
+  "Run BODY in a fresh env (DIR bound) after calling SETUP with no templates defined."
+  `(let* ((dir (make-temp-file "org-clipper-test" t))
+          (org-directory dir)
+          (org-capture-templates nil)
+          (org-clipper-templates nil)
+          (org-clipper-default-template nil))
+     (unwind-protect (progn (funcall ,setup) ,@body)
+       (dolist (b (buffer-list))
+         (when (and (buffer-file-name b) (string-prefix-p dir (buffer-file-name b)))
+           (with-current-buffer b (set-buffer-modified-p nil)) (kill-buffer b)))
+       (delete-directory dir t))))
+
+(defun org-clipper-test--eval-string (code)
+  "Evaluate every form in the string CODE, as loading a config file would."
+  (with-temp-buffer
+    (insert code)
+    (goto-char (point-min))
+    (condition-case nil
+        (while t (eval (read (current-buffer)) t))
+      (end-of-file nil))))
+
+(defun org-clipper-test--templates-sans-builtin (r dir)
+  "Templates of response R without :builtin, printed with the temp DIR replaced."
+  (replace-regexp-in-string
+   (regexp-quote (file-name-as-directory dir)) "DIR/"
+   (prin1-to-string (mapcar (lambda (x) (org-plist-delete (copy-sequence x) :builtin))
+                            (plist-get r :templates)))
+   t t))
+
+(ert-deftest org-clipper-test-example-elisp-registers-user-templates ()
+  (let* ((code (org-clipper-example-templates-elisp))
+         (builtin nil) (builtin-meta nil) (mine nil) (mine-meta nil))
+    (org-clipper-test--with-clean-env #'org-clipper-use-example-templates
+      (setq builtin (org-clipper-test--req dir '(:op "templates"))
+            builtin-meta (org-clipper-test--templates-sans-builtin builtin dir)))
+    (org-clipper-test--with-clean-env (lambda () (org-clipper-test--eval-string code))
+      (setq mine (org-clipper-test--req dir '(:op "templates"))
+            mine-meta (org-clipper-test--templates-sans-builtin mine dir)))
+    (should-not (string-match-p ":builtin" code))
+    (should (equal (org-clipper-test--builtin-flags mine)
+                   '(("wa") ("wb") ("wk") ("wn") ("wr") ("ww"))))
+    (should (equal (plist-get mine :default) "wa"))
+    (should (equal (plist-get builtin :default) "wa"))
+    (should (string-match-p "DIR/clips.org" builtin-meta))
+    (should (equal mine-meta builtin-meta))))
+
+(defun org-clipper-test--clip-snapshot (dir)
+  "Clip the test data with every non-interactive starter; return the filed files, DIR-relative."
+  (dolist (key '("wa" "wb" "wk" "wn" "wr"))
+    (should (eq t (plist-get (org-clipper-test--req
+                              dir `(:op "clip" :template ,key :data ,org-clipper-test--data))
+                             :ok))))
+  (save-some-buffers t)
+  (mapcar (lambda (f) (cons (file-relative-name f dir) (org-clipper-test--read f)))
+          (sort (seq-remove (lambda (f) (string-match-p "/\\(req\\|resp\\)\\.json\\'" f))
+                            (directory-files-recursively dir ""))
+                #'string<)))
+
+(defun org-clipper-test--capture-entries (dir)
+  (replace-regexp-in-string (regexp-quote (file-name-as-directory dir)) "DIR/"
+                            (prin1-to-string org-capture-templates) t t))
+
+(ert-deftest org-clipper-test-example-elisp-clips-like-builtins ()
+  (let ((code (org-clipper-example-templates-elisp))
+        builtin-files builtin-capture mine-files mine-capture)
+    (org-clipper-test--with-clean-env #'org-clipper-use-example-templates
+      (setq builtin-capture (org-clipper-test--capture-entries dir)
+            builtin-files (org-clipper-test--clip-snapshot dir)))
+    (org-clipper-test--with-clean-env (lambda () (org-clipper-test--eval-string code))
+      (setq mine-capture (org-clipper-test--capture-entries dir)
+            mine-files (org-clipper-test--clip-snapshot dir)))
+    (should (equal (mapcar #'car builtin-files)
+                   (list "clips.org" (car (nth 1 builtin-files)) "reading.org")))
+    (should (string-prefix-p "clips/" (car (nth 1 builtin-files))))
+    (should (equal mine-files builtin-files))
+    ;; ww is interactive (opens a capture buffer), so compare its capture entry too
+    (should (string-match-p "\"ww\" \"Worldbuilding reference\"" mine-capture))
+    (should (equal mine-capture builtin-capture))))
+
+(ert-deftest org-clipper-test-insert-example-templates-at-point ()
+  (with-temp-buffer
+    (insert ";; before\n;; after\n")
+    (goto-char (point-min)) (forward-line 1)
+    (call-interactively #'org-clipper-insert-example-templates)
+    (should (equal (buffer-string)
+                   (concat ";; before\n" (org-clipper-example-templates-elisp) ";; after\n")))
+    (should (looking-at-p ";; after"))))
+
 (ert-deftest org-clipper-test-clip-article ()
   (org-clipper-test--with-env
    (let* ((r (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,org-clipper-test--data)))
