@@ -13,11 +13,14 @@ async function activeTab() {
 
 async function ensureHighlighter(tabId) {
   try {
-    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => !!window.__orgClipperHL });
+    // ready only with the colour-key helper too: a tab injected without it (before 0.11.1) heals here
+    const [r] = await chrome.scripting.executeScript({ target: { tabId },
+      func: () => !!window.__orgClipperHL && typeof oclColorIndexFromEvent === 'function' });
     if (r && r.result) return;
   } catch (_) { /* fall through */ }
   await chrome.scripting.insertCSS({ target: { tabId }, files: ['content/highlighter.css'] }).catch(() => {});
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['theme.js', 'content/highlighter.js'] });
+  // same order as the manifest's content scripts: the highlighter calls oclColorIndexFromEvent (color-key.js)
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['theme.js', 'content/color-key.js', 'content/highlighter.js'] });
 }
 
 // reader view: content/reader.js is a content script; pages opened before the
