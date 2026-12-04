@@ -1149,6 +1149,10 @@
     }
   }
 
+  // color-key.js normally loads first (manifest order, ensureHighlighter); if a tab got this script without it,
+  // a missing helper means "not a colour key" rather than a ReferenceError that aborts the key dispatch
+  const colorIndex = (e) => (typeof oclColorIndexFromEvent === 'function' ? oclColorIndexFromEvent(e) : 0);
+
   const STAY_OPEN = new Set(['next_template', 'prev_template']);
 
   function onLeaderKey(e) {
@@ -1158,7 +1162,7 @@
     if (k === 'Escape' || (e.ctrlKey && k === 'g')) { closeLeader(); return; }
     if (wkMode === 'preview') { if (k === keymap.clip) { closeLeader(); runAction('clip'); } else closeLeader(); return; }
     if (wkMode === 'queue') { onQueueKey(e); return; }
-    const ni = oclColorIndexFromEvent(e);
+    const ni = colorIndex(e);
     if (ni) { color = COLORS[ni - 1]; renderBar(); renderMenu(); toast('Colour: ' + color); return; }
     const a = !e.ctrlKey && !e.altKey && !e.metaKey && keyByChar[k];
     if (!a) { toast(`${k === ' ' ? 'Space' : k} is not bound (Esc closes)`, 'err'); return; }
@@ -1185,7 +1189,7 @@
     // highlighter mode: the highlight keys work without the leader
     if (!mode) return;
     if (e.key === 'Escape') { if (ui && !ui.pop.classList.contains('hidden')) return; e.preventDefault(); setMode(false); toast('Highlighter off'); return; }
-    const ni = oclColorIndexFromEvent(e);
+    const ni = colorIndex(e);
     if (ni) { e.preventDefault(); e.stopImmediatePropagation(); color = COLORS[ni - 1]; renderBar(); toast('Colour: ' + color); return; }
     const a = keyByChar[e.key];
     if (a && HL_ACTIONS.includes(a)) { e.preventDefault(); e.stopImmediatePropagation(); runAction(a); }
