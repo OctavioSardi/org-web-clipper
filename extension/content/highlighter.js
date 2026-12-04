@@ -446,7 +446,11 @@
   } catch (_) { /* extension reloaded */ }
 
   function ensureUI() {
-    if (ui) return ui;
+    if (ui) {
+      // a page script or SPA re-render removed it: put the same host back
+      if (!ui.host.isConnected) (document.body || document.documentElement).appendChild(ui.host);
+      return ui;
+    }
     const host = document.createElement('org-clipper-ui');
     const root = host.attachShadow({ mode: 'closed' });
     uiHost = host;
@@ -1072,7 +1076,18 @@
     else qArmed = '';
   }
 
+  // Opened by the browser shortcut while an iframe (embed, video, ad) has focus: the keys that follow would go
+  // to the iframe, not to this frame's listener. Pull focus back to the top window, but only then: focus
+  // already in this document stays put, so a text selection survives.
+  function reclaimFocus() {
+    const a = document.activeElement;
+    if (!a || !/^i?frame$/i.test(a.tagName || '')) return;
+    try { a.blur(); } catch (_) { /* cross-origin quirks */ }
+    try { window.focus(); } catch (_) { /* ignore */ }
+  }
+
   async function openLeader() {
+    reclaimFocus();
     const u = ensureUI();
     wkMode = 'menu';
     u.wk.classList.remove('hidden');
@@ -1108,7 +1123,11 @@
         toast(`Deleted highlight “${((h && h.text) || '').slice(0, 50)}”`); return;
       }
       case 'toggle_reader': {
-        if (window.__orgClipperReader) { window.__orgClipperReader.toggle(); return; }
+        if (window.__orgClipperReader) {
+          try { await window.__orgClipperReader.toggle(); }
+          catch (e) { toast('Reader view: ' + ((e && e.message) || e), 'err'); }
+          return;
+        }
         const r = await bg('reader_toggle');
         if (!r.ok) toast(r.error || 'Reader view is not available here', 'err');
         return;
