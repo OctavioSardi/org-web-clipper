@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.11.0 (2026-12-04)
+
+Own your templates in Emacs, and hide the out-of-the-box ones in Server mode.
+
+* **Built-in templates are tagged.** The starter templates installed by `(org-clipper-use-example-templates)`
+  (`wa`, `wb`, `wk`, `wn`, `wr`, `ww`) are now marked `:builtin`, and `GET /templates` reports `"builtin": true` for
+  them. Templates you define with `(org-clipper-add-template ...)` are `"builtin": false`, including ones that reuse a
+  starter key such as `wa` (redefining a key makes it yours).
+* **Options → Server mode → *Disable out-of-the-box templates*.** Off by default. When on, the starter templates are
+  hidden everywhere in the extension (popup, keyboard leader, quick clip, reader-view capture sheet, site rules and the
+  default template); your own templates stay. Toggling applies at once, online or offline (the cache keeps Emacs' full
+  list and the filter is applied on the way out). A template without the flag (older Emacs package or receiver) counts
+  as yours. Local mode is not affected.
+* **Clear empty states, no hidden fallbacks.** With the option on and no templates of your own, the popup says *No
+  templates of your own in Emacs* and the hint explains how to define one or turn the option off. A remembered quick
+  template, active template or popup draft that points at a hidden template is not used.
+* **Starter templates as your own Elisp.** `org-clipper-example-templates-elisp` returns the six starter templates as
+  standalone, editable `(org-clipper-add-template ...)` forms (plus `(setq org-clipper-default-template "wa")`), and
+  `M-x org-clipper-insert-example-templates` inserts them at point. Paste them into your config in place of
+  `(org-clipper-use-example-templates)` to inspect and change them the Emacs way. Both are generated from the same
+  definitions the helper installs, so they cannot drift.
+* Tests: Emacs ERT for the `:builtin` flag, overrides and the generated Elisp (evaluates to the same templates, all
+  user-owned); Node tests for the filter, the empty states and stale-cache filtering; a receiver test that the `builtin`
+  flag survives its template cache.
+
 ## 0.10.1 (2026-11-29)
 
 Choose where clips go on Firefox and Android, use a remote server from there, and share to other apps.
