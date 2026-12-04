@@ -161,3 +161,44 @@ test('leader and reader capture sheet: a remembered hidden built-in falls back t
   assert.equal((await api.leader(tab, 'next_template')).active, 'mj');
   assert.equal((await api.leader(tab, 'set_template', 'wa')).ok, false);
 });
+
+// ---- Ticket 02: empty states and remembered keys --------------------------------------------
+const ONLY_BUILTINS = () => { const p = EMACS(); p.templates = p.templates.filter(t => t.builtin); return p; };
+
+test('quick clip with every template hidden files nothing and says why (no remembered built-in is used)', async () => {
+  const { api, server, sent } = setup({ payload: ONLY_BUILTINS(),
+    settings: { disableBuiltinTemplates: true, quickTemplate: 'wa', lastTemplate: 'wb', queue: false } });
+  const r = await api.quickClip({ id: 3, url: 'https://e.org/x' });
+  assert.equal(r.ok, false);
+  assert.equal(server.clips.length, 0);
+  assert.match(r.error, /out-of-the-box/i);
+  assert.ok(sent.some(m => m.type === 'ocl:toast' && /out-of-the-box/i.test(m.text)));
+});
+
+test('leader with every template hidden: the menu shows the hint, nothing is active, rotating explains why', async () => {
+  const tab = { id: 3, url: 'https://e.org/x' };
+  const { api } = setup({ payload: ONLY_BUILTINS(), settings: { disableBuiltinTemplates: true, lastTemplate: 'wa' }, session: { 'active:3': 'wb' } });
+  const st = await api.leader(tab, 'state');
+  assert.equal(st.ok, true);
+  assert.deepEqual(plain(st.templates), []);
+  assert.ok(!st.active);
+  assert.match(st.text, /out-of-the-box/i);
+  const next = await api.leader(tab, 'next_template');
+  assert.equal(next.ok, false);
+  assert.match(next.error, /out-of-the-box/i);
+});
+
+test('reader capture sheet with every template hidden: the sheet explains why instead of "No templates"', async () => {
+  const { api } = setup({ payload: ONLY_BUILTINS(), settings: { disableBuiltinTemplates: true, readerTemplate: 'wa' } });
+  const cap = await api.leader({ id: 3, url: 'https://e.org/x' }, 'capture_state');
+  assert.equal(cap.ok, false);
+  assert.deepEqual(plain(cap.templates), []);
+  assert.match(cap.error, /out-of-the-box/i);
+});
+
+test('leader clip with a hidden built-in remembered for the tab (and as last used) files with a visible template', async () => {
+  const { api, server } = setup({ settings: { disableBuiltinTemplates: true, lastTemplate: 'wb', queue: false }, session: { 'active:3': 'wa' } });
+  const r = await api.leader({ id: 3, url: 'https://e.org/x' }, 'clip');
+  assert.equal(r.ok, true, r.error);
+  assert.equal(server.clips[0].template, 'mj');
+});
