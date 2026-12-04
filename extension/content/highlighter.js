@@ -1076,12 +1076,16 @@
     else qArmed = '';
   }
 
-  // Opened by the browser shortcut while an iframe (embed, video, ad) has focus: the keys that follow would go
-  // to the iframe, not to this frame's listener. Pull focus back to the top window, but only then: focus
-  // already in this document stays put, so a text selection survives.
+  // Opened by the browser shortcut while an embedded frame (iframe, shadow-hosted iframe, fencedframe,
+  // embed, object) has focus: the keys that follow would go to it, not to this frame's listener. Pull
+  // focus back to the top window, and restore it if the user cancels the menu with Esc / Ctrl+G.
+  let wkPrevFocus = null;
   function reclaimFocus() {
-    const a = document.activeElement;
-    if (!a || !/^i?frame$/i.test(a.tagName || '')) return;
+    wkPrevFocus = null;
+    let a = document.activeElement;
+    while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    if (!a || !/^(i?frame|fencedframe|embed|object)$/i.test(a.tagName || '')) return;
+    wkPrevFocus = a;
     try { a.blur(); } catch (_) { /* cross-origin quirks */ }
     try { window.focus(); } catch (_) { /* ignore */ }
   }
@@ -1099,9 +1103,12 @@
     renderMenu();
   }
 
-  function closeLeader() {
+  function closeLeader(restoreFocus = false) {
     wkMode = null;
     if (ui) { ui.wk.classList.add('hidden'); ui.wk.replaceChildren(); }
+    const prev = wkPrevFocus;
+    wkPrevFocus = null;
+    if (restoreFocus && prev && prev.isConnected) { try { prev.focus(); } catch (_) { /* ignore */ } }
   }
 
   function hoveredOrLast() {
@@ -1178,7 +1185,7 @@
     const k = e.key;
     if (k === 'Shift' || k === 'Control' || k === 'Alt' || k === 'Meta') return;
     e.preventDefault(); e.stopImmediatePropagation();
-    if (k === 'Escape' || (e.ctrlKey && k === 'g')) { closeLeader(); return; }
+    if (k === 'Escape' || (e.ctrlKey && k === 'g')) { closeLeader(true); return; }
     if (wkMode === 'preview') { if (k === keymap.clip) { closeLeader(); runAction('clip'); } else closeLeader(); return; }
     if (wkMode === 'queue') { onQueueKey(e); return; }
     const ni = colorIndex(e);

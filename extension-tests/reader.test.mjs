@@ -299,3 +299,20 @@ test('Readability load: an invalidated (reloaded) extension context says to refr
   assert.match(toasts[0].t, /Extension was reloaded: refresh the page/);
   assert.equal(toasts[0].kind, 'err');
 });
+
+test('Readability load: other messaging errors surface their message instead of assuming a reload', async () => {
+  const ctx = loadReader({
+    fab: 'off',
+    sendMessage: async (m) => { if (m.type === 'reader:lib') throw new Error('The message port closed before a response was received.'); },
+  });
+  ctx.chrome.runtime.id = 'test-ext-id';
+  const toasts = [];
+  ctx.window.__orgClipperHL = { toast: (t, kind) => toasts.push({ t, kind }) };
+  await new Promise(r => setTimeout(r, 20));
+  const opened = await ctx.window.__orgClipperReader.toggle();
+  assert.equal(opened, false);
+  assert.equal(toasts.length, 1);
+  assert.match(toasts[0].t, /message port closed/);
+  assert.doesNotMatch(toasts[0].t, /reloaded/);
+  assert.equal(toasts[0].kind, 'err');
+});

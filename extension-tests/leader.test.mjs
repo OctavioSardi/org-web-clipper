@@ -101,6 +101,24 @@ test('leader opened while an iframe holds focus: the iframe is blurred, the top 
   assert.ok(p.sent.some(m => m.type === 'leader' && m.action === 'reader_toggle'), 'r dispatched the reader toggle');
 });
 
+test('leader opened with a shadow-hosted iframe or embed focused reclaims focus and restores it on Esc', async () => {
+  const p = loadPage();
+  const host = makeEl('shreddit-embed');
+  const inner = makeEl('iframe');
+  let blurred = 0, refocused = 0;
+  inner.blur = () => { blurred += 1; };
+  inner.focus = () => { refocused += 1; };
+  host.shadowRoot = { activeElement: inner };
+  p.body.append(host);
+  inner.parentNode = host;
+  p.document.activeElement = host;
+  await p.message({ type: 'ocl:leader' });
+  assert.equal(blurred, 1, 'shadow-hosted iframe blurred');
+  assert.equal(p.ctx.focused, 1, 'top window focused');
+  p.key('Escape');
+  assert.equal(refocused, 1, 'cancelling with Esc restores focus to the frame');
+});
+
 test('leader opened with focus already in the top document: focus is not moved (a text selection survives)', async () => {
   const p = loadPage();
   const input = makeEl('input');

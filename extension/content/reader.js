@@ -190,7 +190,11 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
     if (typeof Readability === 'function') return '';
     let r;
     try { r = await chrome.runtime.sendMessage({ type: 'reader:lib' }); }
-    catch (_) { return 'Extension was reloaded: refresh the page'; }
+    catch (e) {
+      const m = (e && e.message) || '';
+      if (!chrome.runtime || !chrome.runtime.id || /context invalidated/i.test(m)) return 'Extension was reloaded: refresh the page';
+      return m || 'could not load Readability';
+    }
     if (r && r.ok === false) return r.error || 'could not load Readability';
     return typeof Readability === 'function' ? '' : 'could not load Readability';
   }
