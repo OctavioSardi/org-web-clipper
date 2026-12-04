@@ -14,10 +14,11 @@ Own your templates in Emacs, and hide the out-of-the-box ones in Server mode.
   list and the filter is applied on the way out). A template without the flag (older Emacs package or receiver) counts
   as yours. Local mode is not affected.
 * **Clear empty states, no hidden fallbacks.** With the option on and no templates of your own, the popup says *No
-  templates of your own in Emacs* and the hint explains how to define one or turn the option off. A remembered quick
-  template, active template or popup draft that points at a hidden template is not used.
+  templates of your own in Emacs* and the hint explains how to define one or turn the option off. Whenever a template
+  list is known (live or cached), a remembered quick template, active template or popup draft pointing at a hidden
+  template is not used.
 * **Starter templates as your own Elisp.** `org-clipper-example-templates-elisp` returns the six starter templates as
-  standalone, editable `(org-clipper-add-template ...)` forms (plus `(setq org-clipper-default-template "wa")`), and
+  standalone, editable `(org-clipper-add-template ...)` forms (plus `(unless org-clipper-default-template (setq org-clipper-default-template "wa"))`), and
   `M-x org-clipper-insert-example-templates` inserts them at point. Paste them into your config in place of
   `(org-clipper-use-example-templates)` to inspect and change them the Emacs way. Both are generated from the same
   definitions the helper installs, so they cannot drift.

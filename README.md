@@ -1174,8 +1174,9 @@ shown while Emacs is busy or offline. A template without the `builtin` flag (an 
 as yours. Local mode is not affected (its templates live in Options).
 
 If nothing is left, the popup says *No templates of your own in Emacs* and the hint explains the fix: define a
-template with `(org-clipper-add-template ...)` (or insert the starters as above), or turn the option off. A remembered
-quick template, active template or draft pointing at a hidden template is never used as a fallback.
+template with `(org-clipper-add-template ...)` (or insert the starters as above), or turn the option off. Whenever a
+template list is known (live or cached), a remembered quick template, active template or draft pointing at a hidden
+template is never used as a fallback.
 
 ## VPS (remote Emacs)
 

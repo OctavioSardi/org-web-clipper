@@ -202,3 +202,25 @@ test('leader clip with a hidden built-in remembered for the tab (and as last use
   assert.equal(r.ok, true, r.error);
   assert.equal(server.clips[0].template, 'mj');
 });
+
+test('leader template actions fail with the hint instead of running with template null when every template is hidden', async () => {
+  const tab = { id: 3, url: 'https://e.org/x' };
+  const { api } = setup({ payload: ONLY_BUILTINS(), settings: { disableBuiltinTemplates: true } });
+  for (const [action, arg] of [['fields_state'], ['fields_set', { values: {} }], ['preview'], ['share_text'], ['tags_state'], ['tags_clear']]) {
+    const r = await api.leader(tab, action, arg);
+    assert.equal(r.ok, false, `${action} should fail when all templates are hidden`);
+    assert.match(r.error, /out-of-the-box/i, `${action} should surface the hint`);
+  }
+});
+
+test('leader state exposes hint from stale cache and filter exposes hidden built-in keys', async () => {
+  const tab = { id: 3, url: 'https://e.org/x' };
+  const { api, server } = setup({ payload: ONLY_BUILTINS(), settings: { disableBuiltinTemplates: true } });
+  const live = await api.templates(true);
+  assert.deepEqual(plain(live.builtin_hidden_keys), ['wa', 'wb', 'wr']);
+  server.up = false;
+  const st = await api.leader(tab, 'state');
+  assert.equal(st.ok, true);
+  assert.deepEqual(plain(st.templates), []);
+  assert.match(st.hint, /out-of-the-box/i);
+});

@@ -799,7 +799,7 @@ definitions `org-clipper-use-example-templates' installs, but user-owned
 \(org-clipper-use-example-templates) and edit freely."
   (concat ";; Org Web Clipper starter templates (from `org-clipper-example-templates-elisp').\n"
           (mapconcat #'org-clipper--example-form-string org-clipper--example-template-forms "\n\n")
-          "\n\n(setq org-clipper-default-template \"wa\")\n"))
+          "\n\n(unless org-clipper-default-template (setq org-clipper-default-template \"wa\"))\n"))
 
 ;;;###autoload
 (defun org-clipper-insert-example-templates ()

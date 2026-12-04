@@ -112,11 +112,12 @@
 
 (defun org-clipper-test--templates-sans-builtin (r dir)
   "Templates of response R without :builtin, printed with the temp DIR replaced."
-  (replace-regexp-in-string
-   (regexp-quote (file-name-as-directory dir)) "DIR/"
-   (prin1-to-string (mapcar (lambda (x) (org-plist-delete (copy-sequence x) :builtin))
-                            (plist-get r :templates)))
-   t t))
+  (let* ((s (prin1-to-string (mapcar (lambda (x) (org-plist-delete (copy-sequence x) :builtin))
+                                     (plist-get r :templates))))
+         (s (replace-regexp-in-string
+             (regexp-quote (abbreviate-file-name (file-name-as-directory dir))) "DIR/" s t t)))
+    (replace-regexp-in-string
+     (regexp-quote (file-name-as-directory dir)) "DIR/" s t t)))
 
 (ert-deftest org-clipper-test-example-elisp-registers-user-templates ()
   (let* ((code (org-clipper-example-templates-elisp))
@@ -176,6 +177,15 @@
     (should (equal (buffer-string)
                    (concat ";; before\n" (org-clipper-example-templates-elisp) ";; after\n")))
     (should (looking-at-p ";; after"))))
+
+(ert-deftest org-clipper-test-example-elisp-preserves-existing-default ()
+  (let ((code (org-clipper-example-templates-elisp)))
+    (org-clipper-test--with-clean-env
+     (lambda ()
+       (setq org-clipper-default-template "mj")
+       (org-clipper-test--eval-string code))
+     (let ((r (org-clipper-test--req dir '(:op "templates"))))
+       (should (equal (plist-get r :default) "mj"))))))
 
 (ert-deftest org-clipper-test-clip-article ()
   (org-clipper-test--with-env

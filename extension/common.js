@@ -571,9 +571,10 @@ async function oclCacheSet(key, data) {   // data.local: answered by local.js (L
 function oclFilterTemplates(data, settings) {
   if (!data || !Array.isArray(data.templates) || oclIsLocal(settings) || !(settings && settings.disableBuiltinTemplates)) return data;
   const templates = data.templates.filter(t => t.builtin !== true);
-  const hidden = data.templates.length - templates.length;
+  const hiddenKeys = data.templates.filter(t => t.builtin === true).map(t => t.key);
+  const hidden = hiddenKeys.length;
   const def = templates.some(t => t.key === data.default) ? data.default : (templates[0] ? templates[0].key : null);
-  const out = { ...data, templates, default: def, builtin_hidden: hidden };
+  const out = { ...data, templates, default: def, builtin_hidden: hidden, builtin_hidden_keys: hiddenKeys };
   if (!templates.length && hidden && !out.hint) out.hint = OCL_BUILTIN_HIDDEN_HINT;
   return out;
 }

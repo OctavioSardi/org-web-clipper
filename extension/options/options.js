@@ -1,11 +1,18 @@
 const $ = (id) => document.getElementById(id);
 let templatesList = [];
+let hiddenBuiltinKeys = new Set();
 
 async function fillTemplates(selected) {
   const data = await chrome.runtime.sendMessage({ type: 'templates', force: true });
   templatesList = (data && data.templates) || [];
+  hiddenBuiltinKeys = new Set((data && data.builtin_hidden_keys) || []);
   const sel = $('quickTemplate');
   sel.length = 1;
+  if (selected && !templatesList.some(t => t.key === selected) && hiddenBuiltinKeys.has(selected)) {
+    const o = document.createElement('option');
+    o.value = selected; o.textContent = `${selected} (hidden — out-of-the-box)`;
+    sel.appendChild(o);
+  }
   for (const t of templatesList) {
     const o = document.createElement('option');
     o.value = t.key; o.textContent = `${t.label} [${t.key}]`;
@@ -22,7 +29,9 @@ function fillRuleSelect(sel, want) {
   sel.innerHTML = '';
   const keys = templatesList.map(t => t.key);
   if (want && !keys.includes(want)) {
-    const o = document.createElement('option'); o.value = want; o.textContent = `${want} (not in Emacs)`; sel.appendChild(o);
+    const o = document.createElement('option'); o.value = want;
+    o.textContent = hiddenBuiltinKeys.has(want) ? `${want} (hidden — out-of-the-box)` : `${want} (not in Emacs)`;
+    sel.appendChild(o);
   }
   for (const t of templatesList) {
     const o = document.createElement('option'); o.value = t.key; o.textContent = `${t.label} [${t.key}]`; sel.appendChild(o);
@@ -218,11 +227,21 @@ $('importRules').onchange = async (e) => {
 // 0.11: the background applies it to every template list; refill this page's dropdowns at once
 $('disableBuiltinTemplates').onchange = async () => {
   const s = await oclSaveSettings({ disableBuiltinTemplates: $('disableBuiltinTemplates').checked });
+  if (oclIsLocal(s)) {
+    $('result').className = 'ok';
+    $('result').textContent = '✓ Saved (takes effect in Server mode)';
+    return;
+  }
   const data = await fillTemplates(s.quickTemplate).catch(() => null);
-  const n = data && data.templates ? data.templates.length : 0;
-  $('result').className = data && data.ok && n ? 'ok' : 'err';
+  if (!data || !data.ok) {
+    $('result').className = 'ok';
+    $('result').textContent = '✓ Saved' + (data && data.error ? ` (${data.error})` : ' (could not refresh templates)');
+    return;
+  }
+  const n = data.templates ? data.templates.length : 0;
+  $('result').className = n ? 'ok' : 'err';
   $('result').textContent = s.disableBuiltinTemplates
-    ? (data && data.hint && !n ? data.hint : `Out-of-the-box templates hidden · ${n} template(s) of your own`)
+    ? (data.hint && !n ? data.hint : `Out-of-the-box templates hidden · ${n} template(s) of your own`)
     : `Out-of-the-box templates shown · ${n} template(s)`;
 };
 $('quickTemplate').onchange = () => oclSaveSettings({ quickTemplate: $('quickTemplate').value });
