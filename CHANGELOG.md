@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.11.1 (2026-12-04)
+
+`r` in the leader (which-key) menu opens reader view as reliably as the popup's Reader button.
+
+* **Leader keys work on tabs injected on demand.** Tabs open before an install, update or reload, and Firefox/Zen tabs
+  reached through active-tab access, get the highlighter injected when the leader shortcut is pressed. That injection
+  left out the physical colour-key helper (`content/color-key.js`), so the menu opened and `Esc` closed it, but `r` and
+  every other bound key threw *oclColorIndexFromEvent is not defined* until the page was reloaded. The helper is now
+  injected with the theme and the highlighter in manifest order, a tab already injected by 0.11.0 without it is repaired
+  on the next leader or highlighter call, and a missing helper counts as "not a colour key" instead of aborting the key.
+  `1`–`6` (AZERTY and numpad included) behave the same as on tabs loaded at page start.
+* **Iframe focus no longer swallows leader keys.** Opening the leader menu while focus is inside an iframe (embeds,
+  videos, ad frames) pulls focus back to the top window, so the next key reaches the menu. When focus is already in the
+  page it is left alone, so a text selection for `y` or `s` survives.
+* **The on-page UI comes back after SPA re-renders.** If a page script detaches the overlay host, the leader menu or the
+  next toast re-attaches it.
+* **Reader view failures say why.** `r` waits for the reader to toggle and shows an error toast if it throws. When
+  Readability cannot be loaded, the toast gives the reason: the background's scripting or permission error, or
+  *Extension was reloaded: refresh the page* when the tab's content script belongs to an older extension instance.
+* Tests: Node `vm` tests that run `ensureHighlighter`'s real script list in a simulated page and press leader keys
+  through the page's listeners (clean tab, 0.11.0-injected tab, focused iframe, a rejecting reader), and for the
+  Readability error messages. Checked in headless Chromium against the built extension: a dynamically injected tab
+  (leader `r` opens reader view, the popup's Reader closes it, `1`–`6` still pick colours) and a tab whose iframe held
+  focus, both without page errors.
+
 ## 0.11.0 (2026-12-04)
 
 Own your templates in Emacs, and hide the out-of-the-box ones in Server mode.

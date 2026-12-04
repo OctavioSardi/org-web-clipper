@@ -19,7 +19,7 @@
 // Loaded after common.js, org-convert.js and local-templates.js (service worker, Firefox
 // background, options/onboarding pages).
 var OCL_LOCAL = {
-  VERSION: '0.11.0',
+  VERSION: '0.11.1',
   TEMPLATES: 'local:templates', LEDGER: 'local:ledger', RECENT_TAGS: 'local:recentTags', TAG_CACHE: 'local:tagCache', FOLDER_NAME: 'local:folderName', FOLDER_ISSUE: 'local:folderIssue',
   LEDGER_MAX: 500, DB: 'org-clipper-local', STORE: 'handles', ROOT: 'root',
   SCAN_FILES: 300, SCAN_BYTES: 2 * 1024 * 1024,
