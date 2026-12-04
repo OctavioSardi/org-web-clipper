@@ -11,9 +11,15 @@
   injected with the theme and the highlighter in manifest order, a tab already injected by 0.11.0 without it is repaired
   on the next leader or highlighter call, and a missing helper counts as "not a colour key" instead of aborting the key.
   `1`–`6` (AZERTY and numpad included) behave the same as on tabs loaded at page start.
+* **Coexistence with Vimium and site keyboard shortcuts.** While the leader menu, preview or queue overlay is open, a
+  temporary visually-hidden read-only `<input>` under `<html>` holds focus so keyboard-navigation extensions (Vimium,
+  Tridactyl, Surfingkeys) and site capture-phase shortcut handlers (Reddit, GitHub, Gmail) enter insert/typing mode and
+  pass single keys like `r` straight through instead of reloading the page or triggering site shortcuts. Any active page
+  text selection is snapshotted and restored when the menu closes (including when Vimium eats `Esc` by blurring the
+  input).
 * **Iframe focus no longer swallows leader keys.** Opening the leader menu while focus is inside an iframe (embeds,
-  videos, ad frames) pulls focus back to the top window, so the next key reaches the menu. When focus is already in the
-  page it is left alone, so a text selection for `y` or `s` survives.
+  videos, ad frames, including shadow-hosted iframes) pulls focus back to the top window and restores it if cancelled
+  with `Esc`/`Ctrl+G`. When focus is already in an editable field, focus is left alone.
 * **The on-page UI comes back after SPA re-renders.** If a page script detaches the overlay host, the leader menu or the
   next toast re-attaches it.
 * **Reader view failures say why.** `r` waits for the reader to toggle and shows an error toast if it throws. When

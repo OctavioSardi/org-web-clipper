@@ -1090,12 +1090,67 @@
     try { window.focus(); } catch (_) { /* ignore */ }
   }
 
+  // Key-catcher input: while the leader menu / preview / queue is open, keyboard-navigation extensions
+  // (Vimium, Tridactyl, Surfingkeys) and sites with capture-phase shortcuts (Reddit, GitHub, Gmail)
+  // register earlier than document_idle and intercept single keys like `r` unless an editable element
+  // holds focus. Focusing a visually-hidden readonly <input> directly under <html> (outside body so
+  // reader view's `body > :not(...)` rule never hides it) puts those handlers into insert/typing mode
+  // so keys pass straight to onLeaderKey(). Any page selection is snapshotted first and restored on close.
+  let wkCatcher = null, wkSavedSel = null;
+  function saveSelection() {
+    wkSavedSel = null;
+    try {
+      const s = window.getSelection();
+      if (!s || s.isCollapsed || !s.rangeCount) return;
+      wkSavedSel = [];
+      for (let i = 0; i < s.rangeCount; i++) wkSavedSel.push(s.getRangeAt(i).cloneRange());
+    } catch (_) { wkSavedSel = null; }
+  }
+  function restoreSelection() {
+    const saved = wkSavedSel; wkSavedSel = null;
+    if (!saved || !saved.length) return;
+    try {
+      const s = window.getSelection();
+      if (!s) return;
+      s.removeAllRanges();
+      for (const r of saved) if (r.startContainer && r.startContainer.isConnected) s.addRange(r);
+    } catch (_) { /* ignore */ }
+  }
+  function removeKeyCatcher() {
+    const c = wkCatcher; wkCatcher = null;
+    if (!c) return;
+    try { c.blur(); } catch (_) { /* ignore */ }
+    try { c.remove(); } catch (_) { /* ignore */ }
+  }
+  function mountKeyCatcher() {
+    removeKeyCatcher();
+    let a = document.activeElement;
+    while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    if (a && isTyping(a)) return;
+    saveSelection();
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.readOnly = true;
+    inp.setAttribute('inputmode', 'none');
+    inp.setAttribute('aria-label', 'Org Clipper keys');
+    inp.dataset.oclKeyCatcher = '1';
+    inp.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0;margin:0;clip:rect(0,0,0,0)';
+    inp.addEventListener('blur', () => {
+      if (wkCatcher !== inp) return;
+      if (wkMode === 'menu' || wkMode === 'preview' || wkMode === 'queue') closeLeader(true);
+    });
+    (document.documentElement || document.body).appendChild(inp);
+    wkCatcher = inp;
+    try { inp.focus({ preventScroll: true }); } catch (_) { try { inp.focus(); } catch (__) { /* ignore */ } }
+  }
+
   async function openLeader() {
     reclaimFocus();
     const u = ensureUI();
     wkMode = 'menu';
     u.wk.classList.remove('hidden');
     renderMenu();
+    mountKeyCatcher();
     const r = await bg('state');
     if (wkMode !== 'menu') return;
     if (r && r.ok) wkState = { templates: r.templates || [], active: r.active, text: r.text, state: r.state, hint: r.hint || '', queue: r.queue };
@@ -1105,7 +1160,9 @@
 
   function closeLeader(restoreFocus = false) {
     wkMode = null;
+    removeKeyCatcher();
     if (ui) { ui.wk.classList.add('hidden'); ui.wk.replaceChildren(); }
+    restoreSelection();
     const prev = wkPrevFocus;
     wkPrevFocus = null;
     if (restoreFocus && prev && prev.isConnected) { try { prev.focus(); } catch (_) { /* ignore */ } }
@@ -1194,6 +1251,7 @@
     if (!a) { toast(`${k === ' ' ? 'Space' : k} is not bound (Esc closes)`, 'err'); return; }
     if (STAY_OPEN.has(a)) { runAction(a).then(() => { if (wkMode === 'menu') renderMenu(); }); return; }
     if (a !== 'pick_template' && a !== 'preview' && a !== 'queue' && a !== 'edit_tags' && a !== 'edit_fields') closeLeader();
+    else if (a === 'pick_template' || a === 'edit_tags' || a === 'edit_fields') { removeKeyCatcher(); restoreSelection(); }
     runAction(a);
   }
 

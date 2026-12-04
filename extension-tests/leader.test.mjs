@@ -31,6 +31,7 @@ function makeEl(tag = 'div') {
     querySelectorAll() { return []; },
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
     setAttribute() {}, getAttribute: () => null, focus() {}, blur() {},
+    fire(t) { for (const f of (listeners[t] || [])) f({ target: e }); },
     getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 0, right: 0, toJSON() { return {}; } }),
     attachShadow() { return makeEl('shadow'); },
   };
@@ -165,4 +166,45 @@ test('r with the reader module loaded: a rejected toggle() is caught and shown i
     process.off('unhandledRejection', onUnhandled);
   }
   assert.deepEqual(unhandled, []);
+});
+
+test('leader focuses a temporary readonly key-catcher input under <html> so Vimium/site shortcuts yield, preserves selection, and closes on blur', async () => {
+  const p = loadPage();
+  const fakeRange = { startContainer: p.body, cloneRange() { return { startContainer: p.body }; } };
+  let ranges = [fakeRange];
+  p.ctx.getSelection = () => ({
+    get isCollapsed() { return ranges.length === 0; },
+    get rangeCount() { return ranges.length; },
+    getRangeAt: (i) => ranges[i],
+    removeAllRanges() { ranges = []; },
+    addRange(r) { ranges.push(r); },
+  });
+  const origCreate = p.document.createElement;
+  p.document.createElement = (t) => {
+    const el = origCreate(t);
+    el.focus = () => { p.document.activeElement = el; ranges = []; };
+    el.blur = () => { if (p.document.activeElement === el) p.document.activeElement = p.body; };
+    return el;
+  };
+
+  await p.message({ type: 'ocl:leader' });
+  const catcher = p.html.kids.find(k => k.tagName === 'INPUT' && k.dataset.oclKeyCatcher === '1');
+  assert.ok(catcher && catcher.readOnly, 'a readonly key-catcher <input> is mounted directly under <html>');
+  assert.equal(p.document.activeElement, catcher, 'the key-catcher holds focus so Vimium/site handlers pass keys through');
+  assert.equal(ranges.length, 0, 'focusing the input simulated clearing the browser selection');
+
+  // Pressing r closes the menu, removes the catcher, restores selection, and dispatches reader_toggle
+  p.key('r');
+  await tick();
+  assert.equal(catcher.isConnected, false, 'key-catcher is removed after action');
+  assert.equal(ranges.length, 1, 'saved page selection is restored');
+  assert.ok(p.sent.some(m => m.type === 'leader' && m.action === 'reader_toggle'));
+
+  // Reopen and simulate Vimium swallowing Escape by blurring the key-catcher
+  await p.message({ type: 'ocl:leader' });
+  const catcher2 = p.html.kids.find(k => k.tagName === 'INPUT' && k.dataset.oclKeyCatcher === '1');
+  assert.ok(catcher2);
+  catcher2.fire('blur');
+  assert.equal(catcher2.isConnected, false, 'blur removes the key-catcher');
+  assert.equal(p.hl.keys().wkMode, null, 'blur closes the leader menu when Vimium eats Escape');
 });
