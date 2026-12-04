@@ -104,7 +104,7 @@ test('manifest: reader script loads after the highlighter; reader command has no
   assert.ok(Object.values(m.commands).filter(c => c.suggested_key).length <= 4);
 });
 
-function loadReader({ fab = 'auto', touch = false, readerable = false, noBody = false, nav = {}, send = null } = {}) {
+function loadReader({ fab = 'auto', touch = false, readerable = false, noBody = false, nav = {}, send = null, sendMessage = null } = {}) {
   const store = { settings: { reader: { fab } } };
   let n = 0;
   const el = () => {
@@ -129,7 +129,7 @@ function loadReader({ fab = 'auto', touch = false, readerable = false, noBody = 
       },
       onChanged: { addListener() {} },
     },
-    runtime: { onMessage: { addListener() {} }, sendMessage(m, cb) { if (send && cb) cb(send(m)); }, getURL: (p) => p },
+    runtime: { onMessage: { addListener() {} }, sendMessage: sendMessage || ((m, cb) => { if (send && cb) cb(send(m)); }), getURL: (p) => p },
   };
   const ctx = vm.createContext({
     document, chrome, console, setTimeout, clearTimeout,
@@ -269,4 +269,50 @@ test('oclShareText: the page URL is the first line, then the Org entry; a bare t
   assert.equal(r.text, '* Only title');
   r = run({ url: 'https://e.com', org: 'x'.repeat(300000) });
   assert.ok(r.text.length <= 200000 && r.title === 'https://e.com');
+});
+
+// v0.11.1: when Readability cannot be loaded on demand, the toast says why
+async function readerLoadFailure(sendMessage) {
+  const ctx = loadReader({ fab: 'off', sendMessage });
+  const toasts = [];
+  ctx.window.__orgClipperHL = { toast: (t, kind) => toasts.push({ t, kind }) };
+  await new Promise(r => setTimeout(r, 20));
+  const opened = await ctx.window.__orgClipperReader.toggle();
+  return { opened, toasts };
+}
+
+test('Readability load: the background worker\'s scripting/permission error is surfaced', async () => {
+  const { opened, toasts } = await readerLoadFailure(async (m) => (m.type === 'reader:lib'
+    ? { ok: false, error: 'Cannot access contents of the page. Extension manifest must request permission.' } : undefined));
+  assert.equal(opened, false);
+  assert.equal(toasts.length, 1);
+  assert.match(toasts[0].t, /Cannot access contents of the page/);
+  assert.equal(toasts[0].kind, 'err');
+});
+
+test('Readability load: an invalidated (reloaded) extension context says to refresh the page', async () => {
+  const { opened, toasts } = await readerLoadFailure(async (m) => {
+    if (m.type === 'reader:lib') throw new Error('Extension context invalidated.');
+  });
+  assert.equal(opened, false);
+  assert.equal(toasts.length, 1);
+  assert.match(toasts[0].t, /Extension was reloaded: refresh the page/);
+  assert.equal(toasts[0].kind, 'err');
+});
+
+test('Readability load: other messaging errors surface their message instead of assuming a reload', async () => {
+  const ctx = loadReader({
+    fab: 'off',
+    sendMessage: async (m) => { if (m.type === 'reader:lib') throw new Error('The message port closed before a response was received.'); },
+  });
+  ctx.chrome.runtime.id = 'test-ext-id';
+  const toasts = [];
+  ctx.window.__orgClipperHL = { toast: (t, kind) => toasts.push({ t, kind }) };
+  await new Promise(r => setTimeout(r, 20));
+  const opened = await ctx.window.__orgClipperReader.toggle();
+  assert.equal(opened, false);
+  assert.equal(toasts.length, 1);
+  assert.match(toasts[0].t, /message port closed/);
+  assert.doesNotMatch(toasts[0].t, /reloaded/);
+  assert.equal(toasts[0].kind, 'err');
 });

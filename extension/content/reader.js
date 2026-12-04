@@ -184,10 +184,19 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
 }`;
 
   // ------------------------------------------------------------- extraction
+  // '' when Readability is loaded, else why not: the background's scripting/permission error, or a
+  // reload hint when messaging throws (this content script belongs to a reloaded extension).
   async function ensureReadability() {
-    if (typeof Readability === 'function') return true;
-    try { await chrome.runtime.sendMessage({ type: 'reader:lib' }); } catch (_) { return false; }
-    return typeof Readability === 'function';
+    if (typeof Readability === 'function') return '';
+    let r;
+    try { r = await chrome.runtime.sendMessage({ type: 'reader:lib' }); }
+    catch (e) {
+      const m = (e && e.message) || '';
+      if (!chrome.runtime || !chrome.runtime.id || /context invalidated/i.test(m)) return 'Extension was reloaded: refresh the page';
+      return m || 'could not load Readability';
+    }
+    if (r && r.ok === false) return r.error || 'could not load Readability';
+    return typeof Readability === 'function' ? '' : 'could not load Readability';
   }
 
   function cleanClone() {
@@ -565,7 +574,8 @@ ${R} ::selection { background: var(--ocl-selection, rgba(131,165,152,.45)); }
   // ------------------------------------------------------------- open / close
   async function enter() {
     if (on) return true;
-    if (!(await ensureReadability())) { toastMsg('Reader view: could not load Readability', 'err'); return false; }
+    const libErr = await ensureReadability();
+    if (libErr) { toastMsg('Reader view: ' + libErr, 'err'); return false; }
     const article = parseArticle();
     if (!article.content) { toastMsg('No readable content on this page', 'err'); return false; }
     info = { title: article.title || '', byline: article.byline || '', excerpt: article.excerpt || '', siteName: article.siteName || '',

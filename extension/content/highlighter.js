@@ -446,7 +446,11 @@
   } catch (_) { /* extension reloaded */ }
 
   function ensureUI() {
-    if (ui) return ui;
+    if (ui) {
+      // a page script or SPA re-render removed it: put the same host back
+      if (!ui.host.isConnected) (document.body || document.documentElement).appendChild(ui.host);
+      return ui;
+    }
     const host = document.createElement('org-clipper-ui');
     const root = host.attachShadow({ mode: 'closed' });
     uiHost = host;
@@ -1072,7 +1076,22 @@
     else qArmed = '';
   }
 
+  // Opened by the browser shortcut while an embedded frame (iframe, shadow-hosted iframe, fencedframe,
+  // embed, object) has focus: the keys that follow would go to it, not to this frame's listener. Pull
+  // focus back to the top window, and restore it if the user cancels the menu with Esc / Ctrl+G.
+  let wkPrevFocus = null;
+  function reclaimFocus() {
+    wkPrevFocus = null;
+    let a = document.activeElement;
+    while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    if (!a || !/^(i?frame|fencedframe|embed|object)$/i.test(a.tagName || '')) return;
+    wkPrevFocus = a;
+    try { a.blur(); } catch (_) { /* cross-origin quirks */ }
+    try { window.focus(); } catch (_) { /* ignore */ }
+  }
+
   async function openLeader() {
+    reclaimFocus();
     const u = ensureUI();
     wkMode = 'menu';
     u.wk.classList.remove('hidden');
@@ -1084,9 +1103,12 @@
     renderMenu();
   }
 
-  function closeLeader() {
+  function closeLeader(restoreFocus = false) {
     wkMode = null;
     if (ui) { ui.wk.classList.add('hidden'); ui.wk.replaceChildren(); }
+    const prev = wkPrevFocus;
+    wkPrevFocus = null;
+    if (restoreFocus && prev && prev.isConnected) { try { prev.focus(); } catch (_) { /* ignore */ } }
   }
 
   function hoveredOrLast() {
@@ -1108,7 +1130,11 @@
         toast(`Deleted highlight “${((h && h.text) || '').slice(0, 50)}”`); return;
       }
       case 'toggle_reader': {
-        if (window.__orgClipperReader) { window.__orgClipperReader.toggle(); return; }
+        if (window.__orgClipperReader) {
+          try { await window.__orgClipperReader.toggle(); }
+          catch (e) { toast('Reader view: ' + ((e && e.message) || e), 'err'); }
+          return;
+        }
         const r = await bg('reader_toggle');
         if (!r.ok) toast(r.error || 'Reader view is not available here', 'err');
         return;
@@ -1149,16 +1175,20 @@
     }
   }
 
+  // color-key.js normally loads first (manifest order, ensureHighlighter); if a tab got this script without it,
+  // a missing helper means "not a colour key" rather than a ReferenceError that aborts the key dispatch
+  const colorIndex = (e) => (typeof oclColorIndexFromEvent === 'function' ? oclColorIndexFromEvent(e) : 0);
+
   const STAY_OPEN = new Set(['next_template', 'prev_template']);
 
   function onLeaderKey(e) {
     const k = e.key;
     if (k === 'Shift' || k === 'Control' || k === 'Alt' || k === 'Meta') return;
     e.preventDefault(); e.stopImmediatePropagation();
-    if (k === 'Escape' || (e.ctrlKey && k === 'g')) { closeLeader(); return; }
+    if (k === 'Escape' || (e.ctrlKey && k === 'g')) { closeLeader(true); return; }
     if (wkMode === 'preview') { if (k === keymap.clip) { closeLeader(); runAction('clip'); } else closeLeader(); return; }
     if (wkMode === 'queue') { onQueueKey(e); return; }
-    const ni = oclColorIndexFromEvent(e);
+    const ni = colorIndex(e);
     if (ni) { color = COLORS[ni - 1]; renderBar(); renderMenu(); toast('Colour: ' + color); return; }
     const a = !e.ctrlKey && !e.altKey && !e.metaKey && keyByChar[k];
     if (!a) { toast(`${k === ' ' ? 'Space' : k} is not bound (Esc closes)`, 'err'); return; }
@@ -1185,7 +1215,7 @@
     // highlighter mode: the highlight keys work without the leader
     if (!mode) return;
     if (e.key === 'Escape') { if (ui && !ui.pop.classList.contains('hidden')) return; e.preventDefault(); setMode(false); toast('Highlighter off'); return; }
-    const ni = oclColorIndexFromEvent(e);
+    const ni = colorIndex(e);
     if (ni) { e.preventDefault(); e.stopImmediatePropagation(); color = COLORS[ni - 1]; renderBar(); toast('Colour: ' + color); return; }
     const a = keyByChar[e.key];
     if (a && HL_ACTIONS.includes(a)) { e.preventDefault(); e.stopImmediatePropagation(); runAction(a); }
