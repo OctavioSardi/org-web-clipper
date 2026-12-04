@@ -63,6 +63,29 @@
                     '("wa" "wb" "wk" "wn" "wr" "ww")))
      (should (equal (plist-get r :default) "wa")))))
 
+(defun org-clipper-test--builtin-flags (r)
+  "Alist of (KEY . BUILTIN) from templates response R; BUILTIN is `absent' when missing."
+  (mapcar (lambda (x) (cons (plist-get x :key)
+                            (if (plist-member x :builtin) (plist-get x :builtin) 'absent)))
+          (plist-get r :templates)))
+
+(ert-deftest org-clipper-test-example-templates-are-builtin ()
+  (org-clipper-test--with-env
+   (should (equal (org-clipper-test--builtin-flags (org-clipper-test--req dir '(:op "templates")))
+                  '(("wa" . t) ("wb" . t) ("wk" . t) ("wn" . t) ("wr" . t) ("ww" . t))))))
+
+(ert-deftest org-clipper-test-user-templates-are-not-builtin ()
+  (org-clipper-test--with-env
+   (org-clipper-add-template "wz" "Mine" `(entry (file ,(expand-file-name "mine.org" dir)) "* %(org-clipper :title)"))
+   (org-clipper-add-template "wa" "My article" `(entry (file ,(expand-file-name "mine.org" dir)) "* %(org-clipper :title)"))
+   (let ((flags (org-clipper-test--builtin-flags (org-clipper-test--req dir '(:op "templates")))))
+     (should (equal (assoc "wz" flags) '("wz")))   ; JSON false parses to nil
+     (should (equal (assoc "wa" flags) '("wa")))
+     (should (equal (assoc "wb" flags) '("wb" . t))))
+   (let ((r (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,org-clipper-test--data))))
+     (should (eq (plist-get r :ok) t))
+     (should (file-exists-p (expand-file-name "mine.org" dir))))))
+
 (ert-deftest org-clipper-test-clip-article ()
   (org-clipper-test--with-env
    (let* ((r (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,org-clipper-test--data)))

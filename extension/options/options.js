@@ -114,7 +114,8 @@ async function test() {
   const data = await fillTemplates(s.quickTemplate);
   if (data && data.ok) {
     $('result').className = 'ok';
-    $('result').textContent = `OK · ${data.templates.length} template(s) · Emacs ${data.emacs}` +
+    $('result').textContent = `OK · ${data.templates.length} template(s)` +
+      (data.builtin_hidden ? ` (${data.builtin_hidden} out-of-the-box hidden)` : '') + ` · Emacs ${data.emacs}` +
       (h.idempotent_clips ? '' : ' · receiver older than 0.5: restart it from the new files, or a queued retry after a lost answer can file a clip twice');
   }
   else { $('result').className = 'err'; $('result').textContent = (data && data.error) || 'Template request failed'; }
@@ -126,6 +127,7 @@ async function init() {
   $('serverUrl').value = s.serverUrl;
   paintServerUrl();
   $('token').value = s.token;
+  $('disableBuiltinTemplates').checked = !!s.disableBuiltinTemplates;
   $('includeHighlights').checked = s.includeHighlights;
   $('highlightMarks').value = oclHighlightMarks(s);
   const origin = new URL(chrome.runtime.getURL('/')).origin;
@@ -211,6 +213,16 @@ $('importRules').onchange = async (e) => {
     $('rulesResult').className = 'err'; $('rulesResult').textContent = 'Import failed: ' + err.message;
   }
   e.target.value = '';
+};
+// 0.11: the background applies it to every template list; refill this page's dropdowns at once
+$('disableBuiltinTemplates').onchange = async () => {
+  const s = await oclSaveSettings({ disableBuiltinTemplates: $('disableBuiltinTemplates').checked });
+  const data = await fillTemplates(s.quickTemplate).catch(() => null);
+  const n = data && data.templates ? data.templates.length : 0;
+  $('result').className = data && data.ok && n ? 'ok' : 'err';
+  $('result').textContent = s.disableBuiltinTemplates
+    ? (data && data.hint && !n ? data.hint : `Out-of-the-box templates hidden · ${n} template(s) of your own`)
+    : `Out-of-the-box templates shown · ${n} template(s)`;
 };
 $('quickTemplate').onchange = () => oclSaveSettings({ quickTemplate: $('quickTemplate').value });
 $('includeHighlights').onchange = () => oclSaveSettings({ includeHighlights: $('includeHighlights').checked });

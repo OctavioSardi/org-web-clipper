@@ -133,7 +133,7 @@ function renderTemplates(data) {
   const sel = $('template');
   const keep = userPicked && sel.value;
   const newTpls = (data && data.templates) || [];
-  if (!newTpls.length && tpls.length) return; // keep the list we have
+  if (!newTpls.length && tpls.length && !(data && data.ok && !data.stale)) return; // keep the list we have (a live empty answer replaces it)
   sel.innerHTML = '';
   tplData = data || {};
   tpls = newTpls;
@@ -255,7 +255,8 @@ async function loadTemplates(force) {
 // instant first paint from the last good list
 async function renderCachedTemplates() {
   const c = await oclCacheGet('templates');
-  if (c && c.data && (c.data.templates || []).length) renderTemplates({ ...c.data, stale: true });
+  const d = c && c.data && oclFilterTemplates(c.data, settings);   // 0.11: never flash hidden built-ins
+  if (d && (d.templates || []).length) renderTemplates({ ...d, stale: true });
 }
 
 // ---- highlights -------------------------------------------------------------

@@ -55,6 +55,9 @@ PLIST may contain:
                 edit before \\[org-capture-finalize]; otherwise the
                 clip is filed at once (immediate finish).
   :description  free text shown under the label.
+  :builtin      set by `org-clipper-use-example-templates' on its starter
+                templates; the extension can hide those (Options ->
+                Server mode).  Leave it out in your own templates.
   :sites        list of site patterns that preselect this template in
                 the popup: a domain (\"wikipedia.org\"), a URL glob
                 (\"https://github.com/*/issues/*\") or a /regex/.
@@ -677,7 +680,9 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
 
 ;;;###autoload
 (defun org-clipper-use-example-templates ()
-  "Install the example templates (wa wb wk wn wr ww) under the \"w\" prefix."
+  "Install the example templates (wa wb wk wn wr ww) under the \"w\" prefix.
+They are marked :builtin, so the extension can hide them; redefining a key
+with `org-clipper-add-template' makes it yours (not built-in)."
   (interactive)
   (let ((clips (expand-file-name "clips.org" org-directory))
         (reading (expand-file-name "reading.org" org-directory))
@@ -750,6 +755,9 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
              :empty-lines 1)
      :mode 'selection :interactive t :tags '("worldbuilding")
      :description "Opens in Emacs to edit; selection + highlights in worldbuilding.org")
+    (dolist (key '("wa" "wb" "wk" "wn" "wr" "ww"))
+      (when-let ((e (assoc key org-clipper-templates)))
+        (setcdr (cdr e) (plist-put (cddr e) :builtin t))))
     (unless org-clipper-default-template (setq org-clipper-default-template "wa"))
     org-clipper-templates))
 
@@ -854,6 +862,7 @@ TEMPLATE . PROPERTIES).  PROPS go to `org-clipper-templates' (:mode,
                        (list :key key :label (or (cadr e) (cadr tpl))
                              :mode (format "%s" (or (plist-get props :mode) "article"))
                              :interactive (if (plist-get props :interactive) t :false)
+                             :builtin (if (plist-get props :builtin) t :false)
                              :description (or (plist-get props :description) "")
                              :target (or (org-clipper--target-desc tpl) "")
                              :sites (vconcat (mapcar (lambda (x) (format "%s" x))

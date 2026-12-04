@@ -109,22 +109,26 @@ function buildClip(page, { template, title, tags, note, options, destination, in
 // returned (flagged stale) whenever the server or Emacs cannot answer, so a
 // blocked Emacs never empties the template list. `state`: ok | busy | offline | error.
 let templatesInflight = null;
+// The cache keeps Emacs' full list; "Disable out-of-the-box templates" (0.11) is applied on every
+// way out, so toggling it takes effect at once, online or not.
 async function templates(force, timeoutMs = 6000) {
+  const s = await oclSettings();
+  const shown = (d) => oclFilterTemplates(d, s);
   const cached = await oclCacheGet('templates');
-  if (cached && !force && Date.now() - cached.at < 30000 && cached.data.state === 'ok') return { ...cached.data, age: Date.now() - cached.at };
+  if (cached && !force && Date.now() - cached.at < 30000 && cached.data.state === 'ok') return shown({ ...cached.data, age: Date.now() - cached.at });
   if (!templatesInflight) {
     templatesInflight = oclFetch('/templates', { timeoutMs }).finally(() => { templatesInflight = null; });
   }
   const data = await templatesInflight;
-  if (data.ok && (data.templates || []).length) {
+  if (data.ok && Array.isArray(data.templates) && (!data.cached || data.templates.length)) {   // a live empty list is an answer too
     const state = data.cached ? (data.emacs_state === 'busy' ? 'busy' : 'stale') : 'ok';
     const out = { ...data, state };
     if (!data.cached) await oclCacheSet('templates', out);
-    return out;
+    return shown(out);
   }
   const state = data.emacs_state === 'busy' ? 'busy' : data.error === 'Server timed out' ? 'stale'
     : data.status ? 'error' : 'offline';
-  if (cached) return { ...cached.data, ok: true, stale: true, state, error: data.error, hint: data.hint, age: Date.now() - cached.at };
+  if (cached) return shown({ ...cached.data, ok: true, stale: true, state, error: data.error, hint: data.hint, age: Date.now() - cached.at });
   return { ...data, ok: false, state };
 }
 
@@ -273,7 +277,8 @@ async function pickTemplate(list, def, url, forcedMode) {
   }
   const m = oclMatchTemplate(url, s.siteRules, list);
   if (m) return m.key;
-  return s.quickTemplate || def || (list[0] && list[0].key) || s.lastTemplate;   // offline with no cached list: the last one used
+  const quick = s.quickTemplate && (!list.length || list.some(x => x.key === s.quickTemplate)) ? s.quickTemplate : '';   // 0.11: not a hidden one
+  return quick || def || (list[0] && list[0].key) || s.lastTemplate;   // offline with no cached list: the last one used
 }
 
 // forcedMode: article | selection | bookmark | highlights (overrides the content option)
