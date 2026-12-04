@@ -134,9 +134,9 @@ test('leader opened with focus already in the top document: focus is not moved (
 test('a UI host detached by a SPA re-render is put back before the leader menu or a toast shows', async () => {
   const p = loadPage();
   p.hl.toast('first');
-  const host = p.body.kids.find(k => k.tagName === 'ORG-CLIPPER-UI');
-  assert.ok(host && host.isConnected, 'the host is mounted');
-  p.body.kids.length = 0; host.parentNode = null;            // the page swapped its body content
+  const host = p.html.kids.find(k => k.tagName === 'ORG-CLIPPER-UI');
+  assert.ok(host && host.isConnected, 'the host is mounted under <html>');
+  host.remove();                                             // a page script removed the custom element
   assert.equal(host.isConnected, false);
   p.hl.toast('second');
   assert.equal(host.isConnected, true, 'toast re-attached the same host');

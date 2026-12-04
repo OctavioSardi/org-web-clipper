@@ -355,6 +355,7 @@
     :host { all: initial; --bg: #282828; --bg0: #1d2021; --bg1: #3c3836; --bg2: #504945; --fg: #ebdbb2;
       --dim: #a89984; --accent: #fabd2f; --on-accent: #282828; --red: #fb4934; --green: #b8bb26; --blue: #83a598; }
     * { box-sizing: border-box; font: 13px/1.35 var(--ocl-font-ui, system-ui, sans-serif); }
+    .bar, .pop, .toast, .wk { pointer-events: auto; }
     .bar, .pop, .toast { position: fixed; z-index: 2147483647; background: var(--bg); color: var(--fg);
       border: 1px solid var(--bg2); border-radius: var(--ocl-radius, 8px); box-shadow: 0 6px 24px rgba(0,0,0,.35); }
     .bar { right: 16px; bottom: 16px; display: flex; gap: 6px; align-items: center; padding: calc(6px * var(--ocl-space, 1)) calc(8px * var(--ocl-space, 1)); }
@@ -445,10 +446,22 @@
     matchMedia('(prefers-color-scheme: light)').addEventListener('change', paintTheme);
   } catch (_) { /* extension reloaded */ }
 
+  const UI_HOST_STYLE = [['display', 'block'], ['visibility', 'visible'], ['opacity', '1'], ['position', 'fixed'],
+    ['left', '0'], ['top', '0'], ['width', '0'], ['height', '0'], ['overflow', 'visible'], ['transform', 'none'],
+    ['filter', 'none'], ['clip-path', 'none'], ['contain', 'none'], ['z-index', '2147483647'], ['pointer-events', 'none'],
+    ['margin', '0'], ['padding', '0']];
+  function mountUIHost(host) {
+    const parent = document.documentElement || document.body;
+    if (parent && host.parentNode !== parent) parent.appendChild(host);
+    if (host.style && host.style.setProperty) {
+      for (const [k, v] of UI_HOST_STYLE) host.style.setProperty(k, v, 'important');
+    }
+  }
+
   function ensureUI() {
     if (ui) {
       // a page script or SPA re-render removed it: put the same host back
-      if (!ui.host.isConnected) (document.body || document.documentElement).appendChild(ui.host);
+      if (!ui.host.isConnected) mountUIHost(ui.host);
       return ui;
     }
     const host = document.createElement('org-clipper-ui');
@@ -473,7 +486,7 @@
       <div class="wk hidden" role="dialog" aria-label="Org Clipper keys"></div>`;
     // parsed in an inert document (static markup), then adopted into the shadow root
     root.append(...new DOMParser().parseFromString(markup, 'text/html').body.childNodes);
-    (document.body || document.documentElement).appendChild(host);
+    mountUIHost(host);
     const bar = root.querySelector('.bar'), pop = root.querySelector('.pop'), tst = root.querySelector('.toast');
     bar.addEventListener('mousedown', e => e.preventDefault()); // keep the page selection
     bar.addEventListener('click', e => {
