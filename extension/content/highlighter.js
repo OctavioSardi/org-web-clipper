@@ -465,7 +465,7 @@
       return ui;
     }
     const host = document.createElement('org-clipper-ui');
-    const root = host.attachShadow({ mode: 'closed' });
+    const root = host.attachShadow({ mode: 'open' });
     uiHost = host;
     const style = document.createElement('style');
     style.textContent = CSS_UI;
@@ -509,7 +509,7 @@
       if (e.key === 'Escape') closeEditor();
     });
     const wk = root.querySelector('.wk');
-    wk.addEventListener('mousedown', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+    wk.addEventListener('mousedown', e => { if (!/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName || '')) e.preventDefault(); });
     ui = { host, root, bar, pop, tst, wk };
     return ui;
   }
@@ -608,6 +608,7 @@
     return !!c && e.ctrlKey === c.ctrl && e.altKey === c.alt && e.shiftKey === c.shift && e.metaKey === c.meta && keyName(e) === c.key;
   }
   function isTyping(el) {
+    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
     for (let n = el; n; n = n.parentNode || n.host) {
       if (n.nodeType !== 1) continue;
       if (n.isContentEditable) return true;
@@ -692,6 +693,11 @@
       input.spellcheck = false;
       input.addEventListener('input', () => { pickSel = 0; renderPick(input.value); });
       input.addEventListener('keydown', onPickKey);
+      input.addEventListener('blur', (e) => {
+        if (wkMode !== 'pick' || !input.isConnected) return;
+        if (e.relatedTarget && wk.contains(e.relatedTarget)) return;
+        closeLeader();
+      });
       wk.append(input, el('ul'));
       setTimeout(() => input.focus(), 0);
     }
@@ -763,6 +769,11 @@
       input.spellcheck = false;
       input.addEventListener('input', () => { tagSel = 0; renderTagsList(input.value); });
       input.addEventListener('keydown', onTagBoxKey);
+      input.addEventListener('blur', (e) => {
+        if (wkMode !== 'tags' || !input.isConnected) return;
+        if (e.relatedTarget && wk.contains(e.relatedTarget)) return;
+        keepTags();
+      });
       wk.append(input, el('ul'), el('div', 'hint', 'These tags go with the next clip from this tab (c / f / s / l / H or the phone Clip button).'));
       setTimeout(() => input.focus(), 0);
     }
@@ -882,6 +893,11 @@
     input.value = f.choices.length ? '' : (fVals[f.id] || '');
     input.addEventListener('keydown', onFieldKey);
     input.addEventListener('input', () => fieldHint(''));
+    input.addEventListener('blur', (e) => {
+      if (wkMode !== 'fields' || fForm || !input.isConnected) return;
+      if (e.relatedTarget && wk.contains(e.relatedTarget)) return;
+      cancelFields();
+    });
     if (f.choices.length) {
       input.addEventListener('input', () => { fSel = 0; renderFieldChoices(input.value); });
       const cur = fVals[f.id] || '';
@@ -980,7 +996,7 @@
       c.dataset.id = f.id; ctrls[f.id] = c;
       c.addEventListener('keydown', (e) => {
         e.stopPropagation();
-        if (e.key === 'Escape') { e.preventDefault(); cancelFields(); }
+        if (e.key === 'Escape' || (e.ctrlKey && e.key === 'g')) { e.preventDefault(); cancelFields(); }
         else if (e.key === 'Enter' && c.tagName === 'INPUT') { e.preventDefault(); submit(false); }
       });
       body.append(lab, c);
@@ -1275,11 +1291,22 @@
       if (wkMode) closeLeader(); else openLeader();
       return;
     }
-    if (wkMode === 'pick' || wkMode === 'tags' || wkMode === 'fields') return; // the overlay input handles its own keys
+    if (wkMode === 'pick' || wkMode === 'tags' || wkMode === 'fields') {
+      if (e.key === 'Escape' || (e.ctrlKey && e.key === 'g')) {
+        const ae = ui && document.activeElement === ui.host && ui.root && ui.root.activeElement;
+        const focusedControlInWk = ae && ui.wk.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName || '');
+        if (!focusedControlInWk) {
+          e.preventDefault(); e.stopImmediatePropagation();
+          if (wkMode === 'pick') closeLeader();
+          else if (wkMode === 'tags') keepTags();
+          else cancelFields();
+        }
+      }
+      return; // the overlay input handles its own keys
+    }
     if (wkMode) { onLeaderKey(e); return; }
-    // The annotation pop lives in a closed shadow root: event.target / activeElement
-    // are retargeted to the host, so isTyping() cannot see the textarea. While it is
-    // open, leave keys alone. Focus on a bar swatch (also inUI) must still get 1-6.
+    // While the annotation pop is open, leave bare keys alone (isTyping also
+    // walks open shadow roots, and focus on a bar swatch must still get 1-6).
     const inEditor = ui && !ui.pop.classList.contains('hidden');
     if (inEditor || isTyping(e.target) || isTyping(document.activeElement)) return;
     if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
@@ -1314,7 +1341,10 @@
   }, true);
 
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && ui && !ui.pop.classList.contains('hidden')) closeEditor();
+    if ((e.key === 'Escape' || (e.ctrlKey && e.key === 'g')) && ui && !ui.pop.classList.contains('hidden')) {
+      e.preventDefault();
+      closeEditor();
+    }
   });
 
   try {
@@ -1345,13 +1375,13 @@
     setRoot, isOn: () => mode, colors: COLORS, color: () => color, setColor: (c) => { if (COLORS.includes(c)) { color = c; renderBar(); } },
     openEditor, editorOpen: () => !!ui && !ui.pop.classList.contains('hidden'), openQueue, openTags, openFields,
     keys: () => ({ wkMode, mode, color, active: wkState.active, text: wkState.text }),
-    // test hook: the key-menu panel lives in a closed shadow root
+    // test hook: inspect the key-menu panel inside the shadow root
     _panel: () => (ui && !ui.wk.classList.contains('hidden')) ? { text: ui.wk.textContent,
       buttons: [...ui.wk.querySelectorAll('button')].map(b => ({ text: b.textContent, rect: b.getBoundingClientRect().toJSON() })),
       items: [...ui.wk.querySelectorAll('li.q')].map(l => l.querySelector('.ti').textContent),
       inputs: [...ui.wk.querySelectorAll('input, select')].map(i => i.value) } : null,
     _toast: () => (ui && !ui.tst.classList.contains('hidden')) ? { text: ui.tst.textContent, kind: ui.tst.className } : null,
-    // test hook: what the page surface's theme painted (the UI is in a closed shadow root)
+    // test hook: what the page surface's theme painted inside the shadow root
     _theme: () => {
       const cs = (e) => getComputedStyle(e);
       const mk = document.querySelector('mark.org-clipper-hl');

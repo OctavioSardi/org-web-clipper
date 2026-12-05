@@ -824,7 +824,7 @@ and the popup's and options page's own classes. Custom properties you can also r
 `--ocl-hl-<colour>` (solid) and `--ocl-hl-<colour>-bg` (fill).
 
 **How it is applied (so you know it will not fight a page).** A theme is a set of CSS custom properties. The popup
-and options page get them on `<html>`; the on-page UI and the phone toolbar live in closed shadow roots and get them on
+and options page get them on `<html>`; the on-page UI (open shadow root) and the phone toolbar (closed shadow root) get them on
 their host element; the reader element gets them inline. The marks on a page are the only thing that touches a page:
 `--ocl-hl-*` are set on that page's `<html>` through the CSS object model (so a strict Content-Security-Policy cannot block
 it) and only once the page has a highlight. Where a page's own CSS wins, nothing changes from before 0.8.

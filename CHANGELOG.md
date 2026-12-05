@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.11.2 (2026-12-04)
+
+Typing inside Org Web Clipper's on-page text-input overlays now coexists cleanly with Vimium and site keyboard shortcuts.
+
+* **Open shadow root for the on-page UI host.** The highlighter/leader UI host now attaches its shadow root in `open` mode
+  (preserving full Shadow DOM CSS isolation) so Vimium's `InsertMode` and site shortcut handlers can traverse
+  `shadowRoot.activeElement` to the focused `<input>`, `<textarea>`, or `<select>` inside the fuzzy template picker
+  (leader `/`), tab tags editor (leader `g`), template fields overlay (leader `e`, step-by-step and form layouts), and
+  highlight annotation editor (leader `a` or clicking a mark) instead of intercepting typed letters.
+* **Clean `Escape` and `blur` handling when Vimium swallows `Escape`.** When Vimium exits Insert mode on `Escape` by
+  blurring the focused input and suppressing the keydown event, single-input overlays (`pick`, `tags`, single-step `fields`)
+  exit cleanly on blur without stranding an open overlay, and top-level `Escape` / `Ctrl+G` fallback handlers close
+  multi-control forms and the annotation popup even after their input is blurred. Moving focus between controls or clicking
+  suggestions, chips, swatches, `<select>`, `<textarea>`, Save, or Delete keeps working normally.
+* **Shadow-aware typing guard.** The highlighter's `isTyping` check now traverses open shadow roots so bare highlighter-mode
+  keys never fire while typing inside an open-shadow control.
+* Tests: Node `vm` tests covering open-shadow `activeElement` traversal across all four input overlays, Vimium-style
+  `Escape`-blur dismissal, multi-control focus/click preservation, and top-level `Escape` / `Ctrl+G` fallback exit.
+
 ## 0.11.1 (2026-12-04)
 
 `r` in the leader (which-key) menu opens reader view as reliably as the popup's Reader button.
