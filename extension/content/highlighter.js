@@ -833,9 +833,11 @@
     wkMode = 'tags'; tagSel = 0;
     u.wk.classList.remove('hidden');
     u.wk.replaceChildren();
+    renderTags();
     const r = await bg('tags_state');
     if (wkMode !== 'tags') return;
-    tagSet = ((r && r.tags) || []).slice();
+    const fetched = ((r && r.tags) || []).slice();
+    tagSet = [...new Set([...fetched, ...tagSet])];
     tagSuggestions = ((r && r.suggestions) || []).slice();
     renderTags();
   }
