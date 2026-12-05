@@ -465,7 +465,7 @@
       return ui;
     }
     const host = document.createElement('org-clipper-ui');
-    const root = host.attachShadow({ mode: 'closed' });
+    const root = host.attachShadow({ mode: 'open' });
     uiHost = host;
     const style = document.createElement('style');
     style.textContent = CSS_UI;
@@ -509,7 +509,7 @@
       if (e.key === 'Escape') closeEditor();
     });
     const wk = root.querySelector('.wk');
-    wk.addEventListener('mousedown', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+    wk.addEventListener('mousedown', e => { if (!/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName || '')) e.preventDefault(); });
     ui = { host, root, bar, pop, tst, wk };
     return ui;
   }
@@ -608,6 +608,7 @@
     return !!c && e.ctrlKey === c.ctrl && e.altKey === c.alt && e.shiftKey === c.shift && e.metaKey === c.meta && keyName(e) === c.key;
   }
   function isTyping(el) {
+    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
     for (let n = el; n; n = n.parentNode || n.host) {
       if (n.nodeType !== 1) continue;
       if (n.isContentEditable) return true;
@@ -692,6 +693,11 @@
       input.spellcheck = false;
       input.addEventListener('input', () => { pickSel = 0; renderPick(input.value); });
       input.addEventListener('keydown', onPickKey);
+      input.addEventListener('blur', (e) => {
+        if (wkMode !== 'pick' || !input.isConnected) return;
+        if (e.relatedTarget && wk.contains(e.relatedTarget)) return;
+        closeLeader();
+      });
       wk.append(input, el('ul'));
       setTimeout(() => input.focus(), 0);
     }
@@ -763,6 +769,11 @@
       input.spellcheck = false;
       input.addEventListener('input', () => { tagSel = 0; renderTagsList(input.value); });
       input.addEventListener('keydown', onTagBoxKey);
+      input.addEventListener('blur', (e) => {
+        if (wkMode !== 'tags' || !input.isConnected) return;
+        if (e.relatedTarget && wk.contains(e.relatedTarget)) return;
+        keepTags();
+      });
       wk.append(input, el('ul'), el('div', 'hint', 'These tags go with the next clip from this tab (c / f / s / l / H or the phone Clip button).'));
       setTimeout(() => input.focus(), 0);
     }
@@ -882,6 +893,11 @@
     input.value = f.choices.length ? '' : (fVals[f.id] || '');
     input.addEventListener('keydown', onFieldKey);
     input.addEventListener('input', () => fieldHint(''));
+    input.addEventListener('blur', (e) => {
+      if (wkMode !== 'fields' || fForm || !input.isConnected) return;
+      if (e.relatedTarget && wk.contains(e.relatedTarget)) return;
+      cancelFields();
+    });
     if (f.choices.length) {
       input.addEventListener('input', () => { fSel = 0; renderFieldChoices(input.value); });
       const cur = fVals[f.id] || '';
@@ -1275,7 +1291,18 @@
       if (wkMode) closeLeader(); else openLeader();
       return;
     }
-    if (wkMode === 'pick' || wkMode === 'tags' || wkMode === 'fields') return; // the overlay input handles its own keys
+    if (wkMode === 'pick' || wkMode === 'tags' || wkMode === 'fields') {
+      if (e.key === 'Escape' || (e.ctrlKey && e.key === 'g')) {
+        const focusedInWk = ui && document.activeElement === ui.host && ui.root && ui.root.activeElement && ui.wk.contains(ui.root.activeElement);
+        if (!focusedInWk) {
+          e.preventDefault(); e.stopImmediatePropagation();
+          if (wkMode === 'pick') closeLeader();
+          else if (wkMode === 'tags') keepTags();
+          else cancelFields();
+        }
+      }
+      return; // the overlay input handles its own keys
+    }
     if (wkMode) { onLeaderKey(e); return; }
     // The annotation pop lives in a closed shadow root: event.target / activeElement
     // are retargeted to the host, so isTyping() cannot see the textarea. While it is
@@ -1314,7 +1341,10 @@
   }, true);
 
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && ui && !ui.pop.classList.contains('hidden')) closeEditor();
+    if ((e.key === 'Escape' || (e.ctrlKey && e.key === 'g')) && ui && !ui.pop.classList.contains('hidden')) {
+      e.preventDefault();
+      closeEditor();
+    }
   });
 
   try {

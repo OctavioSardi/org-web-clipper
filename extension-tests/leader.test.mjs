@@ -9,55 +9,126 @@ const read = (p) => fs.readFileSync(new URL('../extension/' + p, import.meta.url
 const tick = () => new Promise(r => setTimeout(r, 0));
 
 // A small fake DOM: enough of the element API for the highlighter's UI layer.
-function makeEl(tag = 'div') {
+function makeEl(tag = 'div', doc = null) {
   const cls = new Set();
   const kids = [];
   const listeners = {};
   const byQuery = {};
+  const matches = (n, q) => {
+    if (!n || n.nodeType !== 1) return false;
+    if (/^[a-z]+$/i.test(q)) return n.tagName.toLowerCase() === q.toLowerCase();
+    if (/^\.[a-z0-9_-]+$/i.test(q)) return n.classList.contains(q.slice(1));
+    if (/^[a-z]+\.[a-z0-9_-]+$/i.test(q)) {
+      const [t, c] = q.split('.');
+      return n.tagName.toLowerCase() === t.toLowerCase() && n.classList.contains(c);
+    }
+    return false;
+  };
+  const findIn = (nodes, q) => {
+    for (const c of nodes) {
+      if (matches(c, q)) return c;
+      if (c.kids && c.kids.length) { const hit = findIn(c.kids, q); if (hit) return hit; }
+    }
+    return null;
+  };
+  const findRoot = (n) => { while (n && n.parentNode) n = n.parentNode; return n; };
   const e = {
     tagName: tag.toUpperCase(), nodeName: tag.toUpperCase(), nodeType: 1, dataset: {}, style: {}, parentNode: null,
-    get isConnected() { let n = e; while (n.parentNode) n = n.parentNode; return !!n.isRoot; },
+    shadowRoot: null, host: null, activeElement: null,
+    get isConnected() { let n = e; while (n.parentNode) n = n.parentNode; return !!(n.isRoot || (n.host && n.host.isConnected)); },
     get className() { return [...cls].join(' '); },
     set className(v) { cls.clear(); String(v).split(/\s+/).filter(Boolean).forEach(c => cls.add(c)); },
     classList: { add: (...c) => c.forEach(x => cls.add(x)), remove: (...c) => c.forEach(x => cls.delete(x)),
       contains: (c) => cls.has(c), toggle: (c, on) => { if (on === undefined ? !cls.has(c) : on) cls.add(c); else cls.delete(c); } },
-    textContent: '', kids,
+    textContent: '', value: '', kids,
     append(...cs) { for (const c of cs) if (c && typeof c === 'object') { c.parentNode = e; kids.push(c); } },
     appendChild(c) { e.append(c); return c; },
     remove() { if (e.parentNode) { const k = e.parentNode.kids; k.splice(k.indexOf(e), 1); e.parentNode = null; } },
     replaceChildren(...cs) { kids.length = 0; e.append(...cs); },
     contains(n) { for (; n; n = n.parentNode) if (n === e) return true; return false; },
-    querySelector(q) { return byQuery[q] || (byQuery[q] = makeEl(/^[a-z]+$/.test(q) ? q : 'div')); },
+    querySelector(q) {
+      const hit = findIn(kids, q);
+      if (hit) return hit;
+      if (e.tagName === 'SHADOW' || cls.has('pop') || cls.has('bar')) {
+        if (!byQuery[q]) {
+          const child = makeEl(/^[a-z]+$/.test(q) ? q : 'div', doc);
+          if (q.startsWith('.')) child.classList.add(q.slice(1));
+          if (e.tagName === 'SHADOW' && /^\.(bar|pop|toast|wk)$/.test(q)) child.classList.add('hidden');
+          child.parentNode = e;
+          byQuery[q] = child;
+        }
+        return byQuery[q];
+      }
+      return null;
+    },
     querySelectorAll() { return []; },
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
-    setAttribute() {}, getAttribute: () => null, focus() {}, blur() {},
-    fire(t) { for (const f of (listeners[t] || [])) f({ target: e }); },
+    setAttribute() {}, getAttribute: () => null, select() {},
+    focus() {
+      if (!doc) return;
+      const root = findRoot(e);
+      if (root && root.host) {
+        root.activeElement = e;
+        doc.activeElement = root.host;
+      } else {
+        doc.activeElement = e;
+      }
+    },
+    blur() {
+      if (!doc) return;
+      const root = findRoot(e);
+      if (root && root.host && root.activeElement === e) {
+        root.activeElement = null;
+        if (doc.activeElement === root.host) doc.activeElement = doc.body;
+      } else if (doc.activeElement === e) {
+        doc.activeElement = doc.body;
+      }
+    },
+    fire(t, extra = {}) {
+      const ev = { target: e, preventDefault() { ev.defaultPrevented = true; }, stopPropagation() {}, stopImmediatePropagation() {}, defaultPrevented: false, ...extra };
+      for (const f of (listeners[t] || [])) f(ev);
+      return ev;
+    },
     getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 0, right: 0, toJSON() { return {}; } }),
-    attachShadow() { return makeEl('shadow'); },
+    attachShadow(init) {
+      const root = makeEl('shadow', doc);
+      root.host = e;
+      root.mode = init && init.mode;
+      if (init && init.mode === 'open') e.shadowRoot = root;
+      return root;
+    },
   };
   return e;
 }
 
 // Loads the content scripts in manifest order (minus theme.js, which only paints) into a fake page.
-function loadPage({ storage = {} } = {}) {
+function loadPage({ storage = {}, onBg = null } = {}) {
   const sent = [];
   let onMessage = null;
   const winListeners = { keydown: [] };
-  const html = makeEl('html'); html.isRoot = true;
-  const body = makeEl('body'); html.append(body);
+  const docListeners = { keydown: [] };
   const document = {
-    documentElement: html, body, activeElement: body, title: 'T',
-    createElement: (t) => makeEl(t),
-    addEventListener() {},
+    documentElement: null, body: null, activeElement: null, title: 'T',
+    createElement: (t) => makeEl(t, document),
+    addEventListener(t, f) { (docListeners[t] = docListeners[t] || []).push(f); },
     querySelector: () => null, querySelectorAll: () => [],
     createTreeWalker() { return { nextNode() { return null; } }; },
   };
+  const html = makeEl('html', document); html.isRoot = true;
+  const body = makeEl('body', document); html.append(body);
+  document.documentElement = html;
+  document.body = body;
+  document.activeElement = body;
   const chrome = {
     storage: { local: { get: async (k) => (typeof k === 'string' ? { [k]: storage[k] } : {}), set: async () => {}, remove: async () => {} },
       onChanged: { addListener() {} } },
     runtime: {
       onMessage: { addListener(f) { onMessage = f; } },
-      sendMessage(m, cb) { sent.push(m); if (cb) cb({ ok: true, text: '' }); },
+      sendMessage(m, cb) {
+        sent.push(m);
+        const resp = (onBg && m && m.type === 'leader') ? onBg(m.action, m.arg) : null;
+        if (cb) cb(resp || { ok: true, text: '' });
+      },
       lastError: null,
     },
   };
@@ -80,9 +151,16 @@ function loadPage({ storage = {} } = {}) {
   vm.runInContext(read('content/color-key.js') + '\n' + read('content/highlighter.js'), ctx);
   const message = (msg) => new Promise(res => onMessage(msg, {}, res));
   const key = (key, extra = {}) => {
+    let stopped = false;
     const ev = { type: 'keydown', key, code: '', isTrusted: true, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false,
-      target: document.activeElement, preventDefault() {}, stopImmediatePropagation() {}, composedPath: () => [], ...extra };
-    for (const f of winListeners.keydown) f(ev);
+      target: document.activeElement, defaultPrevented: false,
+      preventDefault() { ev.defaultPrevented = true; },
+      stopImmediatePropagation() { stopped = true; },
+      stopPropagation() { stopped = true; },
+      composedPath: () => [], ...extra };
+    for (const f of winListeners.keydown) { f(ev); if (stopped) return ev; }
+    for (const f of (docListeners.keydown || [])) { f(ev); if (stopped) return ev; }
+    return ev;
   };
   return { ctx, document, body, html, sent, message, key, hl: ctx.__orgClipperHL };
 }
@@ -207,4 +285,245 @@ test('leader focuses a temporary readonly key-catcher input under <html> so Vimi
   catcher2.fire('blur');
   assert.equal(catcher2.isConnected, false, 'blur removes the key-catcher');
   assert.equal(p.hl.keys().wkMode, null, 'blur closes the leader menu when Vimium eats Escape');
+});
+
+// Simulates Vimium's InsertMode.getActiveElement(): walks document.activeElement through open shadowRoots.
+function vimiumActiveElement(doc) {
+  let el = doc.activeElement;
+  while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+}
+
+test('v0.11.2: UI host attaches an open shadow root so Vimium sees the focused control in /, g, e (step & form), and a', async () => {
+  const p = loadPage({
+    onBg(action) {
+      if (action === 'state') return { ok: true, templates: [{ key: 'n', label: 'Note', target: 'notes.org' }], active: 'n', text: 'Template: Note', state: 'ok' };
+      if (action === 'tags_state') return { ok: true, tags: ['work'], suggestions: ['work', 'reading'] };
+      if (action === 'fields_state') return {
+        ok: true, label: 'Note',
+        fields: [
+          { id: 'topic', label: 'Topic', required: true, choices: [], default: '' },
+          { id: 'prio', label: 'Priority', required: false, choices: ['A', 'B'], default: 'A' },
+        ],
+        values: {},
+      };
+      return { ok: true, text: '' };
+    },
+  });
+
+  // 1. Fuzzy template picker (/)
+  await p.message({ type: 'ocl:leader' });
+  p.key('/');
+  await tick(); await tick();
+  const host = p.html.kids.find(k => k.tagName === 'ORG-CLIPPER-UI');
+  assert.ok(host && host.shadowRoot, 'UI host exposes an open shadowRoot');
+  assert.equal(vimiumActiveElement(p.document).tagName, 'INPUT', 'Vimium sees focused <input> in picker (/)');
+
+  // 2. Tab tags editor (g)
+  await p.hl.openTags();
+  await tick(); await tick();
+  assert.equal(vimiumActiveElement(p.document).tagName, 'INPUT', 'Vimium sees focused <input> in tags editor (g)');
+
+  // 3a. Template fields step-by-step (e)
+  await p.hl.openFields(null, null, { form: false });
+  await tick(); await tick();
+  assert.equal(vimiumActiveElement(p.document).tagName, 'INPUT', 'Vimium sees focused <input> in fields step (e)');
+
+  // 3b. Template fields form layout
+  await p.hl.openFields({
+    ok: true, label: 'Note',
+    fields: [{ id: 'prio', label: 'Priority', required: true, choices: ['A', 'B'], default: '' }],
+    values: {},
+  }, null, { form: true });
+  await tick(); await tick();
+  assert.equal(vimiumActiveElement(p.document).tagName, 'SELECT', 'Vimium sees focused <select> in fields form');
+
+  // 4. Highlight annotation editor (a)
+  const storageKey = p.hl.pageKey;
+  const p2 = loadPage({ storage: { [storageKey]: { highlights: [{ id: 'h1', text: 'hello', color: 'yellow', note: '', created: '2026-01-01' }] } } });
+  await tick(); await tick();
+  p2.hl.openEditor('h1');
+  await tick(); await tick();
+  assert.equal(vimiumActiveElement(p2.document).tagName, 'TEXTAREA', 'Vimium sees focused <textarea> in annotation editor (a)');
+});
+
+test('v0.11.2: highlighter-mode bare keys do not fire while typing inside an open shadow root input', () => {
+  const p = loadPage();
+  p.hl.setMode(true);
+  assert.equal(p.hl.isOn(), true);
+  assert.equal(p.hl.color(), 'yellow');
+
+  const customHost = makeEl('my-widget', p.document);
+  const shadow = customHost.attachShadow({ mode: 'open' });
+  const input = makeEl('input', p.document);
+  shadow.append(input);
+  p.body.append(customHost);
+  input.focus(); // document.activeElement === customHost, customHost.shadowRoot.activeElement === input
+
+  // Pressing 'h' (toggle highlighter) or '2' (change colour) must be ignored while typing in open shadow input
+  p.key('h');
+  p.key('2', { code: 'Digit2' });
+  assert.equal(p.hl.isOn(), true, 'h did not turn off highlighter mode');
+  assert.equal(p.hl.color(), 'yellow', '2 did not change highlight colour');
+});
+
+test('v0.11.2: overlay mousedown does not preventDefault on input, select, or textarea, but still prevents premature blur on list items and buttons', async () => {
+  const p = loadPage();
+  await p.message({ type: 'ocl:leader' });
+  const host = p.html.kids.find(k => k.tagName === 'ORG-CLIPPER-UI');
+  const wk = host.shadowRoot.querySelector('.wk');
+
+  for (const tag of ['input', 'select', 'textarea']) {
+    const ev = wk.fire('mousedown', { target: makeEl(tag, p.document) });
+    assert.equal(ev.defaultPrevented, false, `mousedown on <${tag}> is not prevented`);
+  }
+  for (const tag of ['li', 'button', 'span']) {
+    const ev = wk.fire('mousedown', { target: makeEl(tag, p.document) });
+    assert.equal(ev.defaultPrevented, true, `mousedown on <${tag}> prevents premature blur`);
+  }
+});
+
+test('v0.11.2: Vimium-style Escape-blur (relatedTarget: null) cleanly exits pick, tags, and single-step fields without re-stealing focus', async () => {
+  const p = loadPage({
+    onBg(action) {
+      if (action === 'state') return { ok: true, templates: [{ key: 'n', label: 'Note', target: 'notes.org' }], active: 'n', text: 'Template: Note', state: 'ok' };
+      if (action === 'tags_state') return { ok: true, tags: ['work'], suggestions: ['work', 'reading'] };
+      if (action === 'tags_set') return { ok: true, text: 'Tags saved' };
+      if (action === 'fields_state') return {
+        ok: true, label: 'Note',
+        fields: [{ id: 'topic', label: 'Topic', required: true, choices: [], default: '' }],
+        values: {},
+      };
+      return { ok: true, text: '' };
+    },
+  });
+
+  // 1. Picker (/): blur with relatedTarget: null closes the overlay without re-opening leader or mounting key-catcher
+  await p.message({ type: 'ocl:leader' });
+  p.key('/');
+  await tick(); await tick();
+  const host = p.html.kids.find(k => k.tagName === 'ORG-CLIPPER-UI');
+  const wk = host.shadowRoot.querySelector('.wk');
+  const pickInput = wk.querySelector('input');
+  assert.ok(pickInput, 'picker input exists');
+  pickInput.blur();
+  pickInput.fire('blur', { relatedTarget: null });
+  await tick();
+  assert.equal(p.hl.keys().wkMode, null, 'picker closed on Vimium Escape-blur');
+  assert.equal(p.html.kids.some(k => k.dataset && k.dataset.oclKeyCatcher === '1'), false, 'did not re-mount key-catcher');
+
+  // 2. Tags (g): blur with relatedTarget: null saves/keeps tags and closes
+  await p.hl.openTags();
+  await tick(); await tick();
+  const tagInput = wk.querySelector('input');
+  assert.ok(tagInput, 'tags input exists');
+  tagInput.blur();
+  tagInput.fire('blur', { relatedTarget: null });
+  await tick();
+  assert.ok(p.sent.some(m => m.type === 'leader' && m.action === 'tags_set'), 'tags_set was sent on blur');
+  assert.equal(p.hl.keys().wkMode, null, 'tags closed on Vimium Escape-blur');
+
+  // 3. Single-step fields (e): blur with relatedTarget: null cancels fields
+  await p.hl.openFields(null, null, { form: false });
+  await tick(); await tick();
+  const fieldInput = wk.querySelector('input');
+  assert.ok(fieldInput, 'field step input exists');
+  fieldInput.blur();
+  fieldInput.fire('blur', { relatedTarget: null });
+  await tick();
+  assert.equal(p.hl.keys().wkMode, null, 'single-step fields cancelled on Vimium Escape-blur');
+  assert.match(p.hl._toast().text, /cancelled/i);
+});
+
+test('v0.11.2: internal focus/clicks in fields form and annotation popup do not prematurely close them', async () => {
+  const p = loadPage();
+  await p.hl.openFields({
+    ok: true, label: 'Note',
+    fields: [
+      { id: 'topic', label: 'Topic', required: true, choices: [], default: '' },
+      { id: 'prio', label: 'Priority', required: false, choices: ['A', 'B'], default: 'A' },
+    ],
+    values: {},
+  }, null, { form: true });
+  await tick(); await tick();
+  const host = p.html.kids.find(k => k.tagName === 'ORG-CLIPPER-UI');
+  const wk = host.shadowRoot.querySelector('.wk');
+  const formInput = wk.querySelector('input');
+  const formSelect = wk.querySelector('select');
+  assert.ok(formInput && formSelect, 'form has input and select');
+  formInput.fire('blur', { relatedTarget: formSelect });
+  formSelect.focus();
+  await tick();
+  assert.equal(p.hl.keys().wkMode, 'fields', 'moving focus between form controls keeps fields form open');
+
+  // Annotation popup: blurring textarea (e.g. clicking a swatch or Save button) keeps popup open
+  const storageKey = p.hl.pageKey;
+  const p2 = loadPage({ storage: { [storageKey]: { highlights: [{ id: 'h1', text: 'hello', color: 'yellow', note: '', created: '2026-01-01' }] } } });
+  await tick(); await tick();
+  p2.hl.openEditor('h1');
+  await tick(); await tick();
+  const host2 = p2.html.kids.find(k => k.tagName === 'ORG-CLIPPER-UI');
+  const pop = host2.shadowRoot.querySelector('.pop');
+  const ta = pop.querySelector('textarea');
+  ta.blur();
+  ta.fire('blur', { relatedTarget: null });
+  await tick();
+  assert.equal(p2.hl.editorOpen(), true, 'annotation popup stays open on textarea blur so Save/Delete/swatches work');
+});
+
+test('v0.11.2: window/document Escape and Ctrl+G exit pick, tags, fields (form), and annotation popup when input is blurred', async () => {
+  const p = loadPage({
+    onBg(action) {
+      if (action === 'state') return { ok: true, templates: [{ key: 'n', label: 'Note', target: 'notes.org' }], active: 'n', text: 'Template: Note', state: 'ok' };
+      if (action === 'tags_state') return { ok: true, tags: ['work'], suggestions: ['work'] };
+      if (action === 'tags_set') return { ok: true, text: 'Tags saved' };
+      return { ok: true, text: '' };
+    },
+  });
+
+  // 1. pick with blurred input -> Escape closes
+  await p.message({ type: 'ocl:leader' });
+  p.key('/');
+  await tick(); await tick();
+  p.document.activeElement = p.body;
+  p.key('Escape');
+  await tick();
+  assert.equal(p.hl.keys().wkMode, null, 'window Escape closes pick when input is blurred');
+
+  // 2. tags with blurred input -> Ctrl+G keeps tags and closes
+  await p.hl.openTags();
+  await tick(); await tick();
+  p.document.activeElement = p.body;
+  p.key('g', { ctrlKey: true });
+  await tick();
+  assert.equal(p.hl.keys().wkMode, null, 'window Ctrl+G exits tags when input is blurred');
+  assert.ok(p.sent.some(m => m.type === 'leader' && m.action === 'tags_set'), 'tags_set sent on Ctrl+G');
+
+  // 3. fields form with blurred input -> Escape cancels
+  await p.hl.openFields({
+    ok: true, label: 'Note',
+    fields: [{ id: 'topic', label: 'Topic', required: true, choices: [], default: '' }],
+    values: {},
+  }, null, { form: true });
+  await tick(); await tick();
+  p.document.activeElement = p.body;
+  p.key('Escape');
+  await tick();
+  assert.equal(p.hl.keys().wkMode, null, 'window Escape cancels fields form when input is blurred');
+
+  // 4. annotation popup with blurred textarea -> Escape and Ctrl+G close it
+  const storageKey = p.hl.pageKey;
+  const p2 = loadPage({ storage: { [storageKey]: { highlights: [{ id: 'h1', text: 'hello', color: 'yellow', note: '', created: '2026-01-01' }] } } });
+  await tick(); await tick();
+  p2.hl.openEditor('h1');
+  await tick(); await tick();
+  p2.document.activeElement = p2.body;
+  p2.key('Escape');
+  assert.equal(p2.hl.editorOpen(), false, 'document Escape closes annotation popup when textarea is blurred');
+
+  p2.hl.openEditor('h1');
+  await tick(); await tick();
+  p2.document.activeElement = p2.body;
+  p2.key('g', { ctrlKey: true });
+  assert.equal(p2.hl.editorOpen(), false, 'document Ctrl+G closes annotation popup when textarea is blurred');
 });
