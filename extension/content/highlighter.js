@@ -1304,9 +1304,8 @@
       return; // the overlay input handles its own keys
     }
     if (wkMode) { onLeaderKey(e); return; }
-    // The annotation pop lives in a closed shadow root: event.target / activeElement
-    // are retargeted to the host, so isTyping() cannot see the textarea. While it is
-    // open, leave keys alone. Focus on a bar swatch (also inUI) must still get 1-6.
+    // While the annotation pop is open, leave bare keys alone (isTyping also
+    // walks open shadow roots, and focus on a bar swatch must still get 1-6).
     const inEditor = ui && !ui.pop.classList.contains('hidden');
     if (inEditor || isTyping(e.target) || isTyping(document.activeElement)) return;
     if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
@@ -1375,13 +1374,13 @@
     setRoot, isOn: () => mode, colors: COLORS, color: () => color, setColor: (c) => { if (COLORS.includes(c)) { color = c; renderBar(); } },
     openEditor, editorOpen: () => !!ui && !ui.pop.classList.contains('hidden'), openQueue, openTags, openFields,
     keys: () => ({ wkMode, mode, color, active: wkState.active, text: wkState.text }),
-    // test hook: the key-menu panel lives in a closed shadow root
+    // test hook: inspect the key-menu panel inside the shadow root
     _panel: () => (ui && !ui.wk.classList.contains('hidden')) ? { text: ui.wk.textContent,
       buttons: [...ui.wk.querySelectorAll('button')].map(b => ({ text: b.textContent, rect: b.getBoundingClientRect().toJSON() })),
       items: [...ui.wk.querySelectorAll('li.q')].map(l => l.querySelector('.ti').textContent),
       inputs: [...ui.wk.querySelectorAll('input, select')].map(i => i.value) } : null,
     _toast: () => (ui && !ui.tst.classList.contains('hidden')) ? { text: ui.tst.textContent, kind: ui.tst.className } : null,
-    // test hook: what the page surface's theme painted (the UI is in a closed shadow root)
+    // test hook: what the page surface's theme painted inside the shadow root
     _theme: () => {
       const cs = (e) => getComputedStyle(e);
       const mk = document.querySelector('mark.org-clipper-hl');
