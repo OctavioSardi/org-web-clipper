@@ -996,7 +996,7 @@
       c.dataset.id = f.id; ctrls[f.id] = c;
       c.addEventListener('keydown', (e) => {
         e.stopPropagation();
-        if (e.key === 'Escape') { e.preventDefault(); cancelFields(); }
+        if (e.key === 'Escape' || (e.ctrlKey && e.key === 'g')) { e.preventDefault(); cancelFields(); }
         else if (e.key === 'Enter' && c.tagName === 'INPUT') { e.preventDefault(); submit(false); }
       });
       body.append(lab, c);
@@ -1293,8 +1293,9 @@
     }
     if (wkMode === 'pick' || wkMode === 'tags' || wkMode === 'fields') {
       if (e.key === 'Escape' || (e.ctrlKey && e.key === 'g')) {
-        const focusedInWk = ui && document.activeElement === ui.host && ui.root && ui.root.activeElement && ui.wk.contains(ui.root.activeElement);
-        if (!focusedInWk) {
+        const ae = ui && document.activeElement === ui.host && ui.root && ui.root.activeElement;
+        const focusedControlInWk = ae && ui.wk.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName || '');
+        if (!focusedControlInWk) {
           e.preventDefault(); e.stopImmediatePropagation();
           if (wkMode === 'pick') closeLeader();
           else if (wkMode === 'tags') keepTags();
