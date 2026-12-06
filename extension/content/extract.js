@@ -109,13 +109,13 @@
     });
   }
 
-  function selection() {
+  function selection(marks) {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return { html: '', text: '' };
     const div = document.createElement('div');
     for (let i = 0; i < sel.rangeCount; i++) div.appendChild(sel.getRangeAt(i).cloneContents());
     div.querySelectorAll('org-clipper-ui, script, style').forEach(n => n.remove());
-    div.querySelectorAll('mark.org-clipper-hl').forEach(m => m.replaceWith(...m.childNodes));
+    convertMarks(div, marks);
     fixUrls(div);
     return { html: div.innerHTML, text: sel.toString() };
   }
@@ -144,7 +144,7 @@
     const base = inert.createElement('base'); base.href = document.baseURI; inert.head.prepend(base);
     const box = inert.body;
     fixUrls(box);
-    const sel = selection();
+    const sel = selection(marks);
     const hl = window.__orgClipperHL ? window.__orgClipperHL.exportHighlights() : [];
     return {
       ...metadata(article),

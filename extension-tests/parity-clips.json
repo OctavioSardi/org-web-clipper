@@ -18,5 +18,30 @@
   "highlights": [{"id": "n1", "text": "More text.", "color": "purple", "note": "hm"}]},
  {"template": "wr", "clip_id": "p6", "url": "https://en.wikipedia.org/wiki/Outline", "title": "Outline (list)", "site": "Wikipedia", "tags": ["reading"], "mode": "highlights",
   "options": {"include_content": "none", "highlight_style": "subheading", "color_as_tags": true},
-  "highlights": [{"id": "r1", "text": "An outline is a list.", "color": "red", "note": "def"}, {"id": "r2", "text": "Hierarchy", "color": "blue", "note": ""}]}
+  "highlights": [{"id": "r1", "text": "An outline is a list.", "color": "red", "note": "def"}, {"id": "r2", "text": "Hierarchy", "color": "blue", "note": ""}]},
+ {"template": "wa", "clip_id": "p7", "url": "https://example.com/hl-org", "title": "Inline & Outside Highlights", "site": "Example", "tags": ["clip"],
+  "mode": "article", "inline_highlights": "org",
+  "options": {"include_content": "full", "include_highlights": true, "highlight_style": "quote", "reader_tag": "auto", "tags": ["clip"]},
+  "content_html": "<p>Here is <mark data-hl=\"green\" data-hl-id=\"o1\" data-note=\"in body note\">inside body</mark> and <a href=\"/p\"><mark data-hl=\"red\" data-hl-id=\"o2\">inside link</mark></a>.</p>",
+  "highlights": [
+    {"id": "o1", "text": "inside body", "color": "green", "note": "in body note", "link": "https://example.com/hl-org#o1"},
+    {"id": "o2", "text": "inside link", "color": "red", "note": "dropped from link", "link": "https://example.com/hl-org#o2"},
+    {"id": "o3", "text": "outside readability", "color": "blue", "note": "outside [note]", "link": "https://example.com/hl-org#o3"}
+  ]},
+ {"template": "wk", "clip_id": "p8", "url": "https://example.net/hl-list", "title": "List Highlights", "tags": ["bookmark", "archive"],
+  "mode": "article", "inline_highlights": "org",
+  "options": {"include_content": "none", "highlight_style": "list", "include_colors": false, "reader_tag": false},
+  "highlights": [{"id": "l1", "text": "List item one", "color": "yellow", "note": "list note"}]},
+ {"template": "wr", "clip_id": "p9", "url": "https://en.wikipedia.org/wiki/Org-mode", "title": "Org Reading", "site": "Wikipedia", "tags": ["reading"],
+  "mode": "highlights", "inline_highlights": "org",
+  "options": {"include_content": "none", "highlight_style": "subheading", "color_as_tags": true},
+  "highlights": [{"id": "r3", "text": "Subheading highlight", "color": "purple", "note": "sub note", "link": "https://en.wikipedia.org/wiki/Org-mode#r3"}]},
+ {"template": "wa", "clip_id": "p10", "url": "https://example.com/hl-sel", "title": "Selection Highlights", "tags": ["clip"],
+  "mode": "selection", "inline_highlights": "org",
+  "options": {"include_content": "selection", "include_highlights": true, "highlight_style": "quote", "reader_tag": "auto", "tags": ["clip"]},
+  "selection_html": "<p>Picked <mark data-hl=\"aqua\" data-hl-id=\"s1\" data-note=\"sel note\">selected</mark>.</p>",
+  "highlights": [
+    {"id": "s1", "text": "selected", "color": "aqua", "note": "sel note"},
+    {"id": "s2", "text": "outside selection", "color": "orange", "note": "out sel note"}
+  ]}
 ]

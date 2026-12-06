@@ -20,6 +20,7 @@ local COLORS = { yellow = true, orange = true, green = true, aqua = true,
                  blue = true, purple = true, red = true, pink = true }
 local WRAPPERS = { Emph = true, Strong = true, Underline = true, Strikeout = true,
                    Superscript = true, Subscript = true, SmallCaps = true }
+local emitted_ids = {}
 
 local function hl_of(el)
   if el and el.t == 'Span' and el.attributes and el.attributes['hl'] then return el end
@@ -157,7 +158,13 @@ local function render(span)
       while #r > 0 and r[#r].t == 'Space' do post:insert(1, r:remove(#r)) end
       out:extend(pre)
       local raw = #r > 0 and hl_raw(color, r, idx == last_hl and note or nil) or nil
-      if raw then out:insert(raw) else out:extend(r) end
+      if raw then
+        local hid = span.attributes['hl-id']
+        if hid and hid ~= '' then emitted_ids[hid] = true end
+        out:insert(raw)
+      else
+        out:extend(r)
+      end
       out:extend(post)
     else
       out:extend(p[2])
@@ -167,8 +174,21 @@ local function render(span)
   return out
 end
 
+local function write_emitted_ids(_)
+  local out_path = os.getenv('ORG_CLIPPER_HL_IDS_OUT')
+  if not out_path or out_path == '' then return nil end
+  local f = io.open(out_path, 'w')
+  if not f then return nil end
+  for id, _ in pairs(emitted_ids) do
+    f:write(id .. '\n')
+  end
+  f:close()
+  return nil
+end
+
 return {
   { Link = strip_in_link },
   { Inlines = lift_merge },
   { Span = render },
+  { Pandoc = write_emitted_ids },
 }
