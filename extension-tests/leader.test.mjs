@@ -44,7 +44,21 @@ function makeEl(tag = 'div', doc = null) {
     append(...cs) { for (const c of cs) if (c && typeof c === 'object') { c.parentNode = e; kids.push(c); } },
     appendChild(c) { e.append(c); return c; },
     remove() { if (e.parentNode) { const k = e.parentNode.kids; k.splice(k.indexOf(e), 1); e.parentNode = null; } },
-    replaceChildren(...cs) { kids.length = 0; e.append(...cs); },
+    replaceChildren(...cs) {
+      if (doc) {
+        let focused = doc.activeElement;
+        while (focused && focused.shadowRoot && focused.shadowRoot.activeElement) {
+          focused = focused.shadowRoot.activeElement;
+        }
+        if (focused && focused !== e && e.contains(focused)) {
+          focused.blur();
+          focused.fire('blur', { relatedTarget: null });
+        }
+      }
+      for (const k of kids) k.parentNode = null;
+      kids.length = 0;
+      e.append(...cs);
+    },
     contains(n) { for (; n; n = n.parentNode) if (n === e) return true; return false; },
     querySelector(q) {
       const hit = findIn(kids, q);
@@ -526,4 +540,175 @@ test('v0.11.2: window/document Escape and Ctrl+G exit pick, tags, fields (form),
   p2.document.activeElement = p2.body;
   p2.key('g', { ctrlKey: true });
   assert.equal(p2.hl.editorOpen(), false, 'document Ctrl+G closes annotation popup when textarea is blurred');
+});
+
+test('leader e: multi-field Enter advances and saves answers when replaceChildren fires synchronous blur', async () => {
+  const saved = [];
+  const p = loadPage({
+    onBg(action, arg) {
+      if (action === 'fields_state') return {
+        ok: true, label: 'Research',
+        fields: [
+          { id: 'topic', label: 'Topic', required: true, choices: [], default: '' },
+          { id: 'source', label: 'Source', required: false, choices: [], default: 'web' },
+        ],
+        values: {},
+      };
+      if (action === 'fields_set') {
+        saved.push(arg);
+        return { ok: true, text: 'Fields set' };
+      }
+      return { ok: true, text: '' };
+    },
+  });
+
+  await p.hl.openFields(null, null, { form: false });
+  await tick(); await tick();
+
+  const host = p.html.kids.find(k => k.tagName === 'ORG-CLIPPER-UI');
+  const wk = host.shadowRoot.querySelector('.wk');
+  const input1 = wk.querySelector('input');
+  assert.ok(input1, 'first field input rendered');
+  assert.equal(host.shadowRoot.activeElement, input1, 'first field input is focused');
+
+  input1.value = 'Org-mode';
+  input1.fire('keydown', { key: 'Enter' });
+  await tick(); await tick();
+
+  assert.equal(p.hl.keys().wkMode, 'fields', 'still in fields mode after pressing Enter on first field');
+  const input2 = wk.querySelector('input');
+  assert.ok(input2 && input2 !== input1, 'second field input rendered');
+  assert.equal(host.shadowRoot.activeElement, input2, 'second field input is focused');
+
+  input2.value = 'blog';
+  input2.fire('keydown', { key: 'Enter' });
+  await tick(); await tick();
+
+  assert.equal(p.hl.keys().wkMode, null, 'fields overlay closed after last field');
+  assert.deepEqual(JSON.parse(JSON.stringify(saved)), [{ values: { topic: 'Org-mode', source: 'blog' } }]);
+  assert.doesNotMatch(p.hl._toast().text, /cancelled/i);
+});
+
+test('leader e: Tab, Shift+Tab, Backspace, choice click, and Alt+Enter step through without blur cancellation', async () => {
+  const saved = [];
+  const p = loadPage({
+    onBg(action, arg) {
+      if (action === 'fields_state') return {
+        ok: true, label: 'Note',
+        fields: [
+          { id: 'kind', label: 'Kind', required: true, choices: ['article', 'book'], default: 'article' },
+          { id: 'topic', label: 'Topic', required: true, choices: [], default: '' },
+          { id: 'status', label: 'Status', required: false, choices: [], default: 'unread' },
+        ],
+        values: {},
+      };
+      if (action === 'fields_set') {
+        saved.push(arg);
+        return { ok: true, text: 'Fields set' };
+      }
+      return { ok: true, text: '' };
+    },
+  });
+
+  await p.hl.openFields(null, null, { form: false });
+  await tick(); await tick();
+
+  const host = p.html.kids.find(k => k.tagName === 'ORG-CLIPPER-UI');
+  const wk = host.shadowRoot.querySelector('.wk');
+
+  // Field 0 (choices): Tab accepts default ('article') and advances to Field 1
+  let inp = wk.querySelector('input');
+  inp.fire('keydown', { key: 'Tab' });
+  await tick(); await tick();
+  assert.equal(p.hl.keys().wkMode, 'fields');
+  assert.match(wk.querySelector('.tp').textContent, /Topic/);
+
+  // Field 1: Shift+Tab moves back to Field 0
+  inp = wk.querySelector('input');
+  inp.fire('keydown', { key: 'Tab', shiftKey: true });
+  await tick(); await tick();
+  assert.equal(p.hl.keys().wkMode, 'fields');
+  assert.match(wk.querySelector('.tp').textContent, /Kind/);
+
+  // Field 0: clicking choice 'book' accepts it and advances to Field 1
+  const ul = wk.querySelector('ul');
+  const bookLi = ul.kids.find(li => li.kids.some(sp => sp.textContent === 'book'));
+  assert.ok(bookLi, 'choice item rendered');
+  bookLi.fire('click');
+  await tick(); await tick();
+  assert.equal(p.hl.keys().wkMode, 'fields');
+  assert.match(wk.querySelector('.tp').textContent, /Topic/);
+
+  // Field 1: Backspace on empty input moves back to Field 0
+  inp = wk.querySelector('input');
+  inp.value = '';
+  inp.fire('keydown', { key: 'Backspace' });
+  await tick(); await tick();
+  assert.equal(p.hl.keys().wkMode, 'fields');
+  assert.match(wk.querySelector('.tp').textContent, /Kind/);
+
+  // Field 0: Alt+Enter fills default ('article') or keeps? Wait: fieldsRestDefaults uses fDefault(f) from fIdx!
+  // Field 0 has default 'article', Field 1 is required with no default -> Alt+Enter stops at Field 1!
+  inp = wk.querySelector('input');
+  inp.fire('keydown', { key: 'Enter', altKey: true });
+  await tick(); await tick();
+  assert.equal(p.hl.keys().wkMode, 'fields');
+  assert.match(wk.querySelector('.tp').textContent, /Topic/);
+  assert.match(wk.querySelector('.hint').textContent, /required and has no default/i);
+
+  // Fill Field 1 and press Alt+Enter -> fills Field 2 default ('unread') and finishes
+  inp = wk.querySelector('input');
+  inp.value = 'Emacs';
+  inp.fire('keydown', { key: 'Enter' });
+  await tick(); await tick();
+  inp = wk.querySelector('input');
+  assert.match(wk.querySelector('.tp').textContent, /Status/);
+  inp.fire('keydown', { key: 'Enter', altKey: true });
+  await tick(); await tick();
+
+  assert.equal(p.hl.keys().wkMode, null, 'fields overlay closed after Alt+Enter on last field');
+  assert.deepEqual(JSON.parse(JSON.stringify(saved)), [{ values: { kind: 'article', topic: 'Emacs', status: 'unread' } }]);
+});
+
+test('pick and tags overlays survive internal re-renders and still exit on genuine external blur', async () => {
+  const p = loadPage({
+    onBg(action, arg) {
+      if (action === 'state') return {
+        ok: true,
+        templates: [
+          { key: 'n', label: 'Note', target: 'notes.org' },
+          { key: 'a', label: 'Article', target: 'reading.org' },
+        ],
+        active: 'n', text: 'Template: Note', state: 'ok',
+      };
+      if (action === 'tags_state') return { ok: true, tags: ['work'], suggestions: ['work', 'reading'] };
+      if (action === 'tags_set') return { ok: true, text: 'Tags saved' };
+      return { ok: true, text: '' };
+    },
+  });
+
+  // Tags: adding a tag and dropping via Backspace re-renders chips/list without triggering blur-close,
+  // while genuine external blur still saves and closes.
+  await p.hl.openTags();
+  await tick(); await tick();
+  const host = p.html.kids.find(k => k.tagName === 'ORG-CLIPPER-UI');
+  const wk = host.shadowRoot.querySelector('.wk');
+  const tagInput = wk.querySelector('input');
+  assert.equal(host.shadowRoot.activeElement, tagInput);
+
+  tagInput.value = 'reading';
+  tagInput.fire('keydown', { key: 'Enter' });
+  await tick();
+  assert.equal(p.hl.keys().wkMode, 'tags', 'tags overlay stays open after adding a tag');
+
+  tagInput.value = '';
+  tagInput.fire('keydown', { key: 'Backspace' });
+  await tick();
+  assert.equal(p.hl.keys().wkMode, 'tags', 'tags overlay stays open after Backspace drop');
+
+  tagInput.blur();
+  tagInput.fire('blur', { relatedTarget: null });
+  await tick();
+  assert.equal(p.hl.keys().wkMode, null, 'tags overlay closes on genuine external blur');
+  assert.ok(p.sent.some(m => m.type === 'leader' && m.action === 'tags_set'));
 });
