@@ -109,6 +109,16 @@ def main():
         page = base.open_page(d, PAGE)
         tid = base.tab_id(d, ext, d.current_url)
 
+        def content_ready(_):
+            try:
+                s1 = base.send(d, ext, tid, {"type": "ocl:state"})
+                s2 = base.send(d, ext, tid, {"type": "ocl:reader-state"})
+                return bool(s1 and s1.get("ok") and s2 and s2.get("ok"))
+            except Exception:
+                return False
+
+        WebDriverWait(d, 10).until(content_ready)
+
         # page highlight
         base.select_text(d, "The measure matters more than the font.")
         base.send(d, ext, tid, {"type": "ocl:highlightSelection", "color": "yellow"})
@@ -117,9 +127,14 @@ def main():
         # leader r
         d.find_element("css selector", "h1").click()
         chord(d, Keys.ALT, Keys.SHIFT, Keys.SPACE)
+        WebDriverWait(d, 5).until(lambda drv: drv.execute_script(
+            "const h = document.querySelector('org-clipper-ui');"
+            "const wk = h && h.shadowRoot && h.shadowRoot.querySelector('.wk');"
+            "return !!(wk && !wk.classList.contains('hidden'));"
+        ))
         keys(d, "r")
-        WebDriverWait(d, 10).until(lambda d: d.execute_script("return !!document.querySelector('org-clipper-reader .ocl-r-body p')"))
-        time.sleep(0.5)
+        WebDriverWait(d, 10).until(lambda drv: drv.execute_script("return !!document.querySelector('org-clipper-reader .ocl-r-body p')"))
+        WebDriverWait(d, 10).until(lambda _: bool((base.send(d, ext, tid, {"type": "ocl:reader-state"}) or {}).get("on")))
         chk = d.execute_script("""return {
           sheetsOff: [...document.styleSheets].filter(s => !(s.ownerNode && s.ownerNode.dataset && s.ownerNode.dataset.oclReader)).every(s => s.disabled),
           nav: getComputedStyle(document.querySelector('.nav')).display,
@@ -133,7 +148,16 @@ def main():
         shot(d, "dark")
 
         keys(d, "+", "z", "j", "j", "j")
-        time.sleep(0.9)
+        WebDriverWait(d, 5).until(lambda drv: drv.execute_script("""
+          const b = document.querySelector('org-clipper-reader .ocl-r-body');
+          if (!b || !b.classList.contains('ocl-focus')) return false;
+          const cur = b.querySelectorAll('.ocl-cur');
+          const other = b.querySelector('[data-ocl-blk]:not(.ocl-cur)');
+          return cur.length === 1 && getComputedStyle(cur[0]).opacity === '1' && !!other && parseFloat(getComputedStyle(other).opacity) < 0.6;
+        """))
+        WebDriverWait(d, 5).until(lambda _: (lambda r: bool(r and r.get("size") == 21 and r.get("focus") is True))(
+            base.ext_call(d, ext, "return (await chrome.storage.local.get('settings')).settings?.reader;")
+        ))
         chk = d.execute_script("""const b = document.querySelector('org-clipper-reader .ocl-r-body');
           return { size: getComputedStyle(b.querySelector('p')).fontSize, focus: b.classList.contains('ocl-focus'),
                    cur: b.querySelectorAll('.ocl-cur').length,
@@ -142,18 +166,34 @@ def main():
                f"+ → {chk['size']}; z → focus dimming (others {chk['dim']})")
         shot(d, "focus")
         keys(d, "z")
+        WebDriverWait(d, 5).until(lambda _: (lambda r: bool(r and r.get("focus") is False))(
+            base.ext_call(d, ext, "return (await chrome.storage.local.get('settings')).settings?.reader;")
+        ))
 
         # highlight + note in reader view
         keys(d, "h", "3")
+        WebDriverWait(d, 5).until(lambda _: (lambda s: bool(s and s.get("mode") and s.get("color") == "green"))(
+            base.send(d, ext, tid, {"type": "ocl:state"})
+        ))
         select_in(d, "Highlighting is how slow reading leaves a trace.", "org-clipper-reader .ocl-r-body")
         keys(d, "y", "a")
-        time.sleep(0.4)
+        WebDriverWait(d, 5).until(lambda drv: drv.execute_script(
+            "const h = document.querySelector('org-clipper-ui');"
+            "const p = h && h.shadowRoot && h.shadowRoot.querySelector('.pop');"
+            "return !!(p && !p.classList.contains('hidden'));"
+        ))
         ActionChains(d).send_keys("Firefox note [x]").perform()
         chord(d, Keys.CONTROL, Keys.ENTER)
+        WebDriverWait(d, 5).until(lambda drv: drv.execute_script(
+            "const h = document.querySelector('org-clipper-ui');"
+            "const p = h && h.shadowRoot && h.shadowRoot.querySelector('.pop');"
+            "return !p || p.classList.contains('hidden');"
+        ))
         marks = d.execute_script("return [...document.querySelectorAll('org-clipper-reader mark.org-clipper-hl')].map(m => [m.dataset.oclColor, m.textContent, m.title])")
         expect(any(c == "green" and "slow reading" in t and "Firefox note" in n for c, t, n in marks),
                "key 3 then a highlight produces the colour-3 (green) mark in reader view")
         keys(d, Keys.ESCAPE)  # highlighter off
+        WebDriverWait(d, 5).until(lambda _: not (base.send(d, ext, tid, {"type": "ocl:state"}) or {}).get("mode"))
         shot(d, "highlights")
 
         # clip from reader view
@@ -180,7 +220,7 @@ def main():
 
         # close: highlights on the page
         keys(d, Keys.ESCAPE)
-        time.sleep(0.4)
+        WebDriverWait(d, 5).until(lambda drv: drv.execute_script("return !document.querySelector('org-clipper-reader')"))
         back = d.execute_script("""return { reader: !!document.querySelector('org-clipper-reader'),
           bg: getComputedStyle(document.body).backgroundColor,
           marks: [...document.querySelectorAll('article mark.org-clipper-hl')].map(m => m.dataset.oclColor) };""")
@@ -196,13 +236,17 @@ def main():
         expect(d.execute_script("return document.getElementById('hlMarks').value") == "org", "popup marks: org")
         shot(d, "popup")
         keys(d, "v")
-        time.sleep(1.5)
+        WebDriverWait(d, 10).until(lambda _: bool((base.send(d, ext, tid, {"type": "ocl:reader-state"}) or {}).get("on")))
         d.close()
         d.switch_to.window(page)
         d.set_window_size(1280, 900)
+        WebDriverWait(d, 5).until(lambda drv: drv.execute_script("return !!document.querySelector('org-clipper-reader h1')"))
         expect(d.execute_script("return !!document.querySelector('org-clipper-reader')"), "popup key v opened reader view")
         d.find_element("css selector", "org-clipper-reader h1").click()
+        d.execute_script("window.focus();")
+        WebDriverWait(d, 5).until(lambda drv: drv.execute_script("return document.hasFocus()"))
         keys(d, "q")
+        WebDriverWait(d, 5).until(lambda drv: drv.execute_script("return !document.querySelector('org-clipper-reader')"))
         expect(not d.execute_script("return !!document.querySelector('org-clipper-reader')"), "q closes it")
         (SHOTS / "reader-e2e-firefox.json").write_text(json.dumps(results, indent=2))
         log(f"PASS {len(results['checks'])} checks (Firefox {results['firefox']})")

@@ -25,6 +25,14 @@ const elisp = (form, timeout = 5000) => execFileSync('timeout', [String(Math.cei
 const results = { checks: [], files: {} };
 const expect = (cond, what) => { if (!cond) throw new Error('expectation failed: ' + what); log('ok:', what); results.checks.push(what); };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+async function waitUntil(fn, what, timeout = 10000, step = 50) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    try { if (await fn()) return; } catch (_) {}
+    await sleep(step);
+  }
+  throw new Error('timed out waiting for: ' + what);
+}
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
 const site = http.createServer((req, res) => {
@@ -71,8 +79,8 @@ const newestClip = () => {
 
 const page = await ctx.newPage();
 await page.goto(PAGE);
-await page.waitForTimeout(900);
 const tab = await tabIdFor(page);
+await waitUntil(() => inContent(tab, () => !!(window.__orgClipperHL && window.__orgClipperReader)), 'content scripts ready');
 
 // ------------------------------------------------- 1. a highlight made on the page
 await select(page, 'The measure matters more than the font.');
@@ -82,10 +90,10 @@ await page.screenshot({ path: shot('chromium-page-before') });
 
 // ------------------------------------------------- 2. leader r opens reader view
 await page.keyboard.press('Alt+Shift+Space');
-await page.waitForTimeout(300);
+await waitUntil(() => inContent(tab, () => window.__orgClipperHL.keys().wkMode === 'root'), 'leader menu open');
 await page.keyboard.press('r');
-await page.waitForSelector('org-clipper-reader', { timeout: 8000 });
-await page.waitForTimeout(400);
+await page.waitForFunction(() => !!document.querySelector('org-clipper-reader .ocl-r-body p'), null, { timeout: 8000 });
+await waitUntil(async () => (await rstate(tab)).on, 'reader view on');
 let st = await rstate(tab);
 expect(st.on && st.blocks > 10, `leader r → reader view on (${st.blocks} blocks)`);
 const pageCheck = await page.evaluate(() => ({
@@ -110,40 +118,62 @@ await page.screenshot({ path: shot('chromium-dark') });
 const fs0 = await page.evaluate(() => getComputedStyle(document.querySelector('org-clipper-reader .ocl-r-body p')).fontSize);
 await page.keyboard.press('+'); await page.keyboard.press('+'); await page.keyboard.press(']');
 await page.keyboard.press('z');
-await page.waitForTimeout(300);
+await waitUntil(async () => {
+  const s = await rstate(tab);
+  return s.settings.size === 22 && s.settings.width === 72 && s.settings.focus === true;
+}, 'reader settings applied in state');
 st = await rstate(tab);
 const fs1 = await page.evaluate(() => getComputedStyle(document.querySelector('org-clipper-reader .ocl-r-body p')).fontSize);
 expect(st.settings.size === 22 && st.settings.width === 72 && st.settings.focus, `+ + ] z → size 22 (${fs0} → ${fs1}), width 72, focus on`);
 await page.keyboard.press('j'); await page.keyboard.press('j'); await page.keyboard.press('j');
-await page.waitForTimeout(900);
+await page.waitForFunction(() => {
+  const ps = [...document.querySelectorAll('org-clipper-reader [data-ocl-blk]')];
+  const cur = ps.filter(p => p.classList.contains('ocl-cur'));
+  const other = ps.find(p => !p.classList.contains('ocl-cur'));
+  return cur.length === 1 && getComputedStyle(cur[0]).opacity === '1' && !!other && +getComputedStyle(other).opacity < 0.6;
+}, null, { timeout: 5000 });
 const dim = await page.evaluate(() => {
   const ps = [...document.querySelectorAll('org-clipper-reader [data-ocl-blk]')];
   const cur = ps.filter(p => p.classList.contains('ocl-cur'));
   return { cur: cur.length, curOpacity: cur[0] && getComputedStyle(cur[0]).opacity, other: getComputedStyle(ps.find(p => !p.classList.contains('ocl-cur'))).opacity };
 });
 expect(dim.cur === 1 && dim.curOpacity === '1' && +dim.other < 0.6, `focus dimming: current block opacity ${dim.curOpacity}, others ${dim.other}`);
+await waitUntil(async () => {
+  const r = await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings?.reader);
+  return r && r.size === 22 && r.width === 72 && r.focus === true;
+}, 'reader settings persisted in storage');
 const saved = await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings.reader);
-expect(saved && saved.size === 22 && saved.focus === true, 'reader settings persisted in storage');
+expect(saved && saved.size === 22 && saved.width === 72 && saved.focus === true, 'reader settings persisted in storage');
 await page.screenshot({ path: shot('chromium-focus') });
 
 // ------------------------------------------------- 4. highlight + note inside reader view
 await page.keyboard.press('h'); // reader key → highlighter on
-await page.waitForTimeout(200);
+await waitUntil(() => inContent(tab, () => window.__orgClipperHL.isOn()), 'highlighter on');
 expect(await inContent(tab, () => window.__orgClipperHL.isOn()), 'reader key h turns the highlighter on');
 await page.keyboard.press('3'); // green (colour 3)
+await waitUntil(() => inContent(tab, () => window.__orgClipperHL.color() === 'green'), 'colour 3 picked green');
 expect((await inContent(tab, () => window.__orgClipperHL.color())) === 'green', 'reader + highlighter: key 3 picks green');
 await select(page, 'Highlighting is how slow reading leaves a trace.', 'org-clipper-reader .ocl-r-body');
 await page.keyboard.press('y');
-await page.waitForTimeout(200);
+await page.waitForSelector('org-clipper-reader mark.org-clipper-hl[data-ocl-color=green]', { timeout: 5000 });
 await page.keyboard.press('a'); // annotate last
-await page.waitForTimeout(300);
+await page.waitForFunction(() => {
+  const h = document.querySelector('org-clipper-ui');
+  const p = h && h.shadowRoot && h.shadowRoot.querySelector('.pop');
+  return !!(p && !p.classList.contains('hidden'));
+}, null, { timeout: 5000 });
 await page.keyboard.type('Why notes beat bookmarks [really]');
 await page.keyboard.press('Control+Enter');
-await page.waitForTimeout(300);
+await page.waitForFunction(() => {
+  const h = document.querySelector('org-clipper-ui');
+  const p = h && h.shadowRoot && h.shadowRoot.querySelector('.pop');
+  return !p || p.classList.contains('hidden');
+}, null, { timeout: 5000 });
 await page.keyboard.press('6'); // purple
+await waitUntil(() => inContent(tab, () => window.__orgClipperHL.color() === 'purple'), 'colour 6 picked purple');
 await select(page, 'Colours work best when they mean something.', 'org-clipper-reader .ocl-r-body');
 await page.keyboard.press('y');
-await page.waitForTimeout(300);
+await page.waitForSelector('org-clipper-reader mark.org-clipper-hl[data-ocl-color=purple]', { timeout: 5000 });
 const inReader = await page.evaluate(() => [...document.querySelectorAll('org-clipper-reader mark.org-clipper-hl')].map(m => [m.dataset.oclColor, m.textContent, m.title]));
 expect(inReader.some(([c, t, n]) => c === 'green' && /slow reading/.test(t) && /notes beat/.test(n)),
   'key 3 then a highlight produces the colour-3 (green) mark in reader view');
@@ -154,25 +184,27 @@ expect(inReader.some(([c]) => c === 'purple'), 'purple highlight made in reader 
   await inContent(tab, () => { window.__orgClipperHL.setColor('yellow'); return 1; });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', windowsVirtualKeyCode: 53, key: '(', code: 'Digit5', text: '(', unmodifiedText: '(' });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 53, key: '(', code: 'Digit5' });
-  await page.waitForTimeout(200);
+  await waitUntil(() => inContent(tab, () => window.__orgClipperHL.color() === 'blue'), 'AZERTY Digit5 picked blue');
   expect((await inContent(tab, () => window.__orgClipperHL.color())) === 'blue', 'reader view: AZERTY-like Digit5 still picks colour 5 (blue)');
   await cdp.detach();
 }
 await page.keyboard.press('Escape'); // highlighter off
-await page.waitForTimeout(200);
+await waitUntil(async () => !(await inContent(tab, () => window.__orgClipperHL.isOn())), 'highlighter off');
 await page.screenshot({ path: shot('chromium-highlights') });
 
 // ------------------------------------------------- 5. light theme
 await page.keyboard.press('b');
-await page.waitForTimeout(300);
+await page.waitForFunction(() => getComputedStyle(document.querySelector('org-clipper-reader')).backgroundColor === 'rgb(251, 241, 199)', null, { timeout: 5000 });
 expect(await page.evaluate(() => getComputedStyle(document.querySelector('org-clipper-reader')).backgroundColor) === 'rgb(251, 241, 199)', 'b → gruvbox light');
 await page.evaluate(() => scrollTo(0, 0));
 await page.screenshot({ path: shot('chromium-light') });
 await page.keyboard.press('Shift+F'); // sans
-await page.waitForTimeout(200);
+await waitUntil(async () => (await rstate(tab)).settings.font === 'sans', 'font switched to sans');
 await page.screenshot({ path: shot('chromium-light-sans') });
 await page.keyboard.press('Shift+F'); await page.keyboard.press('Shift+F'); // mono → serif
+await waitUntil(async () => (await rstate(tab)).settings.font === 'serif', 'font switched back to serif');
 await page.keyboard.press('b');
+await waitUntil(async () => (await rstate(tab)).settings.theme === 'dark', 'theme switched back to dark');
 
 // ------------------------------------------------- 6. clip from reader view → standalone file
 const r = await inContent(tab, () => new Promise(res => chrome.runtime.sendMessage({ type: 'leader', action: 'set_template', arg: 'wn' }, res)));
@@ -194,7 +226,7 @@ expect(/\[\[https:\/\/orgmode\.org\/\]\[Org mode\]\]/.test(org), 'links survive'
 
 // ------------------------------------------------- 7. close: highlights map back to the page
 await page.keyboard.press('Escape');
-await page.waitForTimeout(400);
+await page.waitForFunction(() => !document.querySelector('org-clipper-reader'), null, { timeout: 5000 });
 st = await rstate(tab);
 const back = await page.evaluate(() => ({
   reader: !!document.querySelector('org-clipper-reader'),
@@ -216,12 +248,15 @@ expect(await pop.inputValue('#hlMarks') === 'org', 'popup: highlight marks defau
 expect(await pop.isChecked('#o_reader_tag'), 'popup: reader tag on for the article template');
 await pop.screenshot({ path: shot('chromium-popup') });
 await pop.keyboard.press('v');
-await page.waitForSelector('org-clipper-reader', { timeout: 8000 });
+await page.waitForFunction(() => !!document.querySelector('org-clipper-reader .ocl-r-body p'), null, { timeout: 8000 });
+await waitUntil(async () => (await rstate(tab)).on, 'popup key v reader state on');
 expect((await rstate(tab)).on, 'popup key v opens reader view');
 await pop.close();
 await page.bringToFront();
+await page.locator('org-clipper-reader h1').click();
+await page.evaluate(() => window.focus());
 await page.keyboard.press('q');
-await page.waitForTimeout(300);
+await page.waitForFunction(() => !document.querySelector('org-clipper-reader'), null, { timeout: 5000 });
 expect(!(await rstate(tab)).on, 'reader key q closes it');
 
 // ------------------------------------------------- 9. options page
@@ -236,7 +271,10 @@ await op.click('#saveReader');
 expect(/highlighter key/.test(await op.textContent('#readerResult')), 'options: a reader key that clashes with the highlighter is refused');
 await op.fill('#readerKeymap input[data-raction=focus]', 'Z');
 await op.click('#saveReader');
-await op.waitForTimeout(300);
+await waitUntil(async () => {
+  const rk = await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings?.readerKeymap);
+  return rk && rk.focus === 'Z';
+}, 'options: readerKeymap.focus saved as Z');
 const rk = await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings.readerKeymap);
 expect(rk.focus === 'Z', 'options: reader key changed to Z and saved');
 await op.close();
@@ -252,23 +290,25 @@ const tap = async (x, y) => {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 };
 await mob.goto(PAGE + '?m=1');
-await mob.waitForTimeout(1200);
 const mtab = await tabIdFor(mob);
+await waitUntil(() => inContent(mtab, () => {
+  const r = window.__orgClipperReader && window.__orgClipperReader._touchRects();
+  return !!(r && r.fab && r.fab.width >= 44);
+}), 'phone floating reader button ready');
 let tr = await inContent(mtab, () => window.__orgClipperReader._touchRects());
 expect(tr.fab && tr.fab.width >= 44, 'phone: floating reader button shown on a readerable page');
 await mob.screenshot({ path: shot('mobile-fab') });
 await tap(tr.fab.x + tr.fab.width / 2, tr.fab.y + tr.fab.height / 2);
-await mob.waitForSelector('org-clipper-reader', { timeout: 8000 });
-await mob.waitForTimeout(500);
+await mob.waitForFunction(() => !!document.querySelector('org-clipper-reader .ocl-r-body p'), null, { timeout: 8000 });
 await mob.screenshot({ path: shot('mobile-reader') });
 await select(mob, 'On a phone, the same tools need bigger targets.', 'org-clipper-reader .ocl-r-body');
-await mob.waitForTimeout(600);
+await waitUntil(() => inContent(mtab, () => window.__orgClipperReader._touchRects().toolbar.length >= 8), 'phone touch toolbar shown');
 tr = await inContent(mtab, () => window.__orgClipperReader._touchRects());
 expect(tr.toolbar.length >= 8 && tr.toolbar.every(b => b.rect.width >= 44 && b.rect.height >= 44), `phone: touch toolbar with ${tr.toolbar.length} buttons, all ≥ 44 px`);
 await mob.screenshot({ path: shot('mobile-toolbar') });
 const aqua = tr.toolbar.find(b => b.id === 'aqua');
 await tap(aqua.rect.x + 22, aqua.rect.y + 22);
-await mob.waitForTimeout(400);
+await mob.waitForSelector('org-clipper-reader mark[data-ocl-color=aqua]', { timeout: 5000 });
 expect(await mob.evaluate(() => [...document.querySelectorAll('org-clipper-reader mark[data-ocl-color=aqua]')].some(m => /bigger targets/.test(m.textContent))), 'phone: tapping a colour highlights the selection');
 await mob.screenshot({ path: shot('mobile-highlighted') });
 await inContent(mtab, () => window.__orgClipperReader.exit());
