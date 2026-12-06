@@ -278,15 +278,18 @@ HL_FILTER = Path(__file__).resolve().with_name("hl-marks.lua")
 
 
 def run_pandoc(html_text: str, wrap: str = "auto", columns: int = 80, timeout: int = 60,
-               hl_marks: bool = False) -> str:
+               hl_marks: bool = False, hl_ids_out: str | None = None) -> str:
     # with hl_marks the cleaner has removed every span except the highlight ones,
     # which the Lua filter turns into [[hl:COLOR][text]][fn:: note]
     fmt = "html-native_divs" if hl_marks else "html-native_divs-native_spans"
     args = [pandoc_bin(), "-f", fmt, "-t", "org", f"--wrap={wrap}", f"--columns={columns}"]
+    env = None
     if hl_marks:
         args.append(f"--lua-filter={HL_FILTER}")
+        if hl_ids_out:
+            env = {**os.environ, "ORG_CLIPPER_HL_IDS_OUT": hl_ids_out}
     try:
-        r = subprocess.run(args, input=html_text.encode("utf-8"), capture_output=True, timeout=timeout)
+        r = subprocess.run(args, input=html_text.encode("utf-8"), capture_output=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired as e:
         raise ConvertError("pandoc timed out") from e
     if r.returncode != 0:
@@ -346,13 +349,32 @@ def tidy_org(org: str, normalize_headings: bool = True) -> str:
 
 
 def html_to_org(fragment: str, base_url: str | None = None, *, mark_as: str = "unwrap",
-                wrap: str = "auto", columns: int = 80) -> str:
+                wrap: str = "auto", columns: int = 80, emitted_ids: set[str] | None = None) -> str:
     if not fragment or not fragment.strip():
         return ""
     if mark_as == "org" and not HL_FILTER.is_file():
         mark_as = "strong"  # filter not shipped: fall back to bold
-    return tidy_org(run_pandoc(clean_html(fragment, base_url, mark_as), wrap, columns,
-                               hl_marks=mark_as == "org"))
+    cleaned = clean_html(fragment, base_url, mark_as)
+    if mark_as == "org" and emitted_ids is not None:
+        tf = tempfile.NamedTemporaryFile(prefix="ocl-hl-", suffix=".txt", delete=False)
+        tmp_path = tf.name
+        tf.close()
+        try:
+            org = run_pandoc(cleaned, wrap, columns, hl_marks=True, hl_ids_out=tmp_path)
+            try:
+                for line in Path(tmp_path).read_text(encoding="utf-8").splitlines():
+                    s_line = line.strip()
+                    if s_line:
+                        emitted_ids.add(s_line)
+            except OSError:
+                pass
+            return tidy_org(org)
+        finally:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+    return tidy_org(run_pandoc(cleaned, wrap, columns, hl_marks=mark_as == "org"))
 
 
 SEP = "ORGCLIPSEP{}XEND"
@@ -854,6 +876,7 @@ def build_payload(body: dict, cfg: "Config") -> dict:
         out["fields"] = fields
     ih = body.get("inline_highlights")
     mark_as = "org" if ih == "org" else ("strong" if ih in (True, "bold", "strong") else "unwrap")
+    out["inline_highlights"] = mark_as
     opts = clean_options(body.get("options"))
     if opts is not None:
         out["options"] = opts
@@ -867,8 +890,12 @@ def build_payload(body: dict, cfg: "Config") -> dict:
         content_html = sel_html = ""
     elif ic == "selection" and sel_html.strip():
         content_html = ""
-    out["content"] = html_to_org(content_html, url, mark_as=mark_as, wrap=cfg.wrap, columns=cfg.columns)
-    out["selection"] = html_to_org(sel_html, url, wrap=cfg.wrap, columns=cfg.columns)
+    content_hl_ids: set[str] = set()
+    sel_hl_ids: set[str] = set()
+    out["content"] = html_to_org(content_html, url, mark_as=mark_as, wrap=cfg.wrap, columns=cfg.columns,
+                                 emitted_ids=content_hl_ids if mark_as == "org" else None)
+    out["selection"] = html_to_org(sel_html, url, mark_as=mark_as, wrap=cfg.wrap, columns=cfg.columns,
+                                   emitted_ids=sel_hl_ids if mark_as == "org" else None)
     out["save_images"] = bool((opts or {}).get("save_images"))
     if out["save_images"]:
         org_all = out["content"] + "\n" + out["selection"]
@@ -890,15 +917,18 @@ def build_payload(body: dict, cfg: "Config") -> dict:
         orgs = html_list_to_org([_s(h.get("html")) or html.escape(_s(h.get("text"))) for h in raw],
                                 url, wrap="none", columns=cfg.columns)
         for h, org in zip(raw, orgs):
+            hid = _s(h.get("id"), 100)
             color = _s(h.get("color"), 20).lower()
             hls.append({
-                "id": _s(h.get("id"), 100),
+                "id": hid,
                 "text": _s(h.get("text")).strip(),
                 "org": org or _s(h.get("text")).strip(),
                 "color": color if color in COLORS else "yellow",
                 "note": _s(h.get("note"), 100000).strip(),
                 "created": _s(h.get("created"), 40),
                 "link": _s(h.get("link"), 6000),
+                "in_content": bool(hid and hid in content_hl_ids),
+                "in_selection": bool(hid and hid in sel_hl_ids),
             })
     out["highlights"] = hls
     out["clipped_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")

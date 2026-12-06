@@ -57,3 +57,11 @@ test('relative URLs resolve like Python urljoin (no normalization)', () => {
   assert.equal(O._absUrl('?z=1', b), 'https://e.com/a/b/c.html?z=1');
   assert.equal(O._absUrl('mailto:a@b', b), 'mailto:a@b');
 });
+
+test('markedIds records only highlight IDs that actually emitted [[hl:...]]', () => {
+  const html = '<p><mark data-hl="green" data-hl-id="h1">ok</mark> <a href="/p"><mark data-hl="red" data-hl-id="h2">in link</mark></a> <mark data-hl="yellow" data-hl-id="h3">array[0]</mark></p>';
+  const markedIds = new Set();
+  const org = O.htmlToOrg(html, { baseUrl: BASE, markAs: 'org', markedIds });
+  assert.equal(org, '[[hl:green][ok]] [[https://example.com/p][in link]] array[0]');
+  assert.deepEqual([...markedIds], ['h1']);
+});

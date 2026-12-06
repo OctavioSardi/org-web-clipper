@@ -373,6 +373,61 @@ class HlMarkTests(unittest.TestCase):
         self.assertEqual(s.build_payload({**body, "inline_highlights": "bold"}, cfg)["content"], "*hi* there")
         self.assertEqual(s.build_payload(body, cfg)["content"], "hi there")
 
+    def test_selection_payload_modes(self):
+        tmp = tempfile.mkdtemp()
+        cfg = s.Config(FakeArgs(tmp, 0, "emacsclient"))
+        body = {"url": "http://e.x/", "selection_html": '<p><mark data-hl="green" data-hl-id="1" data-note="n">hi</mark> there</p>'}
+        self.assertEqual(s.build_payload({**body, "inline_highlights": "org"}, cfg)["selection"], "[[hl:green][hi]][fn:: n] there")
+        self.assertEqual(s.build_payload({**body, "inline_highlights": True}, cfg)["selection"], "*hi* there")
+        self.assertEqual(s.build_payload({**body, "inline_highlights": "bold"}, cfg)["selection"], "*hi* there")
+        self.assertEqual(s.build_payload(body, cfg)["selection"], "hi there")
+
+    def test_emitted_ids_and_in_flags(self):
+        tmp = tempfile.mkdtemp()
+        cfg = s.Config(FakeArgs(tmp, 0, "emacsclient"))
+        body = {
+            "url": "http://e.x/",
+            "inline_highlights": "org",
+            "content_html": (
+                '<p><mark data-hl="green" data-hl-id="h1">in body</mark> '
+                '<a href="/p"><mark data-hl="red" data-hl-id="h2">in link</mark></a> '
+                '<mark data-hl="yellow" data-hl-id="h3">array[0]</mark></p>'
+            ),
+            "selection_html": '<p><mark data-hl="blue" data-hl-id="h4">in sel</mark></p>',
+            "highlights": [
+                {"id": "h1", "text": "in body", "color": "green"},
+                {"id": "h2", "text": "in link", "color": "red"},
+                {"id": "h3", "text": "array[0]", "color": "yellow"},
+                {"id": "h4", "text": "in sel", "color": "blue"},
+                {"id": "h5", "text": "outside", "color": "purple"},
+            ],
+        }
+        p = s.build_payload(body, cfg)
+        self.assertEqual(p["inline_highlights"], "org")
+        by_id = {h["id"]: h for h in p["highlights"]}
+        self.assertEqual((by_id["h1"]["in_content"], by_id["h1"]["in_selection"]), (True, False))
+        self.assertEqual((by_id["h2"]["in_content"], by_id["h2"]["in_selection"]), (False, False))
+        self.assertEqual((by_id["h3"]["in_content"], by_id["h3"]["in_selection"]), (False, False))
+        self.assertEqual((by_id["h4"]["in_content"], by_id["h4"]["in_selection"]), (False, True))
+        self.assertEqual((by_id["h5"]["in_content"], by_id["h5"]["in_selection"]), (False, False))
+
+        p_sel = s.build_payload({**body, "options": {"include_content": "selection"}}, cfg)
+        by_id_sel = {h["id"]: h for h in p_sel["highlights"]}
+        self.assertEqual((by_id_sel["h1"]["in_content"], by_id_sel["h1"]["in_selection"]), (False, False))
+        self.assertEqual((by_id_sel["h4"]["in_content"], by_id_sel["h4"]["in_selection"]), (False, True))
+
+        p_none = s.build_payload({**body, "options": {"include_content": "none"}}, cfg)
+        for h in p_none["highlights"]:
+            self.assertEqual((h["in_content"], h["in_selection"]), (False, False))
+
+        p_bold = s.build_payload({**body, "inline_highlights": "bold"}, cfg)
+        self.assertEqual(p_bold["inline_highlights"], "strong")
+        for h in p_bold["highlights"]:
+            self.assertEqual((h["in_content"], h["in_selection"]), (False, False))
+
+        p_off = s.build_payload({**body, "inline_highlights": "off"}, cfg)
+        self.assertEqual(p_off["inline_highlights"], "unwrap")
+
 
 class ClipIdTests(unittest.TestCase):
     """0.5: clip_id makes POST /clip idempotent (offline queue retries, lost responses)."""

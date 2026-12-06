@@ -394,3 +394,124 @@ test('0.10.1 downloads build the relative filename from the nested subfolder (st
   assert.equal(r.ok, true, r.error);
   assert.match(dl[0].filename, /^org-clips\/clips\//, 'an escaping setting is ignored');
 });
+
+test('selection_html converts highlight marks with markAs just like content_html', () => {
+  const { ctx } = setup();
+  const T = ctx.OclLocalTpl;
+  const sel = '<p><mark data-hl="green" data-hl-id="s1" data-note="n">picked</mark> text</p>';
+  assert.equal(T.buildPayload({ url: 'https://e.org/', selection_html: sel, inline_highlights: 'org' }, NOW).selection, '[[hl:green][picked]][fn:: n] text');
+  assert.equal(T.buildPayload({ url: 'https://e.org/', selection_html: sel, inline_highlights: 'bold' }, NOW).selection, '*picked* text');
+  assert.equal(T.buildPayload({ url: 'https://e.org/', selection_html: sel }, NOW).selection, 'picked text');
+});
+
+test('buildPayload records inline_highlights and per-highlight in_content/in_selection flags', () => {
+  const { ctx } = setup();
+  const T = ctx.OclLocalTpl;
+  const body = {
+    url: 'https://e.org/',
+    inline_highlights: 'org',
+    content_html: '<p><mark data-hl="green" data-hl-id="h1">in body</mark> <a href="/p"><mark data-hl="red" data-hl-id="h2">in link</mark></a> <mark data-hl="yellow" data-hl-id="h3">array[0]</mark></p>',
+    selection_html: '<p><mark data-hl="blue" data-hl-id="h4">in sel</mark></p>',
+    highlights: [
+      { id: 'h1', text: 'in body', color: 'green' },
+      { id: 'h2', text: 'in link', color: 'red' },
+      { id: 'h3', text: 'array[0]', color: 'yellow' },
+      { id: 'h4', text: 'in sel', color: 'blue' },
+      { id: 'h5', text: 'outside', color: 'purple' },
+    ],
+  };
+  const p = T.buildPayload(body, NOW);
+  assert.equal(p.inline_highlights, 'org');
+  const byId = Object.fromEntries(p.highlights.map(h => [h.id, h]));
+  assert.deepEqual([byId.h1.in_content, byId.h1.in_selection], [true, false]);
+  assert.deepEqual([byId.h2.in_content, byId.h2.in_selection], [false, false]);
+  assert.deepEqual([byId.h3.in_content, byId.h3.in_selection], [false, false]);
+  assert.deepEqual([byId.h4.in_content, byId.h4.in_selection], [false, true]);
+  assert.deepEqual([byId.h5.in_content, byId.h5.in_selection], [false, false]);
+
+  const pNone = T.buildPayload({ ...body, options: { include_content: 'none' } }, NOW);
+  for (const h of pNone.highlights) assert.deepEqual([h.in_content, h.in_selection], [false, false]);
+
+  const pBold = T.buildPayload({ ...body, inline_highlights: 'bold' }, NOW);
+  assert.equal(pBold.inline_highlights, 'strong');
+  for (const h of pBold.highlights) assert.deepEqual([h.in_content, h.in_selection], [false, false]);
+});
+
+test('inline_highlights="org" wraps missing highlights across quote/subheading/list/highlight-list and omits duplicate notes', () => {
+  const { ctx } = setup();
+  const T = ctx.OclLocalTpl;
+  const wr = T.DEFAULT_TEMPLATES.find(t => t.key === 'wr');
+  const pWr = T.buildPayload({
+    url: 'https://e.org/a', title: 'Reading', inline_highlights: 'org',
+    highlights: [{ id: 'h1', text: 'Key point', color: 'green', note: 'why [it] matters', link: 'https://e.org/a#h1' }],
+  }, NOW);
+  const rWr = T.renderEntry(wr, pWr, { now: NOW }).entry;
+  assert.match(rWr, /#\+begin_quote\n\[\[hl:green\]\[Key point\]\]\[fn:: why \(it\) matters\]\n#\+end_quote/);
+  assert.doesNotMatch(rWr, /- Note ::/);
+  assert.match(rWr, /- Color :: green/);
+  assert.match(rWr, /- Source :: /);
+
+  const wa = T.DEFAULT_TEMPLATES.find(t => t.key === 'wa');
+  const pWa = T.buildPayload({
+    url: 'https://e.org/b', title: 'Article', inline_highlights: 'org',
+    content_html: '<p><mark data-hl="green" data-hl-id="h1" data-note="note 1">In body</mark></p>',
+    highlights: [
+      { id: 'h1', text: 'In body', color: 'green', note: 'note 1' },
+      { id: 'h2', text: 'Outside', color: 'blue', note: 'note 2' },
+    ],
+  }, NOW);
+  const rWa = T.renderEntry(wa, pWa, { now: NOW }).entry;
+  assert.match(rWa, /#\+begin_quote\nIn body\n#\+end_quote\n- Note :: note 1/);
+  assert.match(rWa, /#\+begin_quote\n\[\[hl:blue\]\[Outside\]\]\[fn:: note 2\]\n#\+end_quote/);
+  assert.doesNotMatch(rWa, /- Note :: note 2/);
+
+  // Selection mode
+  const pSel = T.buildPayload({
+    url: 'https://e.org/s', title: 'Sel', inline_highlights: 'org',
+    mode: 'selection', options: { include_content: 'selection' },
+    selection_html: '<p><mark data-hl="green" data-hl-id="s1">In sel</mark></p>',
+    highlights: [
+      { id: 's1', text: 'In sel', color: 'green', note: 'sel note' },
+      { id: 's2', text: 'Out sel', color: 'red', note: 'out note' },
+    ],
+  }, NOW);
+  const rSel = T.renderEntry(wa, pSel, { now: NOW }).entry;
+  assert.match(rSel, /\[\[hl:green\]\[In sel\]\]/);
+  assert.match(rSel, /#\+begin_quote\nIn sel\n#\+end_quote\n- Note :: sel note/);
+  assert.match(rSel, /#\+begin_quote\n\[\[hl:red\]\[Out sel\]\]\[fn:: out note\]\n#\+end_quote/);
+  assert.doesNotMatch(rSel, /- Note :: out note/);
+
+  // List + highlight-list truncation before wrapping
+  const longTxt = 'a'.repeat(420);
+  const listTpl = T.normalizeTemplate({ key: 'l1', options: { highlight_style: 'list', include_content: 'none' }, template: '* %(org-clipper :title)\n%(org-clipper :highlights)\n%(org-clipper :highlight-list)' });
+  const rList = T.renderEntry(listTpl, T.buildPayload({
+    url: 'https://e.org/l', title: 'List', inline_highlights: 'org',
+    highlights: [{ id: 'l1', text: longTxt, color: 'yellow', note: 'short' }],
+  }, NOW), { now: NOW }).entry;
+  assert.match(rList, /^- \[\[hl:yellow\]\[a+…\]\]\[fn:: short\] \(yellow\)$/m);
+  assert.match(rList, /^- \[\[hl:yellow\]\[a+…\]\]\[fn:: short\]$/m);
+  assert.doesNotMatch(rList, /^  - short$/m);
+
+  // Multi-paragraph, embedded link, purely-a-link fallback, unsafe brackets, and non-org
+  const qTpl = T.normalizeTemplate({ key: 'q1', options: { highlight_style: 'quote', include_content: 'none' }, template: '* %(org-clipper :title)\n%(org-clipper :highlights)' });
+  const rEdge = T.renderEntry(qTpl, T.buildPayload({
+    url: 'https://e.org/e', title: 'Edge', inline_highlights: 'org',
+    highlights: [
+      { id: 'm1', text: 'Para 1\n\nPara 2', html: '<p>Para 1</p><p>Para 2</p>', color: 'aqua', note: 'multi' },
+      { id: 'e1', text: 'see link end', html: 'see <a href="https://e.org">link</a> end', color: 'purple', note: 'emb' },
+      { id: 'p1', text: 'pure link', html: '<a href="https://e.org">pure link</a>', color: 'orange', note: 'pure' },
+      { id: 'b1', text: 'arr[0]', color: 'yellow', note: '' },
+    ],
+  }, NOW), { now: NOW }).entry;
+  assert.match(rEdge, /\[\[hl:aqua\]\[Para 1\]\]\n\n\[\[hl:aqua\]\[Para 2\]\]\[fn:: multi\]/);
+  assert.match(rEdge, /\[\[hl:purple\]\[see\]\] \[\[https:\/\/e\.org\]\[link\]\] \[\[hl:purple\]\[end\]\]\[fn:: emb\]/);
+  assert.match(rEdge, /\[\[hl:orange\]\[pure link\]\]\[fn:: pure\]/);
+  assert.match(rEdge, /\[\[hl:yellow\]\[arr\[0\]\]/);
+
+  const rBold = T.renderEntry(qTpl, T.buildPayload({
+    url: 'https://e.org/b', title: 'Bold', inline_highlights: 'bold',
+    highlights: [{ id: 'x1', text: 'Plain', color: 'green', note: 'kept' }],
+  }, NOW), { now: NOW }).entry;
+  assert.match(rBold, /#\+begin_quote\nPlain\n#\+end_quote\n- Note :: kept/);
+  assert.doesNotMatch(rBold, /\[\[hl:/);
+});
