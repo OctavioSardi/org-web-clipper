@@ -212,8 +212,8 @@ def main_session():
         files = sorted((ORG / "clips/firefox").glob("*.org"))
         text = files[-1].read_text() if files else ""
         expect(len(files) == 1 and "#+title: Capture templates (The Org Manual)" in text, "standalone file in ~/org/clips/firefox/")
-        expect("- Color :: reference" in text and "#+begin_quote" in text and "- Note :: Firefox build works too." in text,
-               "quote style override + colour label + annotation")
+        expect("- Color :: reference" in text and "#+begin_quote" in text and "[[hl:green][customize interface]][fn:: Firefox build works too.]" in text,
+               "quote style override + colour label + inline highlight annotation")
         results["firefox_standalone"] = {files[-1].name: text} if files else {}
 
         # traversal refused
