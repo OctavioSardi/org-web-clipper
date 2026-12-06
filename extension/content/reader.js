@@ -48,12 +48,17 @@
     const batch = pendingPatch;
     pendingPatch = null;
     inFlightPatch = batch;
-    return chrome.storage.local.get('settings').then(g => {
-      const s = (g && g.settings) || {};
-      return chrome.storage.local.set({ settings: { ...s, reader: { ...(s.reader || {}), ...batch } } });
-    }).catch(() => {}).finally(() => {
+    try {
+      return chrome.storage.local.get('settings').then(g => {
+        const s = (g && g.settings) || {};
+        return chrome.storage.local.set({ settings: { ...s, reader: { ...(s.reader || {}), ...batch } } });
+      }).catch(() => {}).finally(() => {
+        if (inFlightPatch === batch) inFlightPatch = null;
+      });
+    } catch (_) {
       if (inFlightPatch === batch) inFlightPatch = null;
-    });
+      return Promise.resolve();
+    }
   }
   function save(patch) {
     settings = { ...settings, ...patch };

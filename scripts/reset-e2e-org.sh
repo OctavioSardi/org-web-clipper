@@ -75,7 +75,7 @@ elisp_escape() {
 }
 
 org_dir_el="$(elisp_escape "$org_dir")"
-match_expr="(and f (or (member f (list (concat dir \"/clips.org\") (concat dir \"/reading.org\") (concat dir \"/worldbuilding.org\"))) (string-prefix-p (concat dir \"/notes/\") f) (string-prefix-p (concat dir \"/clips/\") f)))"
+match_expr="(and f (let* ((ft (file-truename f)) (dt (directory-file-name (file-truename dir))) (hit nil)) (dolist (d (if (equal dir dt) (list dir) (list dir dt))) (when (or (member f (list (concat d \"/clips.org\") (concat d \"/reading.org\") (concat d \"/worldbuilding.org\"))) (member ft (list (concat d \"/clips.org\") (concat d \"/reading.org\") (concat d \"/worldbuilding.org\"))) (string-prefix-p (concat d \"/notes/\") f) (string-prefix-p (concat d \"/notes/\") ft) (string-prefix-p (concat d \"/clips/\") f) (string-prefix-p (concat d \"/clips/\") ft)) (setq hit t))) hit))"
 
 query_buffers() {
   local extra_cond="$1"

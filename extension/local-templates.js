@@ -233,9 +233,13 @@
   function isHighlightInBody(ctx, h) {
     if (ctx.payload.inline_highlights !== 'org') return false;
     const ic = option(ctx, 'include_content');
-    if (ic === 'full') return !!(trim(ctx.payload.content) && ctx.rendersContent && h.in_content);
-    if (ic === 'selection') return !!(trim(ctx.payload.selection) && ctx.rendersSelection && h.in_selection);
-    return false;
+    if (ic === 'none') return false;
+    const selP = !!trim(ctx.payload.selection);
+    const cntP = !!trim(ctx.payload.content);
+    const bodySel = ic === 'selection' && selP;
+    const rendersSel = selP && (ctx.hasSelection || (ctx.hasBody && bodySel));
+    const rendersCnt = cntP && (ctx.hasContent || (ctx.hasBody && !bodySel));
+    return !!((rendersCnt && h.in_content) || (rendersSel && h.in_selection));
   }
   function renderHighlightText(ctx, h, maxLen) {
     let rawOrg = trim(h.org || h.text);
@@ -453,8 +457,9 @@
   }
 
   function expand(text, ctx) {
-    if (ctx.rendersContent === undefined) ctx.rendersContent = /\(org-clipper[^)]*:(?:content|body)(?![\w-])/.test(text);
-    if (ctx.rendersSelection === undefined) ctx.rendersSelection = /\(org-clipper[^)]*:(?:selection|body)(?![\w-])/.test(text);
+    if (ctx.hasContent === undefined) ctx.hasContent = /\(org-clipper[^)]*:content(?![\w-])/.test(text);
+    if (ctx.hasSelection === undefined) ctx.hasSelection = /\(org-clipper[^)]*:selection(?![\w-])/.test(text);
+    if (ctx.hasBody === undefined) ctx.hasBody = /\(org-clipper[^)]*:body(?![\w-])/.test(text);
     return parse(text).map(p => {
       if (p.text != null) return p.text;
       if (p.esc) {

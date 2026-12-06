@@ -514,4 +514,20 @@ test('inline_highlights="org" wraps missing highlights across quote/subheading/l
   }, NOW), { now: NOW }).entry;
   assert.match(rBold, /#\+begin_quote\nPlain\n#\+end_quote\n- Note :: kept/);
   assert.doesNotMatch(rBold, /\[\[hl:/);
+
+  // Selection mode with empty selection: :body falls back to :content, so in_content must NOT duplicate
+  const pSelFallback = T.buildPayload({
+    url: 'https://e.org/fb', title: 'Fallback', inline_highlights: 'org',
+    options: { include_content: 'selection' },
+    selection_html: '',
+    content_html: '<p><mark data-hl="green" data-hl-id="h1" data-note="note 1">In body</mark></p>',
+    highlights: [
+      { id: 'h1', text: 'In body', color: 'green', note: 'note 1' },
+      { id: 'h2', text: 'Outside', color: 'blue', note: 'note 2' },
+    ],
+  }, NOW);
+  const rSelFallback = T.renderEntry(wa, pSelFallback, { now: NOW }).entry;
+  assert.match(rSelFallback, /#\+begin_quote\nIn body\n#\+end_quote\n- Note :: note 1/);
+  assert.match(rSelFallback, /#\+begin_quote\n\[\[hl:blue\]\[Outside\]\]\[fn:: note 2\]\n#\+end_quote/);
+  assert.doesNotMatch(rSelFallback, /- Note :: note 2/);
 });

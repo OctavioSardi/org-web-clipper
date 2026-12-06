@@ -1240,7 +1240,7 @@
         return;
       }
       case 'pick_template': wkMode = 'pick'; pickSel = 0; replaceWk(ensureUI().wk); renderPick('');
-        if (!wkState.templates.length) { const r = await bg('state'); if (r.ok) { wkState = { templates: r.templates, active: r.active, text: r.text, state: r.state, hint: r.hint || '' }; renderPick(''); } }
+        if (!wkState.templates.length) { const r = await bg('state'); if (wkMode !== 'pick') return; if (r.ok) { wkState = { templates: r.templates, active: r.active, text: r.text, state: r.state, hint: r.hint || '' }; renderPick(''); } }
         return;
       case 'edit_tags': return openTags();
       case 'edit_fields': return openFields(null, null);

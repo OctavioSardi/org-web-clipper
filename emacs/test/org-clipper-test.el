@@ -897,4 +897,21 @@ Template :tags are not re-added when :options was sent (the popup already merged
                                                          :color "green" :note "kept")))))
     (let ((out (org-clipper-field :highlights)))
       (should (string-match-p "#\\+begin_quote\nPlain\n#\\+end_quote\n- Note :: kept" out))
-      (should-not (string-match-p "\\[\\[hl:" out)))))
+      (should-not (string-match-p "\\[\\[hl:" out))))
+
+  ;; 5. include_content=selection with empty selection: :body falls back to :content, so in_content must NOT duplicate
+  (org-clipper-test--with-env
+   (let ((data (list :url "https://e.org/fb" :title "Fallback"
+                     :inline_highlights "org"
+                     :options '(:include_content "selection")
+                     :selection ""
+                     :content "[[hl:green][In body]][fn:: note 1]"
+                     :highlights (vector (list :id "h1" :text "In body" :org "In body" :color "green"
+                                               :note "note 1" :in_content t :in_selection :false)
+                                         (list :id "h2" :text "Outside" :org "Outside" :color "blue"
+                                               :note "note 2" :in_content :false :in_selection :false)))))
+     (should (eq t (plist-get (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,data)) :ok)))
+     (let ((clips (org-clipper-test--read (expand-file-name "clips.org" dir))))
+       (should (string-match-p "#\\+begin_quote\nIn body\n#\\+end_quote\n- Note :: note 1" clips))
+       (should (string-match-p "#\\+begin_quote\n\\[\\[hl:blue\\]\\[Outside\\]\\]\\[fn:: note 2\\]\n#\\+end_quote" clips))
+       (should-not (string-match-p "- Note :: note 2" clips))))))

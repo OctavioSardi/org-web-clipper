@@ -434,16 +434,18 @@ Return (formatted . note-inlined-p)."
   "Non-nil if H is already inline in the rendered body of the current entry."
   (when (equal (org-clipper--str (org-clipper-get :inline_highlights)) "org")
     (let ((ic (org-clipper-option :include-content)))
-      (cond
-       ((equal ic "full")
-        (and (org-clipper--nonempty (org-clipper-get :content))
-             (org-clipper-get :_renders-content)
-             (org-clipper--true-p (plist-get h :in_content))))
-       ((equal ic "selection")
-        (and (org-clipper--nonempty (org-clipper-get :selection))
-             (org-clipper-get :_renders-selection)
-             (org-clipper--true-p (plist-get h :in_selection))))
-       (t nil)))))
+      (unless (equal ic "none")
+        (let* ((sel-p (org-clipper--nonempty (org-clipper-get :selection)))
+               (cnt-p (org-clipper--nonempty (org-clipper-get :content)))
+               (body-sel (and (equal ic "selection") sel-p))
+               (renders-sel (and sel-p
+                                 (or (org-clipper-get :_has-selection)
+                                     (and (org-clipper-get :_has-body) body-sel))))
+               (renders-cnt (and cnt-p
+                                 (or (org-clipper-get :_has-content)
+                                     (and (org-clipper-get :_has-body) (not body-sel))))))
+          (or (and renders-cnt (org-clipper--true-p (plist-get h :in_content)))
+              (and renders-sel (org-clipper--true-p (plist-get h :in_selection)))))))))
 
 (defun org-clipper--render-highlight-text (h &optional max-len)
   "Return (text . note-inlined-p) for highlight H, optionally truncated to MAX-LEN."
@@ -1488,10 +1490,12 @@ back with :duplicate t."
     (setq tpl (org-clipper--complete-template tpl data))
     (let ((tpl-text (nth 4 tpl)))
       (when (stringp tpl-text)
-        (setq data (plist-put data :_renders-content
-                              (and (string-match-p "(org-clipper[^)]*:\\(content\\|body\\)\\_>" tpl-text) t)))
-        (setq data (plist-put data :_renders-selection
-                              (and (string-match-p "(org-clipper[^)]*:\\(selection\\|body\\)\\_>" tpl-text) t)))))
+        (setq data (plist-put data :_has-content
+                              (and (string-match-p "(org-clipper[^)]*:content\\_>" tpl-text) t)))
+        (setq data (plist-put data :_has-selection
+                              (and (string-match-p "(org-clipper[^)]*:selection\\_>" tpl-text) t)))
+        (setq data (plist-put data :_has-body
+                              (and (string-match-p "(org-clipper[^)]*:body\\_>" tpl-text) t)))))
     (setq org-clipper-last-data data)
     (let* ((dest (org-clipper--destination key data))
            (_ (when dest
