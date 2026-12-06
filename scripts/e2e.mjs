@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { connectXpra, readXpraPassword, sanitizeError } from './xpra-doom.mjs';
 
 const require = createRequire((process.env.PLAYWRIGHT_DIR || process.cwd()) + '/');
 const { chromium } = require('playwright');
@@ -115,15 +116,19 @@ async function clipFromPopup(pop, { template, content, opts = {}, dest, tags, no
 }
 
 const results = {};
-const XPRA_PW = fs.readFileSync(path.join(os.homedir(), '.config/xpra/tcp-auth'), 'utf8').trim();
+const XPRA_PW = readXpraPassword();
 async function shotDoom(name, form) {
   const p = await ctx.newPage();
   await p.setViewportSize({ width: 1400, height: 860 });
-  await p.goto(`http://127.0.0.1:${process.env.XPRA_PORT || 14500}/index.html?password=${encodeURIComponent(XPRA_PW)}&encoding=rgb&offscreen=false&floating_menu=false&autohide=true&sound=false`);
-  await p.waitForTimeout(4000);
-  if (form) { elisp(form); await p.waitForTimeout(2000); }
-  await p.screenshot({ path: shot(name) });
-  await p.close();
+  try {
+    await connectXpra(p, { password: XPRA_PW, waitMs: 4000 });
+    if (form) { elisp(form); await p.waitForTimeout(2000); }
+    await p.screenshot({ path: shot(name) });
+  } catch (err) {
+    throw sanitizeError(err, XPRA_PW);
+  } finally {
+    await p.close().catch(() => {});
+  }
 }
 
 
