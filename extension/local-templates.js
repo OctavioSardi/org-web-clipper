@@ -86,6 +86,7 @@
     }
     const ih = body.inline_highlights;
     const markAs = ih === 'org' ? 'org' : (ih === true || ih === 'bold' || ih === 'strong') ? 'strong' : 'unwrap';
+    out.inline_highlights = markAs;
     const opts = body.options && typeof body.options === 'object' ? body.options : null;
     if (opts) out.options = { ...opts };
     if (body.destination && typeof body.destination === 'object') out.destination = { ...body.destination };
@@ -94,8 +95,9 @@
     const ic = opts && opts.include_content;
     if (ic === 'none') contentHtml = selHtml = '';
     else if (ic === 'selection' && selHtml.trim()) contentHtml = '';
-    out.content = O.htmlToOrg(contentHtml, { baseUrl: url, markAs });
-    out.selection = O.htmlToOrg(selHtml, { baseUrl: url });
+    const contentHlIds = new Set(), selHlIds = new Set();
+    out.content = O.htmlToOrg(contentHtml, { baseUrl: url, markAs, markedIds: markAs === 'org' ? contentHlIds : null });
+    out.selection = O.htmlToOrg(selHtml, { baseUrl: url, markAs, markedIds: markAs === 'org' ? selHlIds : null });
     out.selection_text = s(body.selection_text, 200000);
     const text = (contentHtml || selHtml).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     out.words = text.split(' ').filter(Boolean).length;
@@ -103,9 +105,11 @@
     if (opts && opts.include_highlights === false) raw = [];
     const orgs = O.htmlListToOrg(raw.map(h => s(h.html) || O.escapeHtml(s(h.text))), { baseUrl: url });
     out.highlights = raw.map((h, i) => {
+      const id = s(h.id, 100);
       const color = s(h.color, 20).toLowerCase();
-      return { id: s(h.id, 100), text: s(h.text).trim(), org: orgs[i] || s(h.text).trim(), color: COLORS.includes(color) ? color : 'yellow',
-        note: s(h.note, 100000).trim(), created: s(h.created, 40), link: s(h.link, 6000) };
+      return { id, text: s(h.text).trim(), org: orgs[i] || s(h.text).trim(), color: COLORS.includes(color) ? color : 'yellow',
+        note: s(h.note, 100000).trim(), created: s(h.created, 40), link: s(h.link, 6000),
+        in_content: !!(id && contentHlIds.has(id)), in_selection: !!(id && selHlIds.has(id)) };
     });
     out.clipped_at = isoLocal(now);
     return out;
@@ -167,26 +171,114 @@
     const esc = u => u.replace(/([\\[\]])/g, '\\$1');
     return desc ? `[[${esc(url)}][${desc}]]` : `[[${esc(url)}]]`;
   };
-  function quote(h) { return '#+begin_quote\n' + trim(h.org || h.text) + '\n#+end_quote'; }
-  function hlMeta(ctx, h) {
+  function hlColor(c) {
+    const s = trim(c).toLowerCase();
+    return COLORS.includes(s) ? s : 'yellow';
+  }
+  function hlCleanNote(note) {
+    const s = trim(note).replace(/\[/g, '(').replace(/\]/g, ')').replace(/[ \t\n\r]+/g, ' ').trim();
+    return s || null;
+  }
+  function hlSanitizeText(text) {
+    let s = trim(text);
+    while (s.includes('[[')) s = s.split('[[').join('[');
+    while (s.includes(']]')) s = s.split(']]').join(']');
+    s = s.replace(/\]+$/, '').trim();
+    return s || null;
+  }
+  function hlPreparePara(col, para) {
+    const segs = para.split(/(\[\[[^\n]*?\]\])/);
+    const pieces = [];
+    let count = 0;
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (!s) continue;
+      if (i % 2 === 1) { pieces.push({ hl: false, s }); continue; }
+      const lead = (s.match(/^[ \t]*/) || [''])[0];
+      const trail = (s.match(/[ \t]*$/) || [''])[0];
+      const san = hlSanitizeText(s);
+      if (san) {
+        if (lead) pieces.push({ hl: false, s: lead });
+        pieces.push({ hl: true, s: `[[hl:${col}][${san}]]` });
+        count++;
+        if (trail) pieces.push({ hl: false, s: trail });
+      } else {
+        pieces.push({ hl: false, s });
+      }
+    }
+    return { count, pieces };
+  }
+  function hlWrapParas(color, text, noteSuffix) {
+    const col = hlColor(color);
+    const paras = trim(text).split(/\n[ \t]*\n+/);
+    const prepared = paras.map(p => hlPreparePara(col, p));
+    const total = prepared.reduce((a, b) => a + b.count, 0);
+    if (!total) return null;
+    let lastParaIdx = -1;
+    prepared.forEach((p, idx) => { if (p.count > 0) lastParaIdx = idx; });
+    const outParas = prepared.map((prep, idx) => {
+      let lastHlIdx = -1;
+      if (idx === lastParaIdx) prep.pieces.forEach((pc, j) => { if (pc.hl) lastHlIdx = j; });
+      return prep.pieces.map((pc, j) => pc.s + (idx === lastParaIdx && j === lastHlIdx && noteSuffix ? noteSuffix : '')).join('');
+    });
+    return { text: outParas.join('\n\n'), count: total };
+  }
+  function hlWrapText(color, orgText, plainText, note) {
+    const cleanNote = hlCleanNote(note);
+    const suffix = cleanNote ? `[fn:: ${cleanNote}]` : '';
+    const res = hlWrapParas(color, orgText, suffix) || hlWrapParas(color, plainText, suffix);
+    if (res) return { text: res.text, noteInlined: !!cleanNote };
+    return { text: trim(orgText), noteInlined: false };
+  }
+  function isHighlightInBody(ctx, h) {
+    if (ctx.payload.inline_highlights !== 'org') return false;
+    const ic = option(ctx, 'include_content');
+    if (ic === 'none') return false;
+    const selP = !!trim(ctx.payload.selection);
+    const cntP = !!trim(ctx.payload.content);
+    const bodySel = ic === 'selection' && selP;
+    const rendersSel = selP && (ctx.hasSelection || (ctx.hasBody && bodySel));
+    const rendersCnt = cntP && (ctx.hasContent || (ctx.hasBody && !bodySel));
+    return !!((rendersCnt && h.in_content) || (rendersSel && h.in_selection));
+  }
+  function renderHighlightText(ctx, h, maxLen) {
+    let rawOrg = trim(h.org || h.text);
+    let rawPlain = trim(h.text);
+    if (maxLen) {
+      rawOrg = oneLine(rawOrg, maxLen);
+      rawPlain = oneLine(rawPlain, maxLen);
+    }
+    if (ctx.payload.inline_highlights === 'org' && !isHighlightInBody(ctx, h)) {
+      return hlWrapText(h.color, rawOrg, rawPlain, h.note);
+    }
+    return { text: rawOrg, noteInlined: false };
+  }
+  function quote(h, text) { return '#+begin_quote\n' + (text != null ? text : trim(h.org || h.text)) + '\n#+end_quote'; }
+  function hlMeta(ctx, h, omitNote) {
     const out = [];
     const note = trim(h.note);
-    if (note) out.push('- Note :: ' + note.replace(/\n/g, '\n  '));
+    if (note && !omitNote) out.push('- Note :: ' + note.replace(/\n/g, '\n  '));
     if (option(ctx, 'include_colors') && h.color) out.push('- Color :: ' + colorLabelFull(ctx, h.color));
     if (h.link) out.push('- Source :: ' + linkMake(h.link, 'jump to highlight'));
     return out;
   }
-  function formatHighlight(ctx, h) { const m = hlMeta(ctx, h); return quote(h) + (m.length ? '\n' + m.join('\n') : ''); }
+  function formatHighlight(ctx, h) {
+    const r = renderHighlightText(ctx, h);
+    const m = hlMeta(ctx, h, r.noteInlined);
+    return quote(h, r.text) + (m.length ? '\n' + m.join('\n') : '');
+  }
   function formatSubheading(ctx, h, level) {
     const title = oneLine(h.text, 70);
     const tag = option(ctx, 'color_as_tags') && h.color ? ' :' + colorTag(ctx, h.color) + ':' : '';
-    const m = hlMeta(ctx, h);
-    return '*'.repeat(level) + ' ' + title.replace(/[[\]]/g, ' ') + tag + '\n' + quote(h) + (m.length ? '\n' + m.join('\n') : '');
+    const r = renderHighlightText(ctx, h);
+    const m = hlMeta(ctx, h, r.noteInlined);
+    return '*'.repeat(level) + ' ' + title.replace(/[[\]]/g, ' ') + tag + '\n' + quote(h, r.text) + (m.length ? '\n' + m.join('\n') : '');
   }
   function formatListItem(ctx, h) {
+    const r = renderHighlightText(ctx, h, 400);
     const note = trim(h.note);
-    return '- ' + oneLine(h.org || h.text, 400) + (option(ctx, 'include_colors') && h.color ? ` (${colorLabel(ctx, h.color)})` : '') +
-      (note ? '\n  - ' + note.replace(/\n/g, '\n    ') : '');
+    return '- ' + r.text + (option(ctx, 'include_colors') && h.color ? ` (${colorLabel(ctx, h.color)})` : '') +
+      (note && !r.noteInlined ? '\n  - ' + note.replace(/\n/g, '\n    ') : '');
   }
   const highlights = (ctx, onlyAnnotated) => (ctx.payload.highlights || []).filter(h => !onlyAnnotated || trim(h.note));
   function renderHighlights(ctx, level) {
@@ -251,7 +343,11 @@
       case 'highlights': return renderHighlights(ctx, num(args[0]));
       case 'color-tags': { const t = colorTags(ctx); return t.length ? ':' + t.join(':') + ':' : ''; }
       case 'highlight-list':
-        return highlights(ctx).map(h => { const note = trim(h.note); return '- ' + oneLine(h.org || h.text, 400) + (note ? '\n  - ' + note.replace(/\n/g, '\n    ') : ''); }).join('\n');
+        return highlights(ctx).map(h => {
+          const r = renderHighlightText(ctx, h, 400);
+          const note = trim(h.note);
+          return '- ' + r.text + (note && !r.noteInlined ? '\n  - ' + note.replace(/\n/g, '\n    ') : '');
+        }).join('\n');
       case 'annotations':
         return highlights(ctx, true).map(h => `- /${oneLine(h.text, 160)}/ :: ${trim(h.note).replace(/\n/g, '\n  ')}`).join('\n');
       case 'highlight-count': return String((p.highlights || []).length);
@@ -361,6 +457,9 @@
   }
 
   function expand(text, ctx) {
+    if (ctx.hasContent === undefined) ctx.hasContent = /\(org-clipper[^)]*:content(?![\w-])/.test(text);
+    if (ctx.hasSelection === undefined) ctx.hasSelection = /\(org-clipper[^)]*:selection(?![\w-])/.test(text);
+    if (ctx.hasBody === undefined) ctx.hasBody = /\(org-clipper[^)]*:body(?![\w-])/.test(text);
     return parse(text).map(p => {
       if (p.text != null) return p.text;
       if (p.esc) {

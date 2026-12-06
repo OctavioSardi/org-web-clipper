@@ -564,6 +564,8 @@
   let keySettings = { leader: 'Alt+Shift+Space', keymap: {} };
   let leaderCombo = null, keymap = {}, keyByChar = {};
   let wkMode = null; // null | 'menu' | 'pick' | 'preview' | 'queue' | 'tags' | 'fields'
+  let wkActiveInput = null;
+  function replaceWk(wk, ...nodes) { wkActiveInput = null; wk.replaceChildren(...nodes); }
   let wkState = { templates: [], active: '', text: '', state: '', hint: '' };
   let pickSel = 0, pickList = [];
 
@@ -657,7 +659,7 @@
 
   function renderMenu() {
     const u = ensureUI(); const wk = u.wk;
-    wk.replaceChildren();
+    replaceWk(wk);
     const hd = el('div', 'hd'); hd.append(el('b', '', 'Org Clipper'));
     hd.append(el('span', 'tp', wkState.text || 'Loading templates…'));
     const [cls, txt] = stateLine(); hd.append(el('span', 'st ' + cls, txt || (mode ? 'highlighter on' : '')));
@@ -686,7 +688,7 @@
     const u = ensureUI(); const wk = u.wk;
     let input = wk.querySelector('input');
     if (!input) {
-      wk.replaceChildren();
+      replaceWk(wk);
       const hd = el('div', 'hd'); hd.append(el('b', '', 'Pick a template'), el('span', 'tp', (wkState.text || '').replace(/^Template: /, 'now: ')));
       wk.append(hd);
       input = el('input'); input.placeholder = 'type to filter · ↑↓ / C-n C-p · Enter pick · Esc back';
@@ -694,11 +696,12 @@
       input.addEventListener('input', () => { pickSel = 0; renderPick(input.value); });
       input.addEventListener('keydown', onPickKey);
       input.addEventListener('blur', (e) => {
-        if (wkMode !== 'pick' || !input.isConnected) return;
+        if (wkMode !== 'pick' || wkActiveInput !== input || !input.isConnected) return;
         if (e.relatedTarget && wk.contains(e.relatedTarget)) return;
         closeLeader();
       });
       wk.append(input, el('ul'));
+      wkActiveInput = input;
       setTimeout(() => input.focus(), 0);
     }
     pickList = fuzzy(query || '', wkState.templates);
@@ -758,7 +761,7 @@
     const u = ensureUI(); const wk = u.wk;
     let input = wk.querySelector('input');
     if (!input) {
-      wk.replaceChildren();
+      replaceWk(wk);
       const hd = el('div', 'hd'); hd.append(el('b', '', 'Tags for this tab'), el('span', 'tp', tagSet.length ? tagSet.join(' ') : 'template defaults'));
       hd.append(el('span', 'st', 'Tab/Enter add · Backspace drop last · Esc keep'));
       const closeB = el('button', '', '✕'); closeB.title = 'Keep these tags'; closeB.addEventListener('click', () => keepTags());
@@ -770,11 +773,12 @@
       input.addEventListener('input', () => { tagSel = 0; renderTagsList(input.value); });
       input.addEventListener('keydown', onTagBoxKey);
       input.addEventListener('blur', (e) => {
-        if (wkMode !== 'tags' || !input.isConnected) return;
+        if (wkMode !== 'tags' || wkActiveInput !== input || !input.isConnected) return;
         if (e.relatedTarget && wk.contains(e.relatedTarget)) return;
         keepTags();
       });
       wk.append(input, el('ul'), el('div', 'hint', 'These tags go with the next clip from this tab (c / f / s / l / H or the phone Clip button).'));
+      wkActiveInput = input;
       setTimeout(() => input.focus(), 0);
     }
     const chips = wk.querySelector('.chips'); chips.replaceChildren();
@@ -832,7 +836,7 @@
     const u = ensureUI();
     wkMode = 'tags'; tagSel = 0;
     u.wk.classList.remove('hidden');
-    u.wk.replaceChildren();
+    replaceWk(u.wk);
     renderTags();
     const r = await bg('tags_state');
     if (wkMode !== 'tags') return;
@@ -864,7 +868,7 @@
     wkMode = 'fields';
     u.wk.classList.remove('hidden');
     if (!r || !r.fields) {
-      u.wk.replaceChildren(el('div', 'hd', 'Fields…'));
+      replaceWk(u.wk, el('div', 'hd', 'Fields…'));
       r = await bg('fields_state');
       if (wkMode !== 'fields') return;
       if (!r || !r.ok) { closeLeader(); toast((r && r.error) || 'No fields', 'err'); return; }
@@ -886,7 +890,7 @@
   function renderFieldStep() {
     const wk = ensureUI().wk;
     const f = fSpec.fields[fIdx], n = fSpec.fields.length;
-    wk.replaceChildren();
+    replaceWk(wk);
     wk.append(fieldsHeader(`${f.label}${f.required ? ' *' : ''}  (${fIdx + 1}/${n})`,
       f.choices.length ? '↑↓ j/k move · Enter pick · Tab default · Esc cancel' : 'Enter next · Tab default · Esc cancel'));
     const input = el('input');
@@ -896,7 +900,7 @@
     input.addEventListener('keydown', onFieldKey);
     input.addEventListener('input', () => fieldHint(''));
     input.addEventListener('blur', (e) => {
-      if (wkMode !== 'fields' || fForm || !input.isConnected) return;
+      if (wkMode !== 'fields' || fForm || wkActiveInput !== input || !input.isConnected) return;
       if (e.relatedTarget && wk.contains(e.relatedTarget)) return;
       cancelFields();
     });
@@ -907,6 +911,7 @@
       fSel = Math.max(0, i0);
     }
     wk.append(input);
+    wkActiveInput = input;
     if (f.choices.length) wk.append(el('ul'));
     const hint = el('div', 'hint');
     hint.textContent = (f.required ? 'Required. ' : 'Optional. ') + (fDefault(f) ? `Default: ${fDefault(f)}. ` : '') + 'Alt+Enter: defaults for the rest.';
@@ -979,7 +984,7 @@
   }
   function renderFieldsForm() {
     const wk = ensureUI().wk;
-    wk.replaceChildren();
+    replaceWk(wk);
     wk.append(fieldsHeader(fPending ? 'needed for this clip' : 'for the next clip from this tab', ''));
     const body = el('div', 'fl');
     const ctrls = {};
@@ -1044,7 +1049,7 @@
     return s < 90 ? s + 's' : s < 5400 ? Math.round(s / 60) + 'min' : Math.round(s / 3600) + 'h';
   }
   function renderQueue() {
-    const wk = ensureUI().wk; wk.replaceChildren();
+    const wk = ensureUI().wk; replaceWk(wk);
     const pend = qItems.filter(x => x.state !== 'failed').length;
     const hd = el('div', 'hd'); hd.append(el('b', '', 'Offline queue'), el('span', 'tp', qItems.length ? `${pend} waiting${qItems.length > pend ? ', ' + (qItems.length - pend) + ' refused' : ''}` : 'nothing waiting'));
     hd.append(el('span', 'st', 'j/k move · Enter retry · R retry all · x x discard · Esc close'));
@@ -1191,8 +1196,9 @@
 
   function closeLeader(restoreFocus = false) {
     wkMode = null;
+    wkActiveInput = null;
     removeKeyCatcher();
-    if (ui) { ui.wk.classList.add('hidden'); ui.wk.replaceChildren(); }
+    if (ui) { ui.wk.classList.add('hidden'); replaceWk(ui.wk); }
     restoreSelection();
     const prev = wkPrevFocus;
     wkPrevFocus = null;
@@ -1233,8 +1239,8 @@
         toast(r.ok ? r.text : r.error, r.ok ? '' : 'err');
         return;
       }
-      case 'pick_template': wkMode = 'pick'; pickSel = 0; ensureUI().wk.replaceChildren(); renderPick('');
-        if (!wkState.templates.length) { const r = await bg('state'); if (r.ok) { wkState = { templates: r.templates, active: r.active, text: r.text, state: r.state, hint: r.hint || '' }; renderPick(''); } }
+      case 'pick_template': wkMode = 'pick'; pickSel = 0; replaceWk(ensureUI().wk); renderPick('');
+        if (!wkState.templates.length) { const r = await bg('state'); if (wkMode !== 'pick') return; if (r.ok) { wkState = { templates: r.templates, active: r.active, text: r.text, state: r.state, hint: r.hint || '' }; renderPick(''); } }
         return;
       case 'edit_tags': return openTags();
       case 'edit_fields': return openFields(null, null);
@@ -1246,12 +1252,12 @@
       case 'queue': return openQueue();
       case 'preview': {
         wkMode = 'preview';
-        const wk = ensureUI().wk; wk.classList.remove('hidden'); wk.replaceChildren(el('div', 'hd', 'Preview… (Esc closes)'));
+        const wk = ensureUI().wk; wk.classList.remove('hidden'); replaceWk(wk, el('div', 'hd', 'Preview… (Esc closes)'));
         const r = await bg('preview');
         if (wkMode !== 'preview') return;
         const hd = el('div', 'hd'); hd.append(el('b', '', 'Preview'), el('span', 'tp', wkState.text || ''), el('span', 'st', 'Esc close · c clip'));
         const pre = el('pre', '', r.ok ? r.text : 'Error: ' + r.error);
-        wk.replaceChildren(hd, pre);
+        replaceWk(wk, hd, pre);
         return;
       }
       default: {

@@ -22,6 +22,7 @@
     'textarea, noscript, template, dialog, portal, foreignObject, org-clipper-ui, org-clipper-reader';
 
   let settings = { ...DEFAULTS }, keys = { ...KEYS_DEFAULTS }, raw = {};
+  let pendingPatch = null, inFlightPatch = null, saveChain = Promise.resolve();
   let on = false, host = null, bodyEl = null, styleEl = null, saved = null, info = null;
   let blocks = [], cur = -1, scrollRaf = 0, sheetObserver = null;
   const touch = () => (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
@@ -30,7 +31,7 @@
   // ------------------------------------------------------------- settings
   function applySettings(st) {
     st = st || {};
-    const r = { ...DEFAULTS, ...(st.reader || {}) };
+    const r = { ...DEFAULTS, ...(st.reader || {}), ...(inFlightPatch || {}), ...(pendingPatch || {}) };
     r.size = Math.max(12, Math.min(40, +r.size || DEFAULTS.size));
     r.width = Math.max(30, Math.min(120, +r.width || DEFAULTS.width));
     r.lineHeight = Math.max(1.1, Math.min(2.4, +r.lineHeight || DEFAULTS.lineHeight));
@@ -42,14 +43,29 @@
     if (on) paintSettings(); else paintTouch();
     updateFab();
   }
+  function flushSave() {
+    if (!pendingPatch) return Promise.resolve();
+    const batch = pendingPatch;
+    pendingPatch = null;
+    inFlightPatch = batch;
+    try {
+      return chrome.storage.local.get('settings').then(g => {
+        const s = (g && g.settings) || {};
+        return chrome.storage.local.set({ settings: { ...s, reader: { ...(s.reader || {}), ...batch } } });
+      }).catch(() => {}).finally(() => {
+        if (inFlightPatch === batch) inFlightPatch = null;
+      });
+    } catch (_) {
+      if (inFlightPatch === batch) inFlightPatch = null;
+      return Promise.resolve();
+    }
+  }
   function save(patch) {
     settings = { ...settings, ...patch };
+    pendingPatch = { ...(pendingPatch || {}), ...patch };
     paintSettings();
     try {
-      chrome.storage.local.get('settings').then(g => {
-        const s = (g && g.settings) || {};
-        return chrome.storage.local.set({ settings: { ...s, reader: { ...(s.reader || {}), ...patch } } });
-      }).catch(() => {});
+      saveChain = saveChain.then(flushSave, flushSave);
     } catch (_) { /* extension reloaded */ }
   }
   try {

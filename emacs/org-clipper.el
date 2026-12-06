@@ -2,7 +2,7 @@
 
 ;; Copyright (C) 2026 Octavio
 ;; Author: Octavio
-;; Version: 0.11.2
+;; Version: 0.11.3
 ;; Package-Requires: ((emacs "29.1") (org "9.6"))
 ;; Keywords: outlines, hypermedia, convenience
 ;; SPDX-License-Identifier: MIT
@@ -328,17 +328,148 @@ Enum values come back as strings (\"full\", \"quote\"...)."
              (t t)))
       (_ (and v (not (eq v :false)) t)))))
 
-(defun org-clipper--quote (h)
+(defun org-clipper--true-p (v) (and v (not (eq v :false))))
+
+(defun org-clipper--hl-color (color)
+  (let ((c (downcase (string-trim (org-clipper--str color)))))
+    (if (member c '("yellow" "orange" "green" "aqua" "blue" "purple" "red" "pink")) c "yellow")))
+
+(defun org-clipper--hl-clean-note (note)
+  (let ((s (string-trim (org-clipper--str note))))
+    (unless (string-empty-p s)
+      (setq s (replace-regexp-in-string "\\[" "(" s))
+      (setq s (replace-regexp-in-string "\\]" ")" s))
+      (setq s (string-trim (replace-regexp-in-string "[ \t\n\r]+" " " s)))
+      (unless (string-empty-p s) s))))
+
+(defun org-clipper--hl-sanitize-text (text)
+  (let ((s (string-trim (org-clipper--str text))))
+    (while (string-match-p "\\[\\[" s)
+      (setq s (replace-regexp-in-string "\\[\\[" "[" s)))
+    (while (string-match-p "\\]\\]" s)
+      (setq s (replace-regexp-in-string "\\]\\]" "]" s)))
+    (setq s (string-trim (replace-regexp-in-string "\\]+\\'" "" s)))
+    (unless (string-empty-p s) s)))
+
+(defun org-clipper--hl-split-links (para)
+  "Split PARA into segments: (:link . s) or (:text . s)."
+  (let ((pos 0) (len (length para)) segs)
+    (while (and (< pos len) (string-match "\\[\\[[^\n]*?\\]\\]" para pos))
+      (let ((start (match-beginning 0))
+            (end (match-end 0)))
+        (when (> start pos)
+          (push (cons :text (substring para pos start)) segs))
+        (push (cons :link (substring para start end)) segs)
+        (setq pos end)))
+    (when (< pos len)
+      (push (cons :text (substring para pos)) segs))
+    (nreverse segs)))
+
+(defun org-clipper--hl-prepare-para (color para)
+  "Prepare PARA for wrapping with COLOR.
+Return (wrapped-count . piece-list) where each piece is either a string
+or (:hl . \"[[hl:COLOR][inner]]\") and (:raw . str)."
+  (let ((pieces nil) (count 0))
+    (dolist (seg (org-clipper--hl-split-links para))
+      (if (eq (car seg) :link)
+          (push (cons :raw (cdr seg)) pieces)
+        (let* ((s (cdr seg))
+               (lead (if (string-match "\\`[ \t]*" s) (match-string 0 s) ""))
+               (trail (if (string-match "[ \t]*\\'" s) (match-string 0 s) ""))
+               (san (org-clipper--hl-sanitize-text s)))
+          (if san
+              (progn
+                (unless (string-empty-p lead) (push (cons :raw lead) pieces))
+                (push (cons :hl (concat "[[hl:" color "][" san "]]")) pieces)
+                (setq count (1+ count))
+                (unless (string-empty-p trail) (push (cons :raw trail) pieces)))
+            (push (cons :raw s) pieces)))))
+    (cons count (nreverse pieces))))
+
+(defun org-clipper--hl-wrap-paras (color text note-suffix)
+  "Wrap non-empty paragraphs of TEXT in [[hl:COLOR][...]].
+Attach NOTE-SUFFIX to the last wrapped piece.  Return (wrapped . count)."
+  (let* ((col (org-clipper--hl-color color))
+         (paras (split-string (string-trim (org-clipper--str text)) "\n[ \t]*\n+"))
+         (prepared (mapcar (lambda (p) (org-clipper--hl-prepare-para col p)) paras))
+         (total (apply #'+ (mapcar #'car prepared)))
+         (last-para-idx -1))
+    (when (> total 0)
+      (dotimes (i (length prepared))
+        (when (> (car (nth i prepared)) 0)
+          (setq last-para-idx i)))
+      (let ((idx 0) out-paras)
+        (dolist (prep prepared)
+          (let ((pieces (cdr prep))
+                (last-hl-idx -1))
+            (when (= idx last-para-idx)
+              (let ((j 0))
+                (dolist (pc pieces)
+                  (when (eq (car pc) :hl) (setq last-hl-idx j))
+                  (setq j (1+ j)))))
+            (let ((j 0) buf)
+              (dolist (pc pieces)
+                (push (cdr pc) buf)
+                (when (and (= idx last-para-idx) (= j last-hl-idx)
+                           (not (string-empty-p note-suffix)))
+                  (push note-suffix buf))
+                (setq j (1+ j)))
+              (push (apply #'concat (nreverse buf)) out-paras)))
+          (setq idx (1+ idx)))
+        (cons (string-join (nreverse out-paras) "\n\n") total)))))
+
+(defun org-clipper--hl-wrap-text (color org-text plain-text note)
+  "Wrap ORG-TEXT (falling back to PLAIN-TEXT if purely a link) in [[hl:COLOR][...]].
+Return (formatted . note-inlined-p)."
+  (let* ((clean-note (org-clipper--hl-clean-note note))
+         (suffix (if clean-note (concat "[fn:: " clean-note "]") ""))
+         (res (org-clipper--hl-wrap-paras color org-text suffix)))
+    (unless res
+      (setq res (org-clipper--hl-wrap-paras color plain-text suffix)))
+    (if res
+        (cons (car res) (and clean-note t))
+      (cons (string-trim (org-clipper--str org-text)) nil))))
+
+(defun org-clipper--highlight-in-body-p (h)
+  "Non-nil if H is already inline in the rendered body of the current entry."
+  (when (equal (org-clipper--str (org-clipper-get :inline_highlights)) "org")
+    (let ((ic (org-clipper-option :include-content)))
+      (unless (equal ic "none")
+        (let* ((sel-p (org-clipper--nonempty (org-clipper-get :selection)))
+               (cnt-p (org-clipper--nonempty (org-clipper-get :content)))
+               (body-sel (and (equal ic "selection") sel-p))
+               (renders-sel (and sel-p
+                                 (or (org-clipper-get :_has-selection)
+                                     (and (org-clipper-get :_has-body) body-sel))))
+               (renders-cnt (and cnt-p
+                                 (or (org-clipper-get :_has-content)
+                                     (and (org-clipper-get :_has-body) (not body-sel))))))
+          (or (and renders-cnt (org-clipper--true-p (plist-get h :in_content)))
+              (and renders-sel (org-clipper--true-p (plist-get h :in_selection)))))))))
+
+(defun org-clipper--render-highlight-text (h &optional max-len)
+  "Return (text . note-inlined-p) for highlight H, optionally truncated to MAX-LEN."
+  (let* ((raw-org (string-trim (org-clipper--str (or (plist-get h :org) (plist-get h :text)))))
+         (raw-plain (string-trim (org-clipper--str (plist-get h :text)))))
+    (when max-len
+      (setq raw-org (org-clipper--one-line raw-org max-len))
+      (setq raw-plain (org-clipper--one-line raw-plain max-len)))
+    (if (and (equal (org-clipper--str (org-clipper-get :inline_highlights)) "org")
+             (not (org-clipper--highlight-in-body-p h)))
+        (org-clipper--hl-wrap-text (plist-get h :color) raw-org raw-plain (plist-get h :note))
+      (cons raw-org nil))))
+
+(defun org-clipper--quote (h &optional text)
   (concat "#+begin_quote\n"
-          (string-trim (org-clipper--str (or (plist-get h :org) (plist-get h :text))))
+          (or text (string-trim (org-clipper--str (or (plist-get h :org) (plist-get h :text)))))
           "\n#+end_quote"))
 
-(defun org-clipper--highlight-meta (h)
+(defun org-clipper--highlight-meta (h &optional omit-note)
   (let* ((note (string-trim (org-clipper--str (plist-get h :note))))
          (color (org-clipper--str (plist-get h :color)))
          (link (org-clipper--str (plist-get h :link))))
     (delq nil
-          (list (unless (string-empty-p note)
+          (list (unless (or omit-note (string-empty-p note))
                   (concat "- Note :: " (replace-regexp-in-string "\n" "\n  " note)))
                 (when (and (org-clipper-option :include-colors) (not (string-empty-p color)))
                   (concat "- Color :: " (org-clipper--color-label-full color)))
@@ -347,26 +478,29 @@ Enum values come back as strings (\"full\", \"quote\"...)."
 
 (defun org-clipper-format-highlight (h)
   "Default formatter for highlight plist H: a quote block plus a metadata list."
-  (let ((meta (org-clipper--highlight-meta h)))
-    (concat (org-clipper--quote h) (if meta (concat "\n" (string-join meta "\n")) ""))))
+  (let* ((rendered (org-clipper--render-highlight-text h))
+         (meta (org-clipper--highlight-meta h (cdr rendered))))
+    (concat (org-clipper--quote h (car rendered)) (if meta (concat "\n" (string-join meta "\n")) ""))))
 
 (defun org-clipper--format-subheading (h level)
   (let* ((title (org-clipper--one-line (plist-get h :text) 70))
          (tag (and (org-clipper-option :color-as-tags)
                    (not (string-empty-p (org-clipper--str (plist-get h :color))))
                    (concat " :" (org-clipper--color-tag (plist-get h :color)) ":")))
-         (meta (org-clipper--highlight-meta h)))
+         (rendered (org-clipper--render-highlight-text h))
+         (meta (org-clipper--highlight-meta h (cdr rendered))))
     (concat (make-string level ?*) " " (replace-regexp-in-string "[][]" " " title) (or tag "") "\n"
-            (org-clipper--quote h)
+            (org-clipper--quote h (car rendered))
             (if meta (concat "\n" (string-join meta "\n")) ""))))
 
 (defun org-clipper--format-list-item (h)
-  (let ((note (string-trim (org-clipper--str (plist-get h :note))))
-        (color (org-clipper--str (plist-get h :color))))
-    (concat "- " (org-clipper--one-line (or (plist-get h :org) (plist-get h :text)) 400)
+  (let* ((rendered (org-clipper--render-highlight-text h 400))
+         (note (string-trim (org-clipper--str (plist-get h :note))))
+         (color (org-clipper--str (plist-get h :color))))
+    (concat "- " (car rendered)
             (if (and (org-clipper-option :include-colors) (not (string-empty-p color)))
                 (format " (%s)" (org-clipper--color-label color)) "")
-            (if (string-empty-p note) ""
+            (if (or (cdr rendered) (string-empty-p note)) ""
               (concat "\n  - " (replace-regexp-in-string "\n" "\n    " note))))))
 
 (defun org-clipper--render-highlights (&optional level)
@@ -457,9 +591,10 @@ See `org-clipper' for the list of fields."
                    (if tags (concat ":" (string-join tags ":") ":") "")))
     (:highlight-list
      (mapconcat (lambda (h)
-                  (let ((note (string-trim (org-clipper--str (plist-get h :note)))))
-                    (concat "- " (org-clipper--one-line (or (plist-get h :org) (plist-get h :text)) 400)
-                            (if (string-empty-p note) ""
+                  (let* ((rendered (org-clipper--render-highlight-text h 400))
+                         (note (string-trim (org-clipper--str (plist-get h :note)))))
+                    (concat "- " (car rendered)
+                            (if (or (cdr rendered) (string-empty-p note)) ""
                               (concat "\n  - " (replace-regexp-in-string "\n" "\n    " note))))))
                 (org-clipper--highlights) "\n"))
     (:annotations
@@ -1353,6 +1488,15 @@ back with :duplicate t."
     (setq data (plist-put data :fields-resolved (org-clipper--field-values key data interactive)))
     (setq org-clipper-last-data data)
     (setq tpl (org-clipper--complete-template tpl data))
+    (let ((tpl-text (nth 4 tpl)))
+      (when (stringp tpl-text)
+        (setq data (plist-put data :_has-content
+                              (and (string-match-p "(org-clipper[^)]*:content\\_>" tpl-text) t)))
+        (setq data (plist-put data :_has-selection
+                              (and (string-match-p "(org-clipper[^)]*:selection\\_>" tpl-text) t)))
+        (setq data (plist-put data :_has-body
+                              (and (string-match-p "(org-clipper[^)]*:body\\_>" tpl-text) t)))))
+    (setq org-clipper-last-data data)
     (let* ((dest (org-clipper--destination key data))
            (_ (when dest
                 (setf (nth 3 tpl) (let ((org-clipper-data data)) (org-clipper--target dest)))))

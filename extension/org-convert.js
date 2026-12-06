@@ -629,7 +629,7 @@
     if (el.t === 'Link') return true;
     return !!(el.c && Array.isArray(el.c) && el.c.some(hasLink));
   }
-  function renderHl(list) {
+  function renderHl(list, markedIds) {
     const out = [];
     for (const span of list) {
       if (!isHl(span)) { out.push(span); continue; }
@@ -665,17 +665,20 @@
             raw = { t: 'Raw', s: '[[hl:' + color + '][' + text + ']]' + (idx === lastHl && note ? '[fn:: ' + note + ']' : '') };
           }
         }
-        if (raw) out.push(raw); else out.push(...r);
+        if (raw) {
+          if (markedIds && span.attrs['hl-id']) markedIds.add(span.attrs['hl-id']);
+          out.push(raw);
+        } else out.push(...r);
         out.push(...post);
       });
       out.push(...trail);
     }
     return out;
   }
-  function applyHlFilter(blocks) {
+  function applyHlFilter(blocks, markedIds) {
     let b = mapInlines(blocks, stripHlInLinks);
     b = mapInlines(b, liftMerge);
-    b = mapInlines(b, renderHl);
+    b = mapInlines(b, list => renderHl(list, markedIds));
     return b;
   }
 
@@ -960,9 +963,9 @@
   }
 
   // ---- API ---------------------------------------------------------------------------------------
-  function toAst(html, baseUrl, markAs) {
+  function toAst(html, baseUrl, markAs, markedIds) {
     let ast = readHtml(cleanTree(html, baseUrl, markAs));
-    if (markAs === 'org') ast = applyHlFilter(ast);
+    if (markAs === 'org') ast = applyHlFilter(ast, markedIds);
     return ast;
   }
   function astToOrg(ast, wrap, columns) {
@@ -971,7 +974,7 @@
   function htmlToOrg(html, opts = {}) {
     if (!html || !String(html).trim()) return '';
     const markAs = opts.markAs || 'unwrap';
-    return tidyOrg(astToOrg(toAst(String(html), opts.baseUrl || '', markAs), opts.wrap || 'auto', opts.columns || 80));
+    return tidyOrg(astToOrg(toAst(String(html), opts.baseUrl || '', markAs, opts.markedIds || null), opts.wrap || 'auto', opts.columns || 80));
   }
   function htmlListToOrg(list, opts = {}) {
     return (list || []).map(h => tidyOrg(astToOrg(toAst(String(h || ''), opts.baseUrl || '', 'unwrap'), opts.wrap || 'none', opts.columns || 80), false));

@@ -828,3 +828,90 @@ Template :tags are not re-added when :options was sent (the popup already merged
    (setf (alist-get "wb" org-clipper-templates nil nil #'equal)
          (append (cdr (assoc "wb" org-clipper-templates)) '(:save-images t)))
    (should (eq (plist-get (org-clipper--template-options "wb") :save_images) t))))
+
+(ert-deftest org-clipper-test-inline-highlights-fallback-and-note-omission ()
+  ;; 1. Highlights-only (wr, subheading, no content): wraps as [[hl:COLOR][text]][fn:: note], omits - Note ::
+  (org-clipper-test--with-env
+   (let ((data (list :url "https://e.org/a" :title "Reading"
+                     :inline_highlights "org"
+                     :highlights (vector (list :id "h1" :text "Key point" :org "Key point" :color "green"
+                                               :note "why [it] matters" :link "https://e.org/a#h1"
+                                               :in_content :false :in_selection :false)))))
+     (should (eq t (plist-get (org-clipper-test--req dir `(:op "clip" :template "wr" :data ,data)) :ok)))
+     (let ((reading (org-clipper-test--read (expand-file-name "reading.org" dir))))
+       (should (string-match-p "#\\+begin_quote\n\\[\\[hl:green\\]\\[Key point\\]\\]\\[fn:: why (it) matters\\]\n#\\+end_quote" reading))
+       (should-not (string-match-p "- Note ::" reading))
+       (should (string-match-p "- Color :: " reading))
+       (should (string-match-p "- Source :: " reading)))))
+
+  ;; 2. Full article (wa, quote): in_content stays plain with - Note ::, outside-content wraps and omits - Note ::
+  (org-clipper-test--with-env
+   (let ((data (list :url "https://e.org/b" :title "Article"
+                     :inline_highlights "org"
+                     :content "[[hl:green][In body]][fn:: note 1]"
+                     :highlights (vector (list :id "h1" :text "In body" :org "In body" :color "green"
+                                               :note "note 1" :in_content t :in_selection :false)
+                                         (list :id "h2" :text "Outside" :org "Outside" :color "blue"
+                                               :note "note 2" :in_content :false :in_selection :false)))))
+     (should (eq t (plist-get (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,data)) :ok)))
+     (let ((clips (org-clipper-test--read (expand-file-name "clips.org" dir))))
+       (should (string-match-p "#\\+begin_quote\nIn body\n#\\+end_quote\n- Note :: note 1" clips))
+       (should (string-match-p "#\\+begin_quote\n\\[\\[hl:blue\\]\\[Outside\\]\\]\\[fn:: note 2\\]\n#\\+end_quote" clips))
+       (should-not (string-match-p "- Note :: note 2" clips)))))
+
+  ;; 3. List style + :highlight-list + truncation before wrapping
+  (let* ((long-txt (make-string 420 ?a))
+         (org-clipper-templates '(("l1" "L" :highlight-style list :include-content none)))
+         (org-clipper-data (list :template "l1" :inline_highlights "org"
+                                 :highlights (list (list :id "l1" :text long-txt :org long-txt
+                                                         :color "yellow" :note "short"
+                                                         :in_content :false :in_selection :false)))))
+    (let ((li (org-clipper-field :highlights))
+          (hl (org-clipper-field :highlight-list)))
+      (should (string-match-p "^- \\[\\[hl:yellow\\]\\[a+…\\]\\]\\[fn:: short\\] (yellow)$" li))
+      (should-not (string-match-p "\n  - " li))
+      (should (string-match-p "^- \\[\\[hl:yellow\\]\\[a+…\\]\\]\\[fn:: short\\]$" hl))
+      (should-not (string-match-p "\n  - " hl))))
+
+  ;; 4. Multi-paragraph, embedded link, purely-a-link fallback, unsafe brackets, and non-org mode
+  (let* ((org-clipper-templates '(("q1" "Q" :highlight-style quote :include-content none)))
+         (org-clipper-data
+          (list :template "q1" :inline_highlights "org"
+                :highlights (list (list :id "m1" :text "Para 1\n\nPara 2" :org "Para 1\n\nPara 2"
+                                        :color "aqua" :note "multi" :in_content :false)
+                                  (list :id "e1" :text "see link end" :org "see [[https://e.org][link]] end"
+                                        :color "purple" :note "emb" :in_content :false)
+                                  (list :id "p1" :text "pure link" :org "[[https://e.org][pure link]]"
+                                        :color "orange" :note "pure" :in_content :false)
+                                  (list :id "b1" :text "arr[0]" :org "arr[0]"
+                                        :color "yellow" :note "" :in_content :false)))))
+    (let ((out (org-clipper-field :highlights)))
+      (should (string-match-p "\\[\\[hl:aqua\\]\\[Para 1\\]\\]\n\n\\[\\[hl:aqua\\]\\[Para 2\\]\\]\\[fn:: multi\\]" out))
+      (should (string-match-p "\\[\\[hl:purple\\]\\[see\\]\\] \\[\\[https://e\\.org\\]\\[link\\]\\] \\[\\[hl:purple\\]\\[end\\]\\]\\[fn:: emb\\]" out))
+      (should (string-match-p "\\[\\[hl:orange\\]\\[pure link\\]\\]\\[fn:: pure\\]" out))
+      (should (string-match-p "\\[\\[hl:yellow\\]\\[arr\\[0\\]\\]" out))))
+
+  (let* ((org-clipper-templates '(("q2" "Q" :highlight-style quote :include-content none)))
+         (org-clipper-data (list :template "q2" :inline_highlights "strong"
+                                 :highlights (list (list :id "x1" :text "Plain" :org "Plain"
+                                                         :color "green" :note "kept")))))
+    (let ((out (org-clipper-field :highlights)))
+      (should (string-match-p "#\\+begin_quote\nPlain\n#\\+end_quote\n- Note :: kept" out))
+      (should-not (string-match-p "\\[\\[hl:" out))))
+
+  ;; 5. include_content=selection with empty selection: :body falls back to :content, so in_content must NOT duplicate
+  (org-clipper-test--with-env
+   (let ((data (list :url "https://e.org/fb" :title "Fallback"
+                     :inline_highlights "org"
+                     :options '(:include_content "selection")
+                     :selection ""
+                     :content "[[hl:green][In body]][fn:: note 1]"
+                     :highlights (vector (list :id "h1" :text "In body" :org "In body" :color "green"
+                                               :note "note 1" :in_content t :in_selection :false)
+                                         (list :id "h2" :text "Outside" :org "Outside" :color "blue"
+                                               :note "note 2" :in_content :false :in_selection :false)))))
+     (should (eq t (plist-get (org-clipper-test--req dir `(:op "clip" :template "wa" :data ,data)) :ok)))
+     (let ((clips (org-clipper-test--read (expand-file-name "clips.org" dir))))
+       (should (string-match-p "#\\+begin_quote\nIn body\n#\\+end_quote\n- Note :: note 1" clips))
+       (should (string-match-p "#\\+begin_quote\n\\[\\[hl:blue\\]\\[Outside\\]\\]\\[fn:: note 2\\]\n#\\+end_quote" clips))
+       (should-not (string-match-p "- Note :: note 2" clips))))))
