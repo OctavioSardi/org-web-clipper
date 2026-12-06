@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.3 (2026-12-05)
+
+Fixes leader template field step-through, makes every clipped highlight visible to Orgwise across all templates and modes, and hardens reader settings persistence and the e2e suite.
+
+* **Leader template fields step-through (`leader e`) fixed.** Stepping through multi-field templates (`Enter`, `Tab`, `Shift+Tab`, `Backspace`, choice clicks, and `Alt+Enter`) now disarms the active input's `blur` cancellation handler before programmatic DOM re-renders instead of cancelling with *"Fields cancelled: nothing clipped"*, while preserving v0.11.2's Vimium `Escape`-blur exit behavior.
+* **Orgwise-visible inline `[[hl:…]]` marks across all highlight layouts.** Both Server+Emacs and Local modes now preserve highlight marks in selections, track which highlights actually landed inline in `:content` or `:selection`, and wrap any highlight not already inline in the rendered body as `[[hl:COLOR][text]][fn:: note]` inside `:highlights` (`quote`, `subheading`, `list`) and `:highlight-list`—covering highlights-only (`wr`), list/content-less (`wm`, `:highlight-style 'list`, `:include-content 'none`), selection clips, and highlights stripped by Readability or dropped inside links. Duplicate `- Note ::` lines and list note sub-bullets are omitted whenever `[fn:: note]` is attached inline, and multi-paragraph text, embedded Org links, bracketed text/notes, and list-item truncation are handled safely.
+* **Serialized reader settings persistence & deterministic `e2e4`.** `reader.js` now serializes and coalesces `chrome.storage.local` writes and re-applies in-flight/pending patches in `storage.onChanged` so rapid key sequences (`+ + ] z`, `F F b`) never clobber newer changes; Chromium and Firefox `e2e4` tests replace fixed sleeps with explicit waits and focus checks.
+* **Resilient `e2e3` Doom unblock cleanup.** Both Chromium and Firefox `e2e3` runners wrap the blocked-Emacs phase in `try/finally`, decouple sending `Control+g` from screenshot capture, and guard the simulated `y-or-n-p` prompt with `(with-timeout …)` so Doom Emacs never stays stuck at a prompt.
+* **Secret-safe shared xpra Doom helper.** Centralizes xpra Doom connections in an in-repo helper that passes credentials via `sessionStorage` or the HTML5 prompt (never in the URL) and redacts secrets from thrown errors and logs.
+* **Guarded e2e Org reset script.** `reset-e2e-org.sh` refuses to touch files unless the target directory contains `.org-clipper-e2e-sandbox` or the caller explicitly passes `--yes` / `OCL_E2E_ALLOW_ORG_RESET=1`, adds `--org-dir` and `--dry-run` support, and refuses to silently discard modified Emacs buffers unless `--force` is given.
+* Tests: Blink-accurate `replaceChildren()` blur tests for `leader e`, out-of-order async storage race tests for `reader.js`, Lua filter / Emacs ERT / Local parity tests for inline highlights across all layouts, and automated CLI/unit tests for the xpra helper and `reset-e2e-org.sh`.
+
 ## 0.11.2 (2026-12-04)
 
 Typing inside Org Web Clipper's on-page text-input overlays now coexists cleanly with Vimium and site keyboard shortcuts.
