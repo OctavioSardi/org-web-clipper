@@ -316,3 +316,254 @@ test('Readability load: other messaging errors surface their message instead of 
   assert.doesNotMatch(toasts[0].t, /reloaded/);
   assert.equal(toasts[0].kind, 'err');
 });
+
+test('rapid reader keys (+, +, ], z, F, F, b) survive out-of-order async storage and onChanged', async () => {
+  const store = {
+    settings: {
+      serverUrl: 'http://127.0.0.1:14580',
+      token: 'tok-keep',
+      readerKeymap: { close: 'q' },
+      reader: { size: 20, width: 68, focus: false, font: 'serif', theme: 'auto' },
+    },
+  };
+  const listeners = { storage: [], window: {} };
+  const pendingOps = [];
+  const makeDeferred = () => {
+    let resolve;
+    const promise = new Promise((r) => { resolve = r; });
+    return { promise, resolve };
+  };
+
+  const makeEl = (tag = 'div') => {
+    const classes = new Set();
+    const attrs = {};
+    const e = {
+      tagName: tag.toUpperCase(),
+      nodeType: 1,
+      hidden: false,
+      textContent: '',
+      title: '',
+      value: '',
+      href: '',
+      dataset: {},
+      parentNode: null,
+      isConnected: false,
+      kids: [],
+      childNodes: [],
+      classList: {
+        add(...cs) { cs.forEach((c) => classes.add(c)); },
+        remove(...cs) { cs.forEach((c) => classes.delete(c)); },
+        toggle(c, force) {
+          const on = force === undefined ? !classes.has(c) : !!force;
+          if (on) classes.add(c); else classes.delete(c);
+          return on;
+        },
+        contains(c) { return classes.has(c); },
+      },
+      style: { setProperty() {}, removeProperty() {}, getPropertyValue() { return ''; }, getPropertyPriority() { return ''; } },
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return attrs[k] || ''; },
+      removeAttribute(k) { delete attrs[k]; },
+      addEventListener() {},
+      removeEventListener() {},
+      append(...nodes) {
+        for (const n of nodes) if (n && typeof n === 'object') e.appendChild(n);
+      },
+      appendChild(c) {
+        c.parentNode = e;
+        c.isConnected = e.isConnected;
+        e.kids.push(c);
+        e.childNodes.push(c);
+        return c;
+      },
+      replaceChildren(...nodes) { e.kids = []; e.childNodes = []; e.append(...nodes); },
+      remove() { e.isConnected = false; },
+      querySelectorAll(sel) {
+        const res = [];
+        const walk = (n) => {
+          for (const k of n.kids || []) {
+            if (sel === '[data-v]' && k.dataset && 'v' in k.dataset) res.push(k);
+            else if (sel === '[data-choice]' && k.dataset && 'choice' in k.dataset) res.push(k);
+            else if (sel === '[data-k=hl]' && k.dataset && k.dataset.k === 'hl') res.push(k);
+            else if (sel.includes('p') && k.tagName === 'P') res.push(k);
+            walk(k);
+          }
+        };
+        walk(e);
+        return res;
+      },
+      querySelector(sel) {
+        if (sel === '.ocl-r-panel') return e.kids.find((k) => k.classList && k.classList.contains('ocl-r-panel')) || null;
+        if (sel === '.ocl-r-scrim') return e.kids.find((k) => k.classList && k.classList.contains('ocl-r-scrim')) || null;
+        if (sel === '[data-k=focus]') return null;
+        if (sel === '[data-keys]') return null;
+        if (sel === '[data-k=tpl]' || sel === '[data-k=dest]' || sel === '[data-k=destchip]' || sel === '[data-k=hint]' || sel === '[data-k=dlrow]' || sel === '[data-k=clipsel]') {
+          return makeEl('select');
+        }
+        return null;
+      },
+      attachShadow() { return { append() {}, appendChild() {} }; },
+      getBoundingClientRect: () => ({ top: 100 }),
+    };
+    return e;
+  };
+
+  const docEl = Object.assign(makeEl('html'), { isConnected: true, lang: 'en' });
+  const bodyEl = Object.assign(makeEl('body'), { isConnected: true });
+  const headEl = Object.assign(makeEl('head'), { isConnected: true });
+  const document = {
+    body: bodyEl,
+    head: headEl,
+    documentElement: docEl,
+    activeElement: bodyEl,
+    readyState: 'complete',
+    baseURI: 'https://example.com/article',
+    title: 'Article',
+    styleSheets: [],
+    adoptedStyleSheets: [],
+    addEventListener() {},
+    createElement: (t) => makeEl(t),
+    importNode: (n) => n,
+    cloneNode: () => ({ querySelectorAll: () => [], querySelector: () => null }),
+    createTreeWalker() { return { nextNode() { return null; } }; },
+  };
+
+  let getCount = 0;
+  let setCount = 0;
+  const chrome = {
+    storage: {
+      local: {
+        get(k) {
+          getCount += 1;
+          const id = getCount;
+          const d = makeDeferred();
+          pendingOps.push({
+            kind: 'get',
+            id,
+            run: () => {
+              const snap = JSON.parse(JSON.stringify(store));
+              d.resolve(typeof k === 'string' ? { [k]: snap[k] } : snap);
+            },
+          });
+          return d.promise;
+        },
+        set(obj) {
+          setCount += 1;
+          const id = setCount;
+          const d = makeDeferred();
+          const cloned = JSON.parse(JSON.stringify(obj));
+          pendingOps.push({
+            kind: 'set',
+            id,
+            run: () => {
+              const oldVal = JSON.parse(JSON.stringify(store.settings));
+              Object.assign(store, cloned);
+              const newVal = JSON.parse(JSON.stringify(store.settings));
+              for (const fn of listeners.storage) fn({ settings: { oldValue: oldVal, newValue: newVal } }, 'local');
+              d.resolve();
+            },
+          });
+          return d.promise;
+        },
+      },
+      onChanged: { addListener(fn) { listeners.storage.push(fn); } },
+    },
+    runtime: {
+      id: 'test-ext',
+      onMessage: { addListener() {} },
+      sendMessage: (_m, cb) => { if (cb) cb({ ok: false }); },
+      getURL: (p) => p,
+    },
+  };
+
+  const ctx = vm.createContext({
+    document,
+    chrome,
+    console,
+    setTimeout: (fn, ms) => ((ms || 0) > 100 ? 0 : setTimeout(fn, ms)),
+    clearTimeout,
+    setInterval: () => 0,
+    URL,
+    NodeFilter: { SHOW_TEXT: 4 },
+    location: { href: 'https://example.com/article', hostname: 'example.com' },
+    innerHeight: 800,
+    scrollX: 0,
+    scrollY: 0,
+    scrollTo() {},
+    scrollBy() {},
+    getSelection: () => ({ isCollapsed: true }),
+    MutationObserver: class { observe() {} disconnect() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
+    navigator: { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' },
+    Readability: class { parse() { const t = 'Hello world. '.repeat(20); return { title: 'T', content: '<p>' + t + '</p>', textContent: t, length: t.length }; } },
+    DOMParser: class {
+      parseFromString() {
+        const b = makeEl('body');
+        b.appendChild(makeEl('p'));
+        return { body: b, querySelectorAll: () => [] };
+      }
+    },
+    addEventListener(type, fn) { (listeners.window[type] ||= []).push(fn); },
+    removeEventListener() {},
+    window: null,
+  });
+  ctx.window = ctx;
+
+  vm.runInContext(read('theme.js') + '\n' + read('content/reader.js'), ctx);
+
+  // Flush initial boot get('settings')
+  assert.equal(pendingOps.length, 1);
+  pendingOps.shift().run();
+  await new Promise((r) => setTimeout(r, 10));
+
+  const api = ctx.window.__orgClipperReader;
+  assert.equal(await api.toggle(), true);
+
+  const press = (key) => {
+    for (const fn of listeners.window.keydown || []) {
+      fn({
+        key,
+        isTrusted: true,
+        defaultPrevented: false,
+        ctrlKey: false,
+        altKey: false,
+        metaKey: false,
+        isComposing: false,
+        target: bodyEl,
+        preventDefault() {},
+        stopImmediatePropagation() {},
+      });
+    }
+  };
+
+  // Fire first wave of keys: +, +, ], z (coalesced into first batch)
+  for (const k of ['+', '+', ']', 'z']) press(k);
+  await new Promise((r) => setTimeout(r, 5));
+
+  // First batch's get('settings') is now in-flight; fire F, F, b while it's in flight
+  for (const k of ['F', 'F', 'b']) press(k);
+
+  // Drain all storage ops in reverse (out-of-order) at each wave so overlapping gets/sets/onChanged race maximally
+  for (let round = 0; round < 30; round++) {
+    await new Promise((r) => setTimeout(r, 5));
+    if (pendingOps.length === 0) break;
+    const wave = pendingOps.splice(0, pendingOps.length).reverse();
+    for (const op of wave) op.run();
+  }
+  assert.equal(pendingOps.length, 0, 'all storage operations drained');
+
+  const st = api.state().settings;
+  assert.equal(st.size, 22, 'in-memory size should be 22');
+  assert.equal(st.width, 72, 'in-memory width should be 72');
+  assert.equal(st.focus, true, 'in-memory focus should be true');
+  assert.equal(st.font, 'mono', 'in-memory font should be mono');
+  assert.equal(st.theme, 'light', 'in-memory theme should be light');
+
+  assert.equal(store.settings.reader.size, 22, 'persisted size should be 22');
+  assert.equal(store.settings.reader.width, 72, 'persisted width should be 72');
+  assert.equal(store.settings.reader.focus, true, 'persisted focus should be true');
+  assert.equal(store.settings.reader.font, 'mono', 'persisted font should be mono');
+  assert.equal(store.settings.reader.theme, 'light', 'persisted theme should be light');
+  assert.equal(store.settings.serverUrl, 'http://127.0.0.1:14580');
+  assert.equal(store.settings.token, 'tok-keep');
+});
