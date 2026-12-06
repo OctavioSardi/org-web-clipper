@@ -41,6 +41,7 @@ const ctx = await chromium.launchPersistentContext(profile, {
   channel: 'chromium', headless: true, viewport: { width: 1280, height: 820 }, colorScheme: 'dark',
   args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
 });
+try {
 let [sw] = ctx.serviceWorkers();
 if (!sw) sw = await ctx.waitForEvent('serviceworker');
 const extId = new URL(sw.url()).host;
@@ -126,34 +127,46 @@ await pop.close();
 
 // ------------------------------------------------- 1c. Emacs blocked in a real minibuffer prompt
 log('blocking Emacs with a y-or-n-p prompt…');
-const blocker = spawn('emacsclient', ['--eval', '(y-or-n-p "OCL e2e: simulated prompt, really edit the buffer? ")'], { stdio: 'ignore' });
-await sleep(1500);
-pop = await openPopup(tab);
-t0 = Date.now();
-await pop.waitForFunction(() => document.getElementById('template').options.length > 1 && !document.getElementById('template').disabled, null, { timeout: 3000 });
-results.timings.dropdown_filled_while_blocked_ms = Date.now() - t0;
-expect(true, `dropdown filled from the saved list ${results.timings.dropdown_filled_while_blocked_ms} ms after opening, Emacs blocked`);
-await pop.waitForFunction(() => /busy/.test(document.getElementById('conn').className), null, { timeout: 10000 });
-results.timings.busy_shown_ms = Date.now() - t0;
-const connText = await pop.textContent('#connText');
-await pop.screenshot({ path: shot('popup-emacs-busy') });
-expect(/prompt is probably waiting/.test(connText), `status line says Emacs is busy after ${results.timings.busy_shown_ms} ms: ${connText}`);
-await pop.check('input[name=content][value=full]', { force: true });
-t0 = Date.now();
-await pop.click('#clip');
-text = await waitMsg(pop, 15000);
-results.timings.clip_error_while_blocked_ms = Date.now() - t0;
-await pop.screenshot({ path: shot('popup-clip-while-busy') });
-expect(/minibuffer/.test(text), `clip while blocked fails fast (${results.timings.clip_error_while_blocked_ms} ms) with the reason: ${text}`);
-expect(results.timings.clip_error_while_blocked_ms < 6000, 'clip error within 6 s');
-// 0.5: a clip that fails because Emacs is busy is now queued (warn) with the same reason; drop it so it is not filed later
-expect((await sw.evaluate(async () => ((await chrome.storage.local.get('queue:index'))['queue:index'] || []).length)) === 1, 'the blocked clip waits in the offline queue (0.5)');
-await sw.evaluate(() => oclQueueClear());
-// answer the prompt in Doom the way a user would (C-g), through the xpra HTML5 client
-log('pressing C-g in Doom…');
-const unblockAt = Date.now();
-execFileSync('node', [path.join(ROOT, '..', 'org-clipper-tools', 'scratch', 'doom-key3.mjs'), shot('doom-after-cg'), 'Control+g'], { stdio: 'ignore', timeout: 60000 });
-blocker.kill();
+const blocker = spawn('emacsclient', ['--eval', '(with-timeout (60 nil) (y-or-n-p "OCL e2e: simulated prompt, really edit the buffer? "))'], { stdio: 'ignore' });
+let unblockAt = Date.now();
+try {
+  await sleep(1500);
+  pop = await openPopup(tab);
+  t0 = Date.now();
+  await pop.waitForFunction(() => document.getElementById('template').options.length > 1 && !document.getElementById('template').disabled, null, { timeout: 3000 });
+  results.timings.dropdown_filled_while_blocked_ms = Date.now() - t0;
+  expect(true, `dropdown filled from the saved list ${results.timings.dropdown_filled_while_blocked_ms} ms after opening, Emacs blocked`);
+  await pop.waitForFunction(() => /busy/.test(document.getElementById('conn').className), null, { timeout: 10000 });
+  results.timings.busy_shown_ms = Date.now() - t0;
+  const connText = await pop.textContent('#connText');
+  await pop.screenshot({ path: shot('popup-emacs-busy') });
+  expect(/prompt is probably waiting/.test(connText), `status line says Emacs is busy after ${results.timings.busy_shown_ms} ms: ${connText}`);
+  await pop.check('input[name=content][value=full]', { force: true });
+  t0 = Date.now();
+  await pop.click('#clip');
+  text = await waitMsg(pop, 15000);
+  results.timings.clip_error_while_blocked_ms = Date.now() - t0;
+  await pop.screenshot({ path: shot('popup-clip-while-busy') });
+  expect(/minibuffer/.test(text), `clip while blocked fails fast (${results.timings.clip_error_while_blocked_ms} ms) with the reason: ${text}`);
+  expect(results.timings.clip_error_while_blocked_ms < 6000, 'clip error within 6 s');
+  // 0.5: a clip that fails because Emacs is busy is now queued (warn) with the same reason; drop it so it is not filed later
+  expect((await sw.evaluate(async () => ((await chrome.storage.local.get('queue:index'))['queue:index'] || []).length)) === 1, 'the blocked clip waits in the offline queue (0.5)');
+  await sw.evaluate(() => oclQueueClear());
+} finally {
+  // answer the prompt in Doom the way a user would (C-g), through the xpra HTML5 client
+  log('pressing C-g in Doom…');
+  unblockAt = Date.now();
+  try {
+    execFileSync('node', [path.join(ROOT, 'scripts', 'xpra-doom.mjs'), 'key', 'Control+g', '--shot', shot('doom-after-cg')], { stdio: 'inherit', timeout: 60000 });
+  } catch (err) {
+    log('xpra-doom cleanup warning:', err.message);
+  }
+  try { blocker.kill(); } catch (_) {}
+  for (let i = 0; i < 10; i += 1) {
+    if (elisp('(recursion-depth)') === '0') break;
+    await sleep(200);
+  }
+}
 expect(elisp('(recursion-depth)') === '0', 'Emacs answers again after C-g');
 await pop.waitForFunction(() => document.getElementById('conn').hidden, null, { timeout: 30000 });
 results.timings.self_heal_after_unblock_ms = Date.now() - unblockAt;
@@ -356,5 +369,7 @@ await opt.click('#resetKeys'); await opt.click('#saveKeys');
 
 fs.writeFileSync(path.join(SHOTS, 'clipper3-e2e-chromium.json'), JSON.stringify(results, null, 2));
 log(`${results.checks.length} checks passed`, JSON.stringify(results.timings));
-await ctx.close();
-site.close();
+} finally {
+  await ctx.close().catch(() => {});
+  site.close();
+}

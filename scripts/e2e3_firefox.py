@@ -29,7 +29,7 @@ SHOTS = Path(sys.argv[1] if len(sys.argv) > 1 else "/workspace/shots")
 ORG = base.ORG
 results = {"checks": [], "timings": {}}
 PAGE = "http://127.0.0.1:8767/article.html"
-DOOM_KEY = ROOT.parent / "org-clipper-tools" / "scratch" / "doom-key3.mjs"
+XPRA_DOOM = ROOT / "scripts" / "xpra-doom.mjs"
 
 
 def log(*a):
@@ -131,7 +131,7 @@ def main():
         d.close(); d.switch_to.window(page)
 
         # --- Emacs blocked by a real prompt
-        blocker = subprocess.Popen(["emacsclient", "--eval", '(y-or-n-p "OCL Firefox e2e: simulated prompt? ")'],
+        blocker = subprocess.Popen(["emacsclient", "--eval", '(with-timeout (60 nil) (y-or-n-p "OCL Firefox e2e: simulated prompt? "))'],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(1.5)
         try:
@@ -153,9 +153,19 @@ def main():
             n = ext_call(d, ext, "const all = await chrome.storage.local.get(null); const ks = Object.keys(all).filter(k => k.startsWith('queue:')); await chrome.storage.local.remove(ks); return (all['queue:index'] || []).length;")
             expect(n == 1, "the blocked clip waited in the offline queue (0.5)")
         finally:
-            subprocess.run(["node", str(DOOM_KEY), str(SHOTS / "clipper3-firefox-doom-cg.png"), "Control+g"], timeout=60,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            blocker.kill()
+            try:
+                subprocess.run(["node", str(XPRA_DOOM), "key", "Control+g", "--shot", str(SHOTS / "clipper3-firefox-doom-cg.png")],
+                               timeout=60, check=False)
+            except Exception as exc:
+                log("xpra-doom cleanup warning:", exc)
+            try:
+                blocker.kill()
+            except Exception:
+                pass
+            for _ in range(10):
+                if elisp("(recursion-depth)") == "0":
+                    break
+                time.sleep(0.2)
         unblocked = time.time()
         expect(elisp("(recursion-depth)") == "0", "C-g in Doom answers the prompt")
         WebDriverWait(d, 30).until(lambda d: not d.find_element(By.ID, "conn").is_displayed())
